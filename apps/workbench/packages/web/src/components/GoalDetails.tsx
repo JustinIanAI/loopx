@@ -1,6 +1,6 @@
 import { GoalDispatchOverview, type GoalDispatchProps } from './GoalDispatchedAgentsStrip';
 import { TurnFeedback, TurnPermission, type GoalTurns } from './GoalInlineTurns';
-import { Fragment, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Fragment, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Api, Thread } from '../api';
 import { type GoalSurfaceChangedEvent, readGoalSurfaceMode, surfaceModeStorage, writeGoalSurfaceMode } from '../a2ui/goal-surface';
 import { failureLabel, loopxFailureOf, type LoopxAttention, type LoopxGoal } from '../loopx/status';
@@ -26,6 +26,7 @@ import { readAcceptance, resolveAcceptanceTreeView, resolveTreeOwnerGate, runGoa
 import { GoalResearch } from './GoalResearch';
 import { GoalReports } from './GoalReports';
 import { GoalEvidenceCard } from './GoalEvidenceCard';
+import { GoalStartupEvidenceSlot } from './GoalOverviewStartup';
 import { GoalGovernance } from './GoalGovernance';
 import { Popover } from './Popover';
 import { IconAlertTriangle, IconCheck, IconChevron, IconPlus, IconSurface } from './icons';
@@ -370,6 +371,7 @@ export function GoalDetails({ original, delegations, threadEvents, onOpenThread,
 }) {
   const conversations = goalConversations(goalId, threads);
   const bound = conversations[0] ?? null;
+  const startupEvidence = useContext(GoalStartupEvidenceSlot);
   const chats = { conversations, agents, onSelectConversation, onNewConversation };
   const handoffs = threads.flatMap(thread => {
     const h = thread.loopx?.handoff;
@@ -516,10 +518,19 @@ export function GoalDetails({ original, delegations, threadEvents, onOpenThread,
     onOpenExternalRuns: hasRegisteredExternalThreads(goal?.registeredAgents, goal?.hostTurns)
       ? () => openFromHome('conversations') : undefined,
   };
+  const evidenceRevision = refreshKey + localRefresh + probeRefresh;
+  const startupEvidenceAttach = directReader && section === 'overview' && evidenceRevision === 0
+    && startupEvidence?.goalId === goalId && startupEvidence.token === token
+    ? startupEvidence.attach
+    : undefined;
+  const evidenceNode = token || startupEvidenceAttach
+    ? (startupEvidenceAttach ? <div ref={startupEvidenceAttach} />
+      : <GoalEvidenceCard key={goalId} goalId={goalId} token={token} refreshKey={evidenceRevision} />)
+    : null;
   const showControllerProfile = Boolean(bound?.loopx && (bound.agent === 'codex' || bound.loopx.goalAgentId === 'codex'));
   const sections: { id: GoalDetailTabId; label: string; open: boolean; body: ReactNode }[] = [
     { id: 'overview', label: t(surfaceApi && directReader ? 'loopx.goalsPage.openDetail' : 'loopx.tabOverview'), open: section === 'overview', body: (<>
-      <GoalEvidenceCard key={goalId} goalId={goalId} token={token} refreshKey={refreshKey + localRefresh + probeRefresh} />
+      {!directReader && evidenceNode}
       {loadingInventory ? <p role="status">{t('common.loading')}</p> : <GoalOverviewRead
         dispatch={dispatch}
         key={JSON.stringify([hostId, goalId])}
@@ -731,6 +742,7 @@ export function GoalDetails({ original, delegations, threadEvents, onOpenThread,
           </Popover>
         )}
       </nav>}
+      {(showSurface || (!conversationsActive && activePanel?.id === 'overview')) && evidenceNode}
       {surfacePanel}
       {(conversationsMounted || conversationsActive) && (
         <div hidden={!conversationsActive}>
