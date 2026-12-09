@@ -8,6 +8,7 @@ import type { GoalActivity } from '../../../daemon/src/adapters/loopx/goal-progr
 import { t } from '../i18n';
 import { parseObservation, type Observation } from './acceptance';
 import { loopxApiPath } from './host-url';
+import { takeLoopxStartupRead } from './startup-read';
 
 export interface HostTurnThread {
   agent: string;
@@ -539,7 +540,9 @@ export async function fetchLoopxStatus(options: { url?: string; token?: string; 
   const headers: Record<string, string> = {};
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
   const activityPath = loopxApiPath('/api/loopx/goal-surfaces', options.hostId);
-  const response = await fetch(options.url ?? loopxApiPath('/api/loopx/status.json', options.hostId), { headers, signal: options.signal, priority: 'low' });
+  const path = options.url ?? loopxApiPath('/api/loopx/status.json', options.hostId);
+  const initial = options.url ? null : await takeLoopxStartupRead(path, options.token, options.signal);
+  const response = initial ?? await fetch(path, { headers, signal: options.signal, priority: 'low' });
   if (response.status === 404) throw new LoopxStatusError('not-connected', 'the LoopX core is not proxied');
   if (response.status === 401) throw new LoopxStatusError('unavailable', 'the LoopX core rejected the token');
   if (response.status === 502) {
