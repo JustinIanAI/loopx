@@ -106,6 +106,7 @@ function GoalOverviewRead({
   children,
   dispatch,
   token,
+  machineAvailable = true,
   goalId,
   refreshKey,
   goal,
@@ -123,6 +124,7 @@ function GoalOverviewRead({
   children?: ReactNode;
   dispatch: GoalDispatchProps & { threads: readonly Thread[] };
   token?: string;
+  machineAvailable?: boolean;
   goalId: string;
   refreshKey: number;
   goal?: LoopxGoal;
@@ -175,6 +177,28 @@ function GoalOverviewRead({
     );
     return () => { active = false; controller.abort(); };
   }, [token, goalId, revision, refreshKey]);
+  useEffect(() => {
+    if (!token || !machineAvailable || parentContract !== null) return;
+    let active = true;
+    const controller = new AbortController();
+    const targetGoalId = goalId;
+    void readAcceptance(token, targetGoalId, controller.signal)
+      .then(readback => {
+        if (!active || controller.signal.aborted || goalIdRef.current !== targetGoalId) return;
+        const fallbackView = readback.contract ? resolveAcceptanceTreeView(readback.contract) : null;
+        setLiveTree(prev =>
+          mergeOverviewLiveTreeSnapshot(prev, targetGoalId, fallbackView, {
+            allowClear: true,
+            floorRevision: parentNativeRevisionRef.current,
+          }),
+        );
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [token, machineAvailable, goalId, parentContract]);
   const overviewTree = reconcileOverviewAcceptanceTree(goalId, parentTree, parentNativeRevision, liveTree);
   const { detail = null, error } = read?.refreshKey === refreshKey ? read : {};
   const home = (detail || goal?.goalId === goalId) && <GoalHome token={token} goalId={goalId} detail={detail} refreshKey={refreshKey}
@@ -263,13 +287,13 @@ function GoalOverviewRead({
   const handleManualRefresh = () => {
     setRevision(value => value + 1);
     onRefresh?.();
-    if ((liveTree && liveTree.goalId === goalId) || overviewTree) {
+    if ((liveTree && liveTree.goalId === goalId) || overviewTree || (Boolean(token) && machineAvailable)) {
       const targetGoalId = goalId;
       setGateError('');
       void readAcceptance(token, targetGoalId)
         .then(readback => {
           if (goalIdRef.current !== targetGoalId) return;
-          const fresh = readback.contract?.acceptanceTree ?? null;
+          const fresh = readback.contract ? resolveAcceptanceTreeView(readback.contract) : null;
           setLiveTree(prev =>
             mergeOverviewLiveTreeSnapshot(prev, targetGoalId, fresh, {
               allowClear: true,
@@ -509,6 +533,7 @@ export function GoalDetails({ delegations, threadEvents, onOpenThread, onOpenSte
     onOpenExternalRuns: hasRegisteredExternalThreads(goal?.registeredAgents, goal?.hostTurns)
       ? () => openFromHome('conversations') : undefined,
   };
+  const localOwnerAuthenticated = Boolean(token) && machineAvailable;
   const showControllerProfile = Boolean(bound?.loopx && (bound.agent === 'codex' || bound.loopx.goalAgentId === 'codex'));
   const sections: { id: GoalDetailTabId; label: string; open: boolean; body: ReactNode }[] = [
     { id: 'overview', label: t(surfaceApi && directReader ? 'loopx.goalsPage.openDetail' : 'loopx.tabOverview'), open: section === 'overview', body: (
@@ -517,9 +542,10 @@ export function GoalDetails({ delegations, threadEvents, onOpenThread, onOpenSte
         key={JSON.stringify([hostId, goalId])}
         refreshKey={snapshot.version}
         token={token}
+        machineAvailable={machineAvailable}
         goalId={goalId}
         goal={goal}
-        writable={Boolean(bound) && goal?.activationState === 'active'}
+        writable={(Boolean(bound) || localOwnerAuthenticated) && goal?.activationState === 'active'}
         compactOverview={compactOverview}
         onAskSteward={goalStopped ? undefined : onAskSteward}
         choice={choice} draftEdits={draftEdits}
@@ -552,7 +578,7 @@ export function GoalDetails({ delegations, threadEvents, onOpenThread, onOpenSte
       <GoalFiles token={token} goalId={goalId} threads={threads} onBrowse={onBrowseFiles} onOpenConversations={bound ? onOpenConversation : undefined} />
     ) },
     { id: 'acceptance', label: t('loopx.accept.title'), open: section === 'acceptance', body: (
-      goal?.goalId === goalId ? <GoalAcceptance key={goalId} token={token} goal={goal} focus={focus?.acceptance} readOnly={!bound} onAskSteward={goalStopped ? undefined : onAskSteward} /> : <p className="goal-empty" role="status">{t('loopx.goal.stateUnavailable')}</p>
+      goal?.goalId === goalId ? <GoalAcceptance key={goalId} token={token} goal={goal} focus={focus?.acceptance} readOnly={!bound && !localOwnerAuthenticated} onAskSteward={goalStopped ? undefined : onAskSteward} /> : <p className="goal-empty" role="status">{t('loopx.goal.stateUnavailable')}</p>
     ) },
     { id: 'research', label: t('loopx.tabResearch'), open: section === 'research', body: (
       <GoalResearch machineAvailable={machineAvailable} token={token} goalId={goalId} goal={goal} />
