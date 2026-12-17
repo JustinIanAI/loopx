@@ -84,6 +84,7 @@ interface Props {
   onSectionMenu: (section: Section, x: number, y: number) => void;
   onNewSection: () => void;
   onRenameGoal?: (goalId: string, title: string) => void;
+  onOpenSubagent?: (entry: DispatchedAgentEntry) => void;
   coreDirectory?: {
     active?: boolean;
     selectedGoalId?: string | null;
@@ -94,6 +95,7 @@ interface Props {
     delegationsByGoal?: ReadonlyMap<string, readonly ManagerDelegation[]>;
     hostSubagentsByGoal?: ReadonlyMap<string, readonly DispatchedAgentEntry[]>;
     openSteward?: (goalId: string) => void;
+    openSubagent?: (entry: DispatchedAgentEntry) => void;
     needsCount?: number;
     pending: boolean;
     failure: string | null;
@@ -217,6 +219,7 @@ export function Sidebar({
   onNewSection,
   coreDirectory,
   onRenameGoal,
+  onOpenSubagent,
   onOpenSteward,
   onLeaveSteward,
   stewardActive = false,
@@ -1085,7 +1088,9 @@ export function Sidebar({
               data-testid="sidebar-dispatched-row" data-dispatch-source={entry.source}
               title={t(entry.source === 'host_subagent' ? 'loopx.dispatch.host' : 'loopx.dispatch.core') + ' · ' + entry.displayName}
               onClick={() => {
+                const openSubagent = onOpenSubagent ?? directory?.openSubagent;
                 if (target.kind === 'thread') onSelect(target.threadId);
+                else if (target.kind === 'host_subagent' && openSubagent) openSubagent(entry);
                 else if (target.kind === 'steward' && directory?.openSteward) directory.openSteward(group.goalId);
                 else if (group.available) directory?.open(group.goalId);
                 else onSelect(groupThreads[0].id);

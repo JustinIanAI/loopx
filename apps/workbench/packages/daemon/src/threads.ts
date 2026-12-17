@@ -1628,6 +1628,60 @@ export class ThreadManager {
     return (await adapter.observeSubagents(thread.agentSessionId, thread.cwd)).rows;
   }
 
+  /**
+   * Read-only, fail-closed transcript preview for an observed subagent of `id`.
+   * Rejects malformed/traversal ids (400) and any conversationId not observed on `id` (404).
+   */
+  async threadSubagentHistory(id: string, conversationId: string): Promise<{
+    threadId: string;
+    conversationId: string;
+    subagent: ObservedHostSubagent;
+    events: StoredEvent[];
+    truncated: boolean;
+    unavailable?: string;
+  }> {
+    if (
+      typeof conversationId !== 'string'
+      || !conversationId
+      || conversationId === '.'
+      || conversationId === '..'
+      || conversationId.includes('..')
+      || /[\\/\0]/.test(conversationId)
+      || !/^[A-Za-z0-9._:-]{6,128}$/.test(conversationId)
+    ) {
+      throw new HttpError(400, 'invalid subagent conversation id');
+    }
+    const thread = this.getThread(id);
+    const observed = await this.threadSubagents(id);
+    const subagent = observed.find(row => row.conversationId === conversationId);
+    if (!subagent) {
+      throw new HttpError(404, 'subagent not found for thread');
+    }
+    const adapter = this.adapters.get(thread.agent);
+    if (!adapter?.readSubagentHistory) {
+      return {
+        threadId: id,
+        conversationId,
+        subagent,
+        events: [],
+        truncated: false,
+        unavailable: 'unsupported_host',
+      };
+    }
+    const history = await adapter.readSubagentHistory(conversationId, thread.cwd, {
+      threadId: id,
+      running: subagent.status === 'running',
+    });
+    return {
+      threadId: id,
+      conversationId,
+      subagent,
+      events: history.events,
+      truncated: history.truncated,
+      ...(history.unavailable ? { unavailable: history.unavailable } : {}),
+    };
+  }
+
   // A sidebar poll must not queue a second scan behind a multi-GB native
   // transcript, even when another tab asks for the same threads in a new order.
   private readonly subagentReads = new Map<string, SubagentRead>();

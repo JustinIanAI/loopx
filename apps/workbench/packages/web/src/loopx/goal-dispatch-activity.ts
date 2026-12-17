@@ -10,7 +10,9 @@ import type { LoopxGoal } from './status';
 export type DispatchedAgentSource = 'core_turn' | 'core_delegation' | 'core_subagent' | 'core_worker_observation' | 'host_subagent';
 export type DispatchedAgentState = 'running' | 'dispatched' | 'delivered' | 'read' | 'adopted' | 'returning' | 'returned'
   | 'deferred' | 'rejected' | 'paused' | 'completed' | 'failed' | 'cancelled' | 'unknown';
-export type DispatchedAgentTarget = { kind: 'thread'; threadId: string } | { kind: 'steward'; goalId: string }
+export type DispatchedAgentTarget = { kind: 'thread'; threadId: string }
+  | { kind: 'host_subagent'; threadId: string; conversationId: string }
+  | { kind: 'steward'; goalId: string }
   | { kind: 'overview'; goalId: string } | { kind: 'none' };
 
 export interface DispatchedAgentEntry {
@@ -184,7 +186,9 @@ export function extractHostSubagentsFromEvents(events: readonly StoredEvent[], g
     return { id, goalId, agentId: call.callId, displayName: role || typeName || 'Subagent',
       role, conversationId, hostSurface: null, source: 'host_subagent', ...activity(state),
       summary: null, updatedAt: call.updatedAt ?? call.startedAt ?? null, requestId: null,
-      target: thread ? { kind: 'thread', threadId: thread.id } : { kind: 'none' } };
+      target: thread ? { kind: 'thread', threadId: thread.id }
+        : conversationId ? { kind: 'host_subagent', threadId, conversationId }
+        : { kind: 'none' } };
   };
   const entries: DispatchedAgentEntry[] = [];
   for (const [id, { threadId, turn, call }] of calls) {
@@ -313,7 +317,7 @@ export function deriveGoalDispatchedAgents({ goalId, goal, detail, agents, deleg
       const coreEntry = matchedId ? coreSubagentsByRunId.get(matchedId) : undefined;
       if (coreEntry) {
         coreEntry.conversationId = host.conversationId ?? host.agentId;
-        if (host.target.kind === 'thread') coreEntry.target = host.target;
+        if (host.target.kind === 'thread' || host.target.kind === 'host_subagent') coreEntry.target = host.target;
       } else entries.push(host);
     }
   } else {
