@@ -12,6 +12,7 @@ from loopx.canary.maintainability_ratchet import (
     collect_dependency_debt,
     collect_module_metric_findings,
     collect_oversized_decision_functions,
+    completed_maintainability_failure_paths,
     diff_scoped_module_ceiling_violations,
     evaluate_maintainability_findings,
     module_metric_baseline,
@@ -47,7 +48,12 @@ def test_current_repository_debt_is_reviewed_without_line_count_pins() -> None:
         REPOSITORY_ROOT / "loopx" / "canary" / "module_metric_baseline.json"
     )
     assert "lines" not in baseline["loopx/canary/planner.py"]
-    assert baseline["loopx/heartbeat_prompt.py"]["lines"] == 1199
+    heartbeat_ceiling = baseline["loopx/heartbeat_prompt.py"]["lines"]
+    heartbeat_actual = module_metrics(REPOSITORY_ROOT / "loopx/heartbeat_prompt.py")[
+        "lines"
+    ]
+    assert heartbeat_actual <= heartbeat_ceiling < MODULE_LINE_LIMIT
+    assert report["stale_ceiling_count"] == 0
     for relative_path, ceilings in baseline.items():
         if ceilings.get("lines", MODULE_LINE_LIMIT) > MODULE_LINE_LIMIT:
             assert module_metrics(REPOSITORY_ROOT / relative_path)["lines"] > (
@@ -860,3 +866,133 @@ def test_build_report_parses_each_module_including_status_at_most_once(
     assert report["ok"] is True
     assert counts[str(pkg / "status.py")] == 1
     assert all(count <= 1 for count in counts.values())
+
+
+def test_build_report_slack_band_accepts_small_reduction_and_flags_stale_ceiling(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    package_root = repo / "loopx"
+    (package_root / "canary").mkdir(parents=True)
+    (package_root / "__init__.py").write_text("", encoding="utf-8")
+    (package_root / "quota.py").write_text("", encoding="utf-8")
+    (package_root / "status.py").write_text("", encoding="utf-8")
+    sample = package_root / "sample.py"
+    # 190 lines against a 200-line ceiling is a 10-line reduction (within 50-line band).
+    sample.write_text("\n".join(["# line"] * 190) + "\n", encoding="utf-8")
+    _write_baseline(
+        repo,
+        {"loopx/sample.py": {"lines": 200, "any_count": 0, "dict_any_count": 0}},
+    )
+    _git(repo, ["init", "-q"])
+    _git(repo, ["add", "."])
+    _git(repo, ["commit", "-q", "-m", "base"])
+
+    within_band = build_control_plane_maintainability_report(
+        repo, reviewed_exceptions={}
+    )
+    assert within_band["ok"] is True
+    assert within_band["stale_ceiling_count"] == 0
+    assert within_band["policy"]["freezes_exact_line_counts"] is False
+
+    # Refactor down to 100 lines against the 200-line ceiling (100 > 50 slack band).
+    sample.write_text("\n".join(["# line"] * 100) + "\n", encoding="utf-8")
+    stale_report = build_control_plane_maintainability_report(
+        repo, reviewed_exceptions={}
+    )
+    assert stale_report["ok"] is False
+    assert stale_report["unreviewed_count"] == 0
+    assert stale_report["stale_ceiling_count"] == 1
+    stale_entry = stale_report["stale_ceilings"][0]
+    assert stale_entry["id"] == "module_metric_budget:loopx/sample.py"
+    assert stale_entry["review_state"] == "stale_ceiling"
+    assert stale_entry["stale_ceilings"] == [
+        {
+            "metric": "lines",
+            "actual": 100,
+            "ceiling": 200,
+            "max_slack": 50,
+            "suggested_ceiling": 125,
+        }
+    ]
+
+    rendered = render_control_plane_maintainability_report(stale_report)
+    assert "- stale_ceilings: 1" in rendered
+    assert (
+        "- tighten stale ceiling: module_metric_budget:loopx/sample.py "
+        "lines=100 ceiling=200 suggested_ceiling=125"
+    ) in rendered
+    assert "stale module metric ceilings" in rendered
+    assert "module_metric_baseline.json" in rendered
+    assert completed_maintainability_failure_paths(stale_report) == [
+        "loopx/canary/module_metric_baseline.json",
+        "loopx/sample.py",
+    ]
+
+
+def test_reviewed_facade_exception_enforces_bounded_slack_band() -> None:
+    finding = {
+        "id": "compatibility_facade:loopx.quota",
+        "category": "compatibility_facade",
+        "path": "loopx/quota.py",
+        "metrics": {"package_reexport_count": 47, "source_module_count": 19},
+    }
+    within_band = evaluate_maintainability_findings(
+        [finding],
+        reviewed_exceptions={
+            finding["id"]: {
+                "reason": "Public compatibility contract.",
+                "retirement_plan": "Shrink exports as callers migrate.",
+                "metric_ceilings": {
+                    "package_reexport_count": 52,
+                    "source_module_count": 24,
+                },
+            }
+        },
+    )
+    assert within_band["ok"] is True
+    assert within_band["stale_ceiling_count"] == 0
+
+    stale = evaluate_maintainability_findings(
+        [finding],
+        reviewed_exceptions={
+            finding["id"]: {
+                "reason": "Public compatibility contract.",
+                "retirement_plan": "Shrink exports as callers migrate.",
+                "metric_ceilings": {
+                    "package_reexport_count": 101,
+                    "source_module_count": 37,
+                },
+            }
+        },
+    )
+    assert stale["ok"] is False
+    assert stale["stale_ceiling_count"] == 1
+    assert stale["stale_ceilings"][0]["review_state"] == (
+        "reviewed_exception_stale_ceiling"
+    )
+    assert stale["stale_ceilings"][0]["stale_ceilings"] == [
+        {
+            "metric": "package_reexport_count",
+            "actual": 47,
+            "ceiling": 101,
+            "max_slack": 5,
+            "suggested_ceiling": 49,
+        },
+        {
+            "metric": "source_module_count",
+            "actual": 19,
+            "ceiling": 37,
+            "max_slack": 5,
+            "suggested_ceiling": 21,
+        },
+    ]
+    rendered = render_control_plane_maintainability_report(stale)
+    assert (
+        "- tighten stale ceiling: compatibility_facade:loopx.quota "
+        "package_reexport_count=47 ceiling=101 suggested_ceiling=49"
+    ) in rendered
+    assert (
+        "- tighten stale ceiling: compatibility_facade:loopx.quota "
+        "source_module_count=19 ceiling=37 suggested_ceiling=21"
+    ) in rendered

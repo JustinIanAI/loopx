@@ -34,7 +34,17 @@ DECISION_POINT_LIMIT = 60
 MODULE_LINE_LIMIT = 2000
 MODULE_ANY_LIMIT = 300
 MODULE_DICT_ANY_LIMIT = 300
-MODULE_METRIC_BASELINE_PATH = Path(__file__).with_name("module_metric_baseline.json")
+MODULE_LINE_SLACK_MIN = 50
+MODULE_LINE_SLACK_RATIO = 0.15
+MODULE_ANY_SLACK_LIMIT = 5
+FACADE_METRIC_SLACK_LIMIT = 5
+REVIEWED_METRIC_SLACK_MIN = 10
+REVIEWED_METRIC_SLACK_RATIO = 0.15
+SUGGESTED_LINE_BUFFER_MAX = 25
+_DEFAULT_MODULE_METRIC_BASELINE_PATH = Path(__file__).with_name(
+    "module_metric_baseline.json"
+)
+MODULE_METRIC_BASELINE_PATH = _DEFAULT_MODULE_METRIC_BASELINE_PATH
 
 CONTROL_PLANE_FORBIDDEN_DEPENDENCY_PREFIXES = (
     "loopx.capabilities",
@@ -69,16 +79,50 @@ REVIEWED_MAINTAINABILITY_EXCEPTIONS: dict[str, dict[str, Any]] = {
         "The public loopx.quota import surface remains a supported compatibility contract, "
         "including presentation-owned quota event renderers.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 101, "source_module_count": 37},
+        metric_ceilings={"package_reexport_count": 49, "source_module_count": 21},
     ),
     "compatibility_facade:loopx.status": _exception(
         "The public loopx.status import surface remains a supported compatibility contract. "
         "Fifteen existing carriers now import their single owners instead of restating "
         "local values; the import count changes without adding public names.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 119, "source_module_count": 50},
+        metric_ceilings={"package_reexport_count": 101, "source_module_count": 48},
     ),
 }
+
+
+def _metric_slack_limit(metric: str, actual: int) -> int:
+    if metric == "lines":
+        return max(MODULE_LINE_SLACK_MIN, (actual * 15) // 100)
+    if metric in {"any_count", "dict_any_count"}:
+        return MODULE_ANY_SLACK_LIMIT
+    if metric in {"package_reexport_count", "source_module_count"}:
+        return FACADE_METRIC_SLACK_LIMIT
+    return max(REVIEWED_METRIC_SLACK_MIN, (actual * 15) // 100)
+
+
+def _suggested_tightened_ceiling(metric: str, actual: int) -> int:
+    slack_limit = _metric_slack_limit(metric, actual)
+    buffer = slack_limit // 2
+    if metric == "lines":
+        buffer = min(SUGGESTED_LINE_BUFFER_MAX, buffer)
+    return actual + buffer
+
+
+def _resolve_baseline_path(
+    repository_root: Path,
+    baseline_path: Path | None,
+) -> Path | None:
+    if baseline_path is not None:
+        return baseline_path
+    if MODULE_METRIC_BASELINE_PATH != _DEFAULT_MODULE_METRIC_BASELINE_PATH:
+        return MODULE_METRIC_BASELINE_PATH
+    repo_baseline = (
+        repository_root / "loopx" / "canary" / MODULE_METRIC_BASELINE_PATH.name
+    )
+    if repo_baseline.is_file():
+        return repo_baseline
+    return None
 
 
 def _module_name(path: Path, package_root: Path) -> str:
@@ -931,8 +975,11 @@ def collect_module_metric_findings(
     _scan_cache: Mapping[Path, _ModuleScan] | None = None,
 ) -> list[dict[str, Any]]:
     package_root = repository_root / "loopx"
-    baseline = module_metric_baseline(
-        baseline_path or MODULE_METRIC_BASELINE_PATH
+    resolved_baseline = _resolve_baseline_path(repository_root, baseline_path)
+    baseline = (
+        module_metric_baseline(resolved_baseline)
+        if resolved_baseline is not None
+        else {}
     )
     paths = _python_paths_under(package_root, tracked_paths=tracked_paths)
     findings: list[dict[str, Any]] = []
@@ -945,30 +992,47 @@ def collect_module_metric_findings(
             if _scan_cache is not None and path in _scan_cache
             else module_metrics(path)
         )
+        configured_ceilings = baseline.get(relative) or {}
         ceilings = {
             "lines": MODULE_LINE_LIMIT,
             "any_count": MODULE_ANY_LIMIT,
             "dict_any_count": MODULE_DICT_ANY_LIMIT,
         }
-        ceilings.update(baseline.get(relative) or {})
+        ceilings.update(configured_ceilings)
         regressions = {
             metric: actual
             for metric, actual in metrics.items()
             if actual > ceilings.get(metric, 0)
         }
-        if not regressions:
-            continue
-        findings.append(
+        stale_ceilings = [
             {
-                "id": _finding_id("module_metric_budget", display_path_text(relative)),
-                "category": "module_metric_budget",
-                "path": display_path_text(relative),
-                "module": display_path_text(_module_name(path, package_root)),
-                "metrics": metrics,
-                "metric_ceilings": ceilings,
-                "regressions": regressions,
+                "metric": metric,
+                "actual": metrics[metric],
+                "ceiling": configured_ceiling,
+                "max_slack": _metric_slack_limit(metric, metrics[metric]),
+                "suggested_ceiling": _suggested_tightened_ceiling(
+                    metric, metrics[metric]
+                ),
             }
-        )
+            for metric, configured_ceiling in sorted(configured_ceilings.items())
+            if metric in metrics
+            and configured_ceiling - metrics[metric]
+            > _metric_slack_limit(metric, metrics[metric])
+        ]
+        if not regressions and not stale_ceilings:
+            continue
+        finding: dict[str, Any] = {
+            "id": _finding_id("module_metric_budget", display_path_text(relative)),
+            "category": "module_metric_budget",
+            "path": display_path_text(relative),
+            "module": display_path_text(_module_name(path, package_root)),
+            "metrics": metrics,
+            "metric_ceilings": ceilings,
+            "regressions": regressions,
+        }
+        if stale_ceilings:
+            finding["stale_ceilings"] = stale_ceilings
+        findings.append(finding)
     return sorted(findings, key=lambda item: str(item["id"]))
 
 
@@ -1067,12 +1131,14 @@ def evaluate_maintainability_findings(
     stale_exception_ids = sorted(set(reviewed_exceptions) - finding_ids)
     evaluated: list[dict[str, Any]] = []
     magnitude_regressions: list[dict[str, Any]] = []
+    stale_ceiling_findings: list[dict[str, Any]] = []
     for finding in findings:
         finding_id = str(finding.get("id") or "")
         exception = reviewed_exceptions.get(finding_id)
         metrics = finding.get("metrics")
         metric_ceilings = exception.get("metric_ceilings") if exception else None
         metric_regressions: list[dict[str, Any]] = []
+        metric_stale_ceilings: list[dict[str, Any]] = []
         if exception and isinstance(metrics, Mapping):
             if not isinstance(metric_ceilings, Mapping) or set(metric_ceilings) != set(
                 metrics
@@ -1093,13 +1159,38 @@ def evaluate_maintainability_findings(
                     for metric in sorted(metrics)
                     if metrics[metric] > metric_ceilings[metric]
                 ]
+                metric_stale_ceilings = [
+                    {
+                        "metric": metric,
+                        "actual": metrics[metric],
+                        "ceiling": metric_ceilings[metric],
+                        "max_slack": _metric_slack_limit(metric, metrics[metric]),
+                        "suggested_ceiling": _suggested_tightened_ceiling(
+                            metric, metrics[metric]
+                        ),
+                    }
+                    for metric in sorted(metrics)
+                    if metric_ceilings[metric] - metrics[metric]
+                    > _metric_slack_limit(metric, metrics[metric])
+                ]
+        finding_stale_ceilings = finding.get("stale_ceilings")
+        stale_ceiling_details = list(metric_stale_ceilings)
+        if isinstance(finding_stale_ceilings, list):
+            stale_ceiling_details.extend(
+                dict(item)
+                for item in finding_stale_ceilings
+                if isinstance(item, Mapping)
+            )
         review_state = "unreviewed"
         if exception:
-            review_state = (
-                "reviewed_exception_exceeded"
-                if metric_regressions
-                else "reviewed_exception"
-            )
+            if metric_regressions:
+                review_state = "reviewed_exception_exceeded"
+            elif stale_ceiling_details:
+                review_state = "reviewed_exception_stale_ceiling"
+            else:
+                review_state = "reviewed_exception"
+        elif stale_ceiling_details and not finding.get("regressions"):
+            review_state = "stale_ceiling"
         evaluated_finding = {
             **dict(finding),
             "review_state": review_state,
@@ -1107,17 +1198,26 @@ def evaluate_maintainability_findings(
             **(
                 {"metric_regressions": metric_regressions} if metric_regressions else {}
             ),
+            **(
+                {"stale_ceilings": stale_ceiling_details}
+                if stale_ceiling_details
+                else {}
+            ),
         }
         evaluated.append(evaluated_finding)
         if metric_regressions:
             magnitude_regressions.append(evaluated_finding)
+        if stale_ceiling_details:
+            stale_ceiling_findings.append(evaluated_finding)
     unreviewed = [item for item in evaluated if item["review_state"] == "unreviewed"]
+    reviewed_count = sum(1 for item in evaluated if "reviewed_exception" in item)
     return {
         "ok": (
             not unreviewed
             and not stale_exception_ids
             and not invalid_exceptions
             and not magnitude_regressions
+            and not stale_ceiling_findings
         ),
         "finding_count": len(evaluated),
         "category_counts": dict(
@@ -1127,14 +1227,16 @@ def evaluate_maintainability_findings(
                 ).items()
             )
         ),
-        "reviewed_exception_count": len(evaluated) - len(unreviewed),
+        "reviewed_exception_count": reviewed_count,
         "unreviewed_count": len(unreviewed),
         "stale_exception_count": len(stale_exception_ids),
         "invalid_exception_count": len(invalid_exceptions),
         "magnitude_regression_count": len(magnitude_regressions),
+        "stale_ceiling_count": len(stale_ceiling_findings),
         "findings": evaluated,
         "unreviewed_findings": unreviewed,
         "magnitude_regressions": magnitude_regressions,
+        "stale_ceilings": stale_ceiling_findings,
         "stale_exceptions": [
             {
                 "id": exception_id,
@@ -1152,6 +1254,7 @@ def build_control_plane_maintainability_report(
     reviewed_exceptions: Mapping[
         str, Mapping[str, Any]
     ] = REVIEWED_MAINTAINABILITY_EXCEPTIONS,
+    baseline_path: Path | None = None,
 ) -> dict[str, Any]:
     tracked_paths = tracked_python_paths(repository_root)
     scan_cache = _scan_repository_modules(
@@ -1176,6 +1279,7 @@ def build_control_plane_maintainability_report(
         *collect_module_metric_findings(
             repository_root,
             tracked_paths=tracked_paths,
+            baseline_path=baseline_path,
             _scan_cache=scan_cache,
         ),
     ]
@@ -1192,11 +1296,17 @@ def build_control_plane_maintainability_report(
             "module_line_limit": MODULE_LINE_LIMIT,
             "module_any_limit": MODULE_ANY_LIMIT,
             "module_dict_any_limit": MODULE_DICT_ANY_LIMIT,
-            "module_metric_baseline_path": MODULE_METRIC_BASELINE_PATH.name,
+            "module_line_slack_min": MODULE_LINE_SLACK_MIN,
+            "module_line_slack_ratio": MODULE_LINE_SLACK_RATIO,
+            "module_any_slack_limit": MODULE_ANY_SLACK_LIMIT,
+            "facade_metric_slack_limit": FACADE_METRIC_SLACK_LIMIT,
+            "module_metric_baseline_path": (
+                baseline_path or MODULE_METRIC_BASELINE_PATH
+            ).name,
             "exception_contract": (
                 "stable finding id plus non-empty reason and retirement_plan; "
                 "metric-bearing debt also requires non-increasing metric ceilings; "
-                "new debt, magnitude growth, and stale exceptions fail"
+                "new debt, magnitude growth, stale exceptions, and stale ceilings fail"
             ),
             "freezes_exact_line_counts": False,
             "repository_scope_decision": (
@@ -1220,11 +1330,14 @@ def completed_maintainability_failure_paths(report: Mapping[str, Any]) -> list[s
         return []
 
     paths: set[str] = set()
-    for field, count_field in (
-        ("unreviewed_findings", "unreviewed_count"),
-        ("magnitude_regressions", "magnitude_regression_count"),
+    for field, count_field, optional in (
+        ("unreviewed_findings", "unreviewed_count", False),
+        ("magnitude_regressions", "magnitude_regression_count", False),
+        ("stale_ceilings", "stale_ceiling_count", True),
     ):
         findings = report.get(field)
+        if optional and findings is None and report.get(count_field) is None:
+            continue
         if not isinstance(findings, list) or len(findings) != report.get(count_field):
             return []
         for finding in findings:
@@ -1250,6 +1363,7 @@ def render_control_plane_maintainability_report(payload: Mapping[str, Any]) -> s
         f"- unreviewed: {payload.get('unreviewed_count', 0)}",
         f"- stale_exceptions: {payload.get('stale_exception_count', 0)}",
         f"- magnitude_regressions: {payload.get('magnitude_regression_count', 0)}",
+        f"- stale_ceilings: {payload.get('stale_ceiling_count', 0)}",
     ]
     for finding in payload.get("unreviewed_findings") or []:
         lines.append(
@@ -1264,6 +1378,14 @@ def render_control_plane_maintainability_report(payload: Mapping[str, Any]) -> s
                 f"{finding.get('id')} {regression.get('metric')}="
                 f"{regression.get('actual')} ceiling={regression.get('ceiling')}"
             )
+    for finding in payload.get("stale_ceilings") or []:
+        for stale in finding.get("stale_ceilings") or []:
+            lines.append(
+                "- tighten stale ceiling: "
+                f"{finding.get('id')} {stale.get('metric')}="
+                f"{stale.get('actual')} ceiling={stale.get('ceiling')} "
+                f"suggested_ceiling={stale.get('suggested_ceiling')}"
+            )
     for exception_id in payload.get("invalid_exceptions") or []:
         lines.append(f"- invalid exception metadata: {exception_id}")
     # A module metric budget is settled in the checked-in ledger rather than by
@@ -1271,11 +1393,20 @@ def render_control_plane_maintainability_report(payload: Mapping[str, Any]) -> s
     # reviewer-visible edit that decides whether the growth is accepted.
     if any(
         str(finding.get("category") or "") == "module_metric_budget"
+        and finding.get("regressions")
         for finding in payload.get("findings") or []
     ):
         lines.append(
             "- module metric debt: refresh the reviewed ceiling in "
             f"{_module_metric_baseline_name(payload)} for the growth this review accepts"
+        )
+    if any(
+        str(finding.get("category") or "") == "module_metric_budget"
+        for finding in payload.get("stale_ceilings") or []
+    ):
+        lines.append(
+            "- stale module metric ceilings: tighten the checked-in ceilings in "
+            f"{_module_metric_baseline_name(payload)} to the suggested values above"
         )
     return "\n".join(lines) + "\n"
 
