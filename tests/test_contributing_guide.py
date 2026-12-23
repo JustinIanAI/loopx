@@ -83,3 +83,12 @@ def test_contributing_names_every_merge_gate_dependency() -> None:
     needs = set(workflow["jobs"]["merge-gate"]["needs"]) - {"changes"}
     missing = sorted(job for job in needs if f"`{job}`" not in section)
     assert not missing, f"CONTRIBUTING.md does not name merge-gate jobs {missing}"
+
+
+def test_python_tests_checks_job_runs_loopx_check() -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "python-tests.yml").read_text(encoding="utf-8"))
+    checks_steps = workflow["jobs"]["checks"]["steps"]
+    expected = "loopx check --scan-path loopx/ --scan-path tests/ --scan-path examples/ --scan-path docs/"
+    assert any(expected in str(step.get("run", "")) for step in checks_steps), (
+        f"python-tests.yml checks job must invoke `{expected}`"
+    )
