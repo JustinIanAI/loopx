@@ -1487,7 +1487,7 @@ def inspect_workspace_distribution(*, builtin_cli_present: bool | None = None) -
             "loopx.cli_commands.support_control_chat",
             "loopx.cli_commands.support_control_chat_endpoint",
             "loopx.attached_session",
-            "loopx.attached_session_api",
+            "loopx.chat.attached_session_api",
             "loopx.cli_commands.worker_bridge",
             *WORKSPACE_NATIVE_CHAT_MODULES,
             "loopx.extensions.lark.steward_reports",
