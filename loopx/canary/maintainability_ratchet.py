@@ -48,6 +48,7 @@ STATUS_FORBIDDEN_DEPENDENCY_PREFIXES = (
 COMPATIBILITY_FACADE_PATHS = {
     "loopx.quota": "loopx/quota.py",
     "loopx.status": "loopx/status.py",
+    "loopx.todos": "loopx/todos.py",
 }
 
 
@@ -67,9 +68,10 @@ def _exception(
 REVIEWED_MAINTAINABILITY_EXCEPTIONS: dict[str, dict[str, Any]] = {
     "compatibility_facade:loopx.quota": _exception(
         "The public loopx.quota import surface remains a supported compatibility contract, "
-        "including presentation-owned quota event renderers.",
+        "including presentation-owned quota event renderers and two lazy slot-accounting "
+        "re-exports declared in _PUBLIC_COMPAT_REEXPORTS.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 47, "source_module_count": 19},
+        metric_ceilings={"package_reexport_count": 49, "source_module_count": 20},
     ),
     "compatibility_facade:loopx.status": _exception(
         "The public loopx.status import surface remains a supported compatibility contract. "
@@ -77,6 +79,13 @@ REVIEWED_MAINTAINABILITY_EXCEPTIONS: dict[str, dict[str, Any]] = {
         "local values; the import count changes without adding public names.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
         metric_ceilings={"package_reexport_count": 100, "source_module_count": 46},
+    ),
+    "compatibility_facade:loopx.todos": _exception(
+        "The public loopx.todos import surface remains a supported compatibility contract "
+        "for external test, example, and demo callers while production consumers use "
+        "canonical loopx.control_plane.todos.* owners.",
+        "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
+        metric_ceilings={"package_reexport_count": 10, "source_module_count": 4},
     ),
 }
 
@@ -238,6 +247,41 @@ def _extract_from_imports(
     return imports
 
 
+def _extract_public_compat_reexports(
+    tree: ast.Module,
+    *,
+    package_root: Path,
+) -> dict[str, str]:
+    reexports: dict[str, str] = {}
+    package_prefix = package_root.name + "."
+    for node in tree.body:
+        value: ast.expr | None = None
+        if isinstance(node, ast.Assign):
+            if any(
+                isinstance(target, ast.Name) and target.id == "_PUBLIC_COMPAT_REEXPORTS"
+                for target in node.targets
+            ):
+                value = node.value
+        elif isinstance(node, ast.AnnAssign):
+            if (
+                isinstance(node.target, ast.Name)
+                and node.target.id == "_PUBLIC_COMPAT_REEXPORTS"
+            ):
+                value = node.value
+        if not isinstance(value, ast.Dict):
+            continue
+        for key, item in zip(value.keys, value.values, strict=True):
+            if (
+                isinstance(key, ast.Constant)
+                and isinstance(key.value, str)
+                and isinstance(item, ast.Constant)
+                and isinstance(item.value, str)
+                and item.value.startswith(package_prefix)
+            ):
+                reexports[key.value] = item.value
+    return reexports
+
+
 def _extract_top_level_package_imports(
     tree: ast.Module,
     *,
@@ -257,6 +301,10 @@ def _extract_top_level_package_imports(
             for alias in node.names:
                 if alias.name.startswith(package_prefix):
                     imports[alias.asname or alias.name.split(".")[0]] = alias.name
+    for name, module in _extract_public_compat_reexports(
+        tree, package_root=package_root
+    ).items():
+        imports.setdefault(name, module)
     return imports
 
 
@@ -441,6 +489,8 @@ def collect_dependency_debt(
     facade_exports: dict[str, set[str]] = {}
     for module, relative_path in COMPATIBILITY_FACADE_PATHS.items():
         facade_path = repository_root / relative_path
+        if not facade_path.is_file():
+            continue
         scan = _scan_cache.get(facade_path) if _scan_cache is not None else None
         if scan is not None:
             if scan.syntax_error is not None:
@@ -689,6 +739,8 @@ def collect_compatibility_facades(
     findings: list[dict[str, Any]] = []
     for module, relative_path in sorted(COMPATIBILITY_FACADE_PATHS.items()):
         path = repository_root / relative_path
+        if not path.is_file():
+            continue
         scan = _scan_cache.get(path) if _scan_cache is not None else None
         if scan is not None:
             if scan.syntax_error is not None:
