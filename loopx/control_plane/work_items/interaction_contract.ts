@@ -1326,15 +1326,7 @@ export function projectInteractionUserChannelPolicy(value: unknown): JsonObject 
 
 export function projectOperatorInboxMaterialReviewLane(value: unknown): JsonObject {
   const req = requireJsonObject(value, "material review lane request");
-  const payload = jsonObject(req.payload);
-  if (!payload) {
-    return { material_review_page_ref: "", drain_limit: 20 };
-  }
-  let lane = jsonObject(payload.work_lane_contract);
-  if (!lane) {
-    const workContract = jsonObject(payload.work_contract);
-    lane = workContract ? jsonObject(workContract.work_lane_contract) : null;
-  }
+  const lane = jsonObject(req.lane);
   if (!lane) {
     return { material_review_page_ref: "", drain_limit: 20 };
   }

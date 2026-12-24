@@ -1246,8 +1246,14 @@ def build_interaction_contract(
 
 def operator_inbox_material_review_lane_fields(payload: Mapping[str, object] | None) -> tuple[str, int]:
     """Read canonical material_review_page_ref and bounded drain_limit from a decision or contract."""
+    lane: object = None
+    if isinstance(payload, Mapping):
+        lane = payload.get("work_lane_contract")
+        if not isinstance(lane, Mapping):
+            work_contract = payload.get("work_contract")
+            lane = work_contract.get("work_lane_contract") if isinstance(work_contract, Mapping) else None
     result = effect_runtime_result(
         "work_item.material_review_lane.project",
-        {"payload": dict(payload) if isinstance(payload, Mapping) else None},
+        {"lane": dict(lane) if isinstance(lane, Mapping) else None},
     )
     return str(result["material_review_page_ref"]), int(result["drain_limit"])

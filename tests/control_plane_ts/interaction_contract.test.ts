@@ -838,31 +838,25 @@ test("projectInteractionUserChannelPolicy enforces suppression, notice, and reas
   assert.equal((replanOwned.user_channel as JsonObject).notify, "NOTIFY");
 });
 
-test("projectOperatorInboxMaterialReviewLane clamps drain_limit and falls back to work_contract", () => {
-  assert.deepEqual(projectOperatorInboxMaterialReviewLane({ payload: null }), {
+test("projectOperatorInboxMaterialReviewLane clamps drain_limit and normalizes page ref", () => {
+  assert.deepEqual(projectOperatorInboxMaterialReviewLane({ lane: null }), {
     material_review_page_ref: "",
     drain_limit: 20,
   });
   assert.deepEqual(
     projectOperatorInboxMaterialReviewLane({
-      payload: {
-        work_contract: {
-          work_lane_contract: {
-            material_review_page_ref: "  page-42  ",
-            drain_limit: 999,
-          },
-        },
+      lane: {
+        material_review_page_ref: "  page-42  ",
+        drain_limit: 999,
       },
     }),
     { material_review_page_ref: "page-42", drain_limit: 100 },
   );
   assert.deepEqual(
     projectOperatorInboxMaterialReviewLane({
-      payload: {
-        work_lane_contract: {
-          material_review_page_ref: "page-1",
-          drain_limit: -5,
-        },
+      lane: {
+        material_review_page_ref: "page-1",
+        drain_limit: -5,
       },
     }),
     { material_review_page_ref: "page-1", drain_limit: 1 },
