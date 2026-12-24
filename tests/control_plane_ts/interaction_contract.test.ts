@@ -17,6 +17,8 @@ import {
   projectInteractionWorkContext,
   assertGoalContextDelivered,
   projectBlockedSuccessorWaitObservation,
+  projectInteractionUserChannelPolicy,
+  projectOperatorInboxMaterialReviewLane,
   type AgentInteractionChannel,
 } from "../../loopx/control_plane/work_items/interaction_contract.ts";
 import { evaluateTodoResumeConditions } from "../../loopx/control_plane/todos/resume_condition.ts";
@@ -784,4 +786,85 @@ test("an independent tree uses one acceptance read and cannot cross Goal boundar
       assert.equal(rejected.sources, undefined);
     }
   }
+});
+
+test("projectInteractionUserChannelPolicy enforces suppression, notice, and reason precedence", () => {
+  const active = projectInteractionUserChannelPolicy({
+    limit: 3,
+    first_open_items: [
+      { gating: false, task_class: "advancement_task", label: "ignored non-gating" },
+      { task_class: "continuous_monitor", label: "ignored monitor" },
+      { task_class: "advancement_task", label: "Approve release" },
+    ],
+    notice_items: [
+      { task_class: "user_action", label: "Review optional report" },
+    ],
+  });
+  assert.deepEqual(active.action_todo_actions, ["Approve release"]);
+  assert.deepEqual(active.notice_todo_actions, ["Review optional report"]);
+  assert.equal(active.action_required, true);
+  assert.deepEqual(active.projected_actions, ["Approve release"]);
+  assert.deepEqual(active.user_channel, {
+    action_required: true,
+    notify: "NOTIFY",
+    max_items: 3,
+    actions: ["Approve release"],
+    reason: "open user todo requires user-visible follow-up while independent agent work may continue",
+  });
+
+  const suppressed = projectInteractionUserChannelPolicy({
+    effective_action: EffectiveAction.HEARTBEAT_SETTLED_SKIP,
+    requires_user_action: true,
+    notification_suppressed: true,
+    notification_cooldown_reason: "cooldown active",
+    first_open_items: [{ task_class: "advancement_task", label: "Approve release" }],
+  });
+  assert.equal(suppressed.suppressed, true);
+  assert.equal(suppressed.action_required, false);
+  assert.deepEqual(suppressed.projected_actions, []);
+  assert.deepEqual(suppressed.user_channel, {
+    action_required: false,
+    notify: "DONT_NOTIFY",
+    reason: "cooldown active",
+  });
+
+  const replanOwned = projectInteractionUserChannelPolicy({
+    autonomous_replan_required: true,
+    requires_user_action: true,
+    notice_items: [{ task_class: "user_action", label: "Optional FYI" }],
+  });
+  assert.equal(replanOwned.action_required, false);
+  assert.equal((replanOwned.user_channel as JsonObject).non_blocking, true);
+  assert.equal((replanOwned.user_channel as JsonObject).notify, "NOTIFY");
+});
+
+test("projectOperatorInboxMaterialReviewLane clamps drain_limit and falls back to work_contract", () => {
+  assert.deepEqual(projectOperatorInboxMaterialReviewLane({ payload: null }), {
+    material_review_page_ref: "",
+    drain_limit: 20,
+  });
+  assert.deepEqual(
+    projectOperatorInboxMaterialReviewLane({
+      payload: {
+        work_contract: {
+          work_lane_contract: {
+            material_review_page_ref: "  page-42  ",
+            drain_limit: 999,
+          },
+        },
+      },
+    }),
+    { material_review_page_ref: "page-42", drain_limit: 100 },
+  );
+  assert.deepEqual(
+    projectOperatorInboxMaterialReviewLane({
+      payload: {
+        work_lane_contract: {
+          material_review_page_ref: "page-1",
+          drain_limit: -5,
+        },
+      },
+    }),
+    { material_review_page_ref: "page-1", drain_limit: 1 },
+  );
 });

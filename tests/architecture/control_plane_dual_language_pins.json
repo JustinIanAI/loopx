@@ -60,6 +60,22 @@
         "work_item.turn_scoped_settlement.evaluate"
       ],
       "forbidden_symbols": []
+    },
+    "work_items/interaction_contract": {
+      "required_handlers": [
+        "work_item.interaction_execution.project",
+        "work_item.interaction_user_channel.project",
+        "work_item.material_review_lane.project"
+      ],
+      "forbidden_symbols": [
+        "_user_todo_item_is_explicitly_non_gating",
+        "_todo_action_labels",
+        "_user_channel_suppressed",
+        "_user_gate_notification_suppressed",
+        "_user_gate_scope_projection_repair_active",
+        "_capability_resolution_user_actions",
+        "_interaction_user_reason"
+      ]
     }
   }
 }

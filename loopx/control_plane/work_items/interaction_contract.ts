@@ -1139,3 +1139,213 @@ export function projectInteractionWorkContext(request: JsonObject): JsonObject {
       "Missing comparison evidence is unknown, not unchanged; summaries cannot replace full requirements. " +
       "Recheck freshness before later actions; unavailable or changed sources need recovery and a fresh guard. Context grants no authority."}};
 }
+
+const NON_GATING_USER_ACTION_KINDS = new Set([
+  "monitor",
+  "observe",
+  "watch",
+  "fyi",
+  "informational",
+  "non_gating",
+]);
+
+const USER_GATE_SCOPE_PROJECTION_REPAIR_TRIGGERS = new Set([
+  "user_gate_scope_projection_drift",
+  "runtime_capability_user_gate_overreach",
+]);
+
+function isExplicitlyNonGatingUserTodo(item: JsonObject): boolean {
+  if (item.gating === false || item.non_gating === true) return true;
+  if (item.task_class === "continuous_monitor" || item.task_class === "user_action") {
+    return true;
+  }
+  const actionKind = String(item.action_kind ?? "").trim().toLowerCase();
+  return NON_GATING_USER_ACTION_KINDS.has(actionKind);
+}
+
+function collectTodoActionLabels(
+  items: unknown,
+  predicate: (item: JsonObject) => boolean,
+  limit: number,
+): string[] {
+  if (!Array.isArray(items) || limit <= 0) return [];
+  const actions: string[] = [];
+  for (const raw of items) {
+    const item = jsonObject(raw);
+    if (!item || !predicate(item)) continue;
+    const label = typeof item.label === "string" ? item.label : "";
+    if (!label) continue;
+    actions.push(label);
+    if (actions.length >= limit) break;
+  }
+  return actions;
+}
+
+function firstTruthy(values: readonly unknown[]): unknown {
+  for (const value of values) {
+    if (value !== null && value !== undefined && value !== false && value !== "" && value !== 0) {
+      if (Array.isArray(value) && value.length === 0) continue;
+      if (typeof value === "object" && !Array.isArray(value) && Object.keys(value).length === 0) continue;
+      return value;
+    }
+  }
+  return null;
+}
+
+export function projectInteractionUserChannelPolicy(value: unknown): JsonObject {
+  const req = requireJsonObject(value, "interaction user channel policy request");
+  const limit = typeof req.limit === "number" && Number.isInteger(req.limit) ? req.limit : 3;
+  const actionTodos = collectTodoActionLabels(
+    req.first_open_items,
+    (item) => !isExplicitlyNonGatingUserTodo(item),
+    limit,
+  );
+  const noticeTodos = collectTodoActionLabels(
+    req.notice_items,
+    (item) => item.task_class === "user_action",
+    limit,
+  );
+  const scopeProjectionRepairActive =
+    typeof req.stall_self_repair_trigger === "string" &&
+    USER_GATE_SCOPE_PROJECTION_REPAIR_TRIGGERS.has(req.stall_self_repair_trigger);
+  const notificationSuppressed = req.notification_suppressed === true;
+  const suppressed =
+    req.effective_action === EffectiveAction.HEARTBEAT_SETTLED_SKIP ||
+    req.agent_work_mode === "monitor_only" ||
+    scopeProjectionRepairActive ||
+    notificationSuppressed;
+
+  let actionRequired: boolean;
+  if (suppressed) {
+    actionRequired = false;
+  } else if (
+    req.has_only_open_user_actions === true &&
+    req.exact_blocked_successor_wait === true &&
+    req.blocked_successor_wait_observation_required !== true
+  ) {
+    actionRequired = false;
+  } else if (req.autonomous_replan_required === true) {
+    actionRequired = false;
+  } else {
+    actionRequired =
+      Boolean(req.requires_user_action) ||
+      actionTodos.length > 0 ||
+      req.user_action_owns_empty_agent_lane === true;
+  }
+
+  let projectedActions: string[] = [];
+  if (!suppressed) {
+    if (actionTodos.length > 0) {
+      projectedActions = actionTodos;
+    } else if (noticeTodos.length > 0) {
+      projectedActions = noticeTodos;
+    } else if (
+      req.capability_gate_owner_missing === true &&
+      typeof req.capability_gate_owner_action === "string" &&
+      req.capability_gate_owner_action.length > 0
+    ) {
+      projectedActions = [req.capability_gate_owner_action].slice(0, limit);
+    } else if (actionRequired) {
+      for (const candidate of [req.gate_prompt, req.operator_question, req.open_todo_notify_reason]) {
+        if (typeof candidate === "string" && candidate.length > 0) {
+          projectedActions = [candidate];
+          break;
+        }
+      }
+    }
+  }
+
+  const userRequired =
+    typeof req.user_required_override === "boolean"
+      ? req.user_required_override
+      : actionRequired;
+  const nonBlockingNotice =
+    !userRequired && !notificationSuppressed && noticeTodos.length > 0;
+  let notify: unknown = req.heartbeat_notify ?? "DONT_NOTIFY";
+  if (userRequired || nonBlockingNotice) {
+    notify = "NOTIFY";
+  }
+  if (notificationSuppressed || scopeProjectionRepairActive) {
+    notify = "DONT_NOTIFY";
+  }
+
+  const blockedPriorityFallbackUserReason =
+    (req.blocked_priority_fallback_requires_user_action === true ||
+      req.blocked_priority_fallback_notify_user === true) &&
+    typeof req.blocked_priority_fallback_owner_reason === "string" &&
+    req.blocked_priority_fallback_owner_reason.length > 0
+      ? req.blocked_priority_fallback_owner_reason
+      : null;
+
+  const reason = firstTruthy([
+    scopeProjectionRepairActive ? req.stall_self_repair_reason : null,
+    notificationSuppressed ? req.notification_cooldown_reason : null,
+    req.open_todo_notify_reason_raw,
+    req.gate_prompt_raw,
+    req.operator_question_raw,
+    blockedPriorityFallbackUserReason,
+    req.scoped_user_gate_fallback_reason,
+    actionTodos.length > 0
+      ? "open user todo requires user-visible follow-up while independent agent work may continue"
+      : null,
+    noticeTodos.length > 0
+      ? "open non-blocking user action should be surfaced while independent agent work continues"
+      : null,
+    req.agent_scope_frontier_reason,
+    req.capability_gate_reason,
+  ]);
+
+  const userChannel: JsonObject = {
+    action_required: userRequired,
+    notify,
+  };
+  if (projectedActions.length > 0) {
+    userChannel.max_items = 3;
+    userChannel.actions = projectedActions;
+  }
+  if (nonBlockingNotice) {
+    userChannel.non_blocking = true;
+  }
+  if (reason !== null) {
+    userChannel.reason = reason;
+  }
+
+  return {
+    schema_version: "interaction_user_channel_policy_v0",
+    action_todo_actions: actionTodos,
+    notice_todo_actions: noticeTodos,
+    scope_projection_repair_active: scopeProjectionRepairActive,
+    notification_suppressed: notificationSuppressed,
+    suppressed,
+    action_required: actionRequired,
+    projected_actions: projectedActions,
+    blocked_priority_fallback_user_reason: blockedPriorityFallbackUserReason,
+    user_channel: userChannel,
+  };
+}
+
+export function projectOperatorInboxMaterialReviewLane(value: unknown): JsonObject {
+  const req = requireJsonObject(value, "material review lane request");
+  const payload = jsonObject(req.payload);
+  if (!payload) {
+    return { material_review_page_ref: "", drain_limit: 20 };
+  }
+  let lane = jsonObject(payload.work_lane_contract);
+  if (!lane) {
+    const workContract = jsonObject(payload.work_contract);
+    lane = workContract ? jsonObject(workContract.work_lane_contract) : null;
+  }
+  if (!lane) {
+    return { material_review_page_ref: "", drain_limit: 20 };
+  }
+  const pageRef = String(lane.material_review_page_ref ?? "").trim();
+  const rawLimit = lane.drain_limit;
+  const parsedLimit =
+    typeof rawLimit === "number" && Number.isInteger(rawLimit)
+      ? rawLimit
+      : typeof rawLimit === "boolean"
+        ? (rawLimit ? 1 : 0)
+        : 20;
+  const drainLimit = Math.max(1, Math.min(parsedLimit, 100));
+  return { material_review_page_ref: pageRef, drain_limit: drainLimit };
+}

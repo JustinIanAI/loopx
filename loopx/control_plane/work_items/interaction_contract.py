@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Collection, Mapping
 import json
 import shlex
 from typing import TypedDict, cast
@@ -47,7 +47,6 @@ from ..scheduler.execution_context import (
 )
 from ..todos.contract import (
     TODO_TASK_CLASS_MONITOR,
-    TODO_TASK_CLASS_USER_ACTION,
     normalize_todo_id,
     normalize_todo_replan_obligation_id,
 )
@@ -153,122 +152,133 @@ def _blocked_successor_wait_observation_required(payload: Mapping[str, object]) 
     return result["required"] is True
 
 
-def _user_todo_item_is_explicitly_non_gating(item: Mapping[str, object]) -> bool:
-    if item.get("gating") is False or item.get("non_gating") is True:
-        return True
-    if todo_item_task_class(item) in {
-        TODO_TASK_CLASS_MONITOR,
-        TODO_TASK_CLASS_USER_ACTION,
-    }:
-        return True
-    action_kind = str(item.get("action_kind") or "").strip().lower()
-    return action_kind in {
-        "monitor",
-        "observe",
-        "watch",
-        "fyi",
-        "informational",
-        "non_gating",
-    }
-
-
-def _todo_action_labels(
-    items: object,
-    predicate: Callable[[Mapping[str, object]], bool],
-    *,
-    limit: int,
-) -> list[str]:
+def _encode_user_todo_items(items: object) -> list[dict[str, object]]:
     if not isinstance(items, list):
         return []
-    actions: list[str] = []
+    encoded: list[dict[str, object]] = []
     for item in items:
-        if not isinstance(item, dict) or not predicate(item):
+        if not isinstance(item, dict):
             continue
-        text = _protocol_action_label(item.get("text"))
-        if not text:
-            continue
-        actions.append(text)
-        if len(actions) >= limit:
-            break
-    return actions
+        encoded.append(
+            {
+                "gating": item.get("gating"),
+                "non_gating": item.get("non_gating"),
+                "task_class": todo_item_task_class(item),
+                "action_kind": item.get("action_kind"),
+                "label": _protocol_action_label(item.get("text")),
+            }
+        )
+    return encoded
+
+
+def _project_user_channel_policy(
+    payload: Mapping[str, object] | None,
+    *,
+    summary_override: object = None,
+    limit: int = 3,
+    heartbeat_recommendation: Mapping[str, object] | None = None,
+    user_required_override: bool | None = None,
+) -> dict[str, object]:
+    """Transport bounded facts; TypeScript owns user-channel policy and projection."""
+    data = payload if isinstance(payload, Mapping) else {}
+    summary = summary_override if summary_override is not None else data.get("user_todo_summary")
+    summary_dict = summary if isinstance(summary, dict) else {}
+    notice_source = summary_dict.get("user_action_items")
+    if not isinstance(notice_source, list):
+        notice_source = summary_dict.get("first_open_items")
+    repair = _as_mapping(data.get("stall_self_repair"))
+    cooldown = _as_mapping(data.get("user_gate_notification_cooldown"))
+    capability_gate = _as_mapping(data.get("capability_gate"))
+    obligation = data.get("autonomous_replan_obligation")
+    fallback = _as_mapping(data.get("blocked_priority_fallback"))
+    fallback_owner_reason = (
+        blocked_priority_fallback_owner_reason(fallback) if fallback else None
+    )
+    has_wait = bool(exact_blocked_successor_wait_state(data)) if payload is not None else False
+    has_only_user_actions = (
+        has_only_open_user_actions(summary_dict or None) if payload is not None else False
+    )
+    wait_obs_required = (
+        _blocked_successor_wait_observation_required(data)
+        if (has_only_user_actions and has_wait)
+        else False
+    )
+    request: dict[str, object] = {
+        "limit": limit,
+        "effective_action": data.get("effective_action"),
+        "agent_work_mode": data.get("agent_work_mode"),
+        "stall_self_repair_trigger": repair.get("trigger"),
+        "stall_self_repair_reason": repair.get("reason"),
+        "notification_suppressed": cooldown.get("notification_suppressed") is True,
+        "notification_cooldown_reason": cooldown.get("reason"),
+        "has_only_open_user_actions": has_only_user_actions,
+        "exact_blocked_successor_wait": has_wait,
+        "blocked_successor_wait_observation_required": wait_obs_required,
+        "autonomous_replan_required": (
+            isinstance(obligation, dict) and obligation.get("required") is True
+        ),
+        "requires_user_action": bool(data.get("requires_user_action")),
+        "user_action_owns_empty_agent_lane": (
+            user_action_owns_empty_agent_lane(dict(data)) if payload is not None else False
+        ),
+        "first_open_items": _encode_user_todo_items(summary_dict.get("first_open_items")),
+        "notice_items": _encode_user_todo_items(notice_source),
+        "capability_gate_owner_missing": bool(capability_gate.get("owner_missing")),
+        "capability_gate_owner_action": protocol_action_text(
+            capability_gate.get("owner_action")
+        ),
+        "capability_gate_reason": capability_gate.get("reason"),
+        "gate_prompt": protocol_action_text(data.get("gate_prompt")),
+        "gate_prompt_raw": data.get("gate_prompt"),
+        "operator_question": protocol_action_text(data.get("operator_question")),
+        "operator_question_raw": data.get("operator_question"),
+        "open_todo_notify_reason": protocol_action_text(
+            data.get("open_todo_notify_reason")
+        ),
+        "open_todo_notify_reason_raw": data.get("open_todo_notify_reason"),
+        "blocked_priority_fallback_requires_user_action": (
+            fallback.get("requires_user_action") is True if fallback else False
+        ),
+        "blocked_priority_fallback_notify_user": (
+            fallback.get("notify_user") is True if fallback else False
+        ),
+        "blocked_priority_fallback_owner_reason": fallback_owner_reason,
+        "scoped_user_gate_fallback_reason": _as_mapping(
+            data.get("scoped_user_gate_fallback")
+        ).get("reason"),
+        "agent_scope_frontier_reason": _as_mapping(
+            data.get("agent_scope_frontier")
+        ).get("reason"),
+        "heartbeat_notify": (
+            heartbeat_recommendation.get("notify", "DONT_NOTIFY")
+            if isinstance(heartbeat_recommendation, Mapping)
+            else "DONT_NOTIFY"
+        ),
+    }
+    if user_required_override is not None:
+        request["user_required_override"] = user_required_override
+    result = effect_runtime_result("work_item.interaction_user_channel.project", request)
+    if not isinstance(result, dict):
+        raise TypeError("typed interaction user channel policy returned invalid result")
+    return result
 
 
 def user_channel_action_todo_actions(summary: object, *, limit: int = 3) -> list[str]:
     if not isinstance(summary, dict):
         return []
-    return _todo_action_labels(
-        summary.get("first_open_items"),
-        lambda item: not _user_todo_item_is_explicitly_non_gating(item),
-        limit=limit,
-    )
+    result = _project_user_channel_policy(None, summary_override=summary, limit=limit)
+    return list(cast(list[str], result["action_todo_actions"]))
 
 
 def user_channel_notice_todo_actions(summary: object, *, limit: int = 3) -> list[str]:
     if not isinstance(summary, dict):
         return []
-    source_items = summary.get("user_action_items")
-    if not isinstance(source_items, list):
-        source_items = summary.get("first_open_items")
-    return _todo_action_labels(
-        source_items,
-        lambda item: todo_item_task_class(item) == TODO_TASK_CLASS_USER_ACTION,
-        limit=limit,
-    )
-
-
-def _user_channel_suppressed(payload: Mapping[str, object]) -> bool:
-    return (
-        payload.get("effective_action") == EffectiveAction.HEARTBEAT_SETTLED_SKIP.value
-        or payload.get("agent_work_mode") == "monitor_only"
-        or _user_gate_scope_projection_repair_active(payload)
-        or _user_gate_notification_suppressed(payload)
-    )
+    result = _project_user_channel_policy(None, summary_override=summary, limit=limit)
+    return list(cast(list[str], result["notice_todo_actions"]))
 
 
 def user_channel_action_required(payload: dict[str, object]) -> bool:
-    if _user_channel_suppressed(payload):
-        return False
-    if (
-        has_only_open_user_actions(_optional_dict(payload.get("user_todo_summary")))
-        and exact_blocked_successor_wait_state(payload)
-        and not _blocked_successor_wait_observation_required(payload)
-    ):
-        # A proven automatic wait is existing Agent work, not an empty lane
-        # owned by an unrelated optional notice. Keep actual gates unchanged.
-        return False
-    obligation = payload.get("autonomous_replan_obligation")
-    if isinstance(obligation, dict) and obligation.get("required") is True:
-        # An active replan obligation owns the frontier; a non-blocking user
-        # action must not mask the agent-side work it obligates.
-        return False
-    return bool(payload.get("requires_user_action")) or bool(
-        user_channel_action_todo_actions(payload.get("user_todo_summary"))
-    ) or user_action_owns_empty_agent_lane(payload)
-
-
-def _user_gate_notification_suppressed(payload: Mapping[str, object]) -> bool:
-    cooldown = payload.get("user_gate_notification_cooldown")
-    return isinstance(cooldown, dict) and cooldown.get("notification_suppressed") is True
-
-
-def _user_gate_scope_projection_repair_active(payload: Mapping[str, object]) -> bool:
-    repair = payload.get("stall_self_repair")
-    return bool(
-        isinstance(repair, dict)
-        and repair.get("trigger")
-        in {
-            "user_gate_scope_projection_drift",
-            "runtime_capability_user_gate_overreach",
-        }
-    )
-
-
-def _capability_resolution_user_actions(payload: Mapping[str, object]) -> list[str]:
-    capability_gate = _as_mapping(payload.get("capability_gate"))
-    if not capability_gate.get("owner_missing"):
-        return []
-    owner_action = protocol_action_text(capability_gate.get("owner_action"))
-    return [owner_action] if owner_action else []
+    return bool(_project_user_channel_policy(payload)["action_required"])
 
 
 def finalize_user_gate_notification_cooldown(
@@ -285,11 +295,12 @@ def finalize_user_gate_notification_cooldown(
     )
     if isinstance(cooldown, dict):
         payload["user_gate_notification_cooldown"] = dict(cooldown)
-    suppressed = _user_gate_notification_suppressed(payload)
+    policy = _project_user_channel_policy(payload)
+    suppressed = bool(policy["notification_suppressed"])
     if suppressed:
         payload["pending_user_action"] = bool(
             payload.get("requires_user_action")
-            or user_channel_action_todo_actions(payload.get("user_todo_summary"))
+            or policy["action_todo_actions"]
         )
         payload["requires_user_action"] = False
     if suppressed or not isinstance(payload.get("interaction_contract"), dict):
@@ -309,37 +320,16 @@ def projected_user_channel_actions(
     *,
     limit: int = 3,
 ) -> list[str]:
-    if _user_channel_suppressed(payload):
-        return []
-    actions = user_channel_action_todo_actions(
-        payload.get("user_todo_summary"),
-        limit=limit,
-    )
-    if actions:
-        return actions
-    notices = user_channel_notice_todo_actions(
-        payload.get("user_todo_summary"),
-        limit=limit,
-    )
-    if notices:
-        return notices
-    capability_actions = _capability_resolution_user_actions(payload)
-    if capability_actions:
-        return capability_actions[:limit]
-    if not user_channel_action_required(payload):
-        return []
-    for key in ("gate_prompt", "operator_question", "open_todo_notify_reason"):
-        text = protocol_action_text(payload.get(key))
-        if text:
-            return [text]
-    return []
+    result = _project_user_channel_policy(payload, limit=limit)
+    return list(cast(list[str], result["projected_actions"]))
 
 
 def attach_user_action_compat_fields(payload: dict[str, object]) -> None:
-    action_required = user_channel_action_required(payload)
+    policy = _project_user_channel_policy(payload)
+    action_required = bool(policy["action_required"])
     payload["requires_user_action"] = action_required
     payload["action_required"] = action_required
-    if _user_gate_scope_projection_repair_active(payload):
+    if policy["scope_projection_repair_active"] is True:
         for key in ("notify_user_on_gate", "gate_prompt", "open_todo_notify_reason"):
             payload.pop(key, None)
     payload["open_count"] = open_todo_count(_optional_dict(payload.get("user_todo_summary")))
@@ -379,7 +369,12 @@ def _project_interaction_execution(
         "scoped_user_gate_fallback": isinstance(
             payload.get("scoped_user_gate_fallback"), Mapping
         ),
-        "user_gate_notification_suppressed": _user_gate_notification_suppressed(payload),
+        "user_gate_notification_suppressed": (
+            _as_mapping(payload.get("user_gate_notification_cooldown")).get(
+                "notification_suppressed"
+            )
+            is True
+        ),
         "notify_user_on_gate": bool(payload.get("notify_user_on_gate")),
         "notify_user_on_open_todo": bool(payload.get("notify_user_on_open_todo")),
         "stop_if_unchanged": heartbeat.get("stop_if_unchanged") is True,
@@ -880,39 +875,10 @@ def _interaction_reads_and_arbitration(
 
 
 def _blocked_priority_fallback_user_reason(payload: Mapping[str, object]) -> str | None:
-    fallback = _as_mapping(payload.get("blocked_priority_fallback"))
-    if not fallback:
-        return None
-    if (
-        fallback.get("requires_user_action") is not True
-        and fallback.get("notify_user") is not True
-    ):
-        return None
-    # The typed notice carries what #4381 asks the owner to be told — the task,
-    # the concrete cause, the impact, who can resolve it, the recovery
-    # condition and the next action — and it takes precedence over the generic
-    # fallback prose. The rendering lives with the notice contract.
-    return blocked_priority_fallback_owner_reason(fallback)
-
-
-def _interaction_user_reason(payload: Mapping[str, object]) -> object:
-    return (
-        (_as_mapping(payload.get("stall_self_repair")).get("reason")
-         if _user_gate_scope_projection_repair_active(payload) else None)
-        or (_as_mapping(payload.get("user_gate_notification_cooldown")).get("reason")
-            if _user_gate_notification_suppressed(payload) else None)
-        or payload.get("open_todo_notify_reason")
-        or payload.get("gate_prompt")
-        or payload.get("operator_question")
-        or _blocked_priority_fallback_user_reason(payload)
-        or _as_mapping(payload.get("scoped_user_gate_fallback")).get("reason")
-        or ("open user todo requires user-visible follow-up while independent agent work may continue"
-            if user_channel_action_todo_actions(payload.get("user_todo_summary")) else None)
-        or ("open non-blocking user action should be surfaced while independent agent work continues"
-            if user_channel_notice_todo_actions(payload.get("user_todo_summary")) else None)
-        or _as_mapping(payload.get("agent_scope_frontier")).get("reason")
-        or _as_mapping(payload.get("capability_gate")).get("reason")
+    reason = _project_user_channel_policy(payload).get(
+        "blocked_priority_fallback_user_reason"
     )
+    return reason if isinstance(reason, str) else None
 
 
 def _build_interaction_agent_channel(
@@ -959,31 +925,13 @@ def _build_interaction_user_channel(
     *,
     user_required: bool,
 ) -> dict[str, object]:
-    actions = projected_user_channel_actions(payload, limit=3)
-    notification_suppressed = _user_gate_notification_suppressed(payload)
-    non_blocking_notice = bool(
-        not user_required
-        and not notification_suppressed
-        and user_channel_notice_todo_actions(payload.get("user_todo_summary"), limit=3)
+    result = _project_user_channel_policy(
+        payload,
+        limit=3,
+        heartbeat_recommendation=heartbeat_recommendation,
+        user_required_override=user_required,
     )
-    notify = heartbeat_recommendation.get("notify", "DONT_NOTIFY")
-    if user_required or non_blocking_notice:
-        notify = "NOTIFY"
-    if notification_suppressed or _user_gate_scope_projection_repair_active(payload):
-        notify = "DONT_NOTIFY"
-    channel: dict[str, object] = {
-        "action_required": user_required,
-        "notify": notify,
-    }
-    if actions:
-        channel["max_items"] = 3
-        channel["actions"] = actions
-    if non_blocking_notice:
-        channel["non_blocking"] = True
-    reason = _interaction_user_reason(payload)
-    if reason:
-        channel["reason"] = reason
-    return channel
+    return dict(cast(dict[str, object], result["user_channel"]))
 
 
 def _project_interaction_cli_channel(
@@ -1298,15 +1246,8 @@ def build_interaction_contract(
 
 def operator_inbox_material_review_lane_fields(payload: Mapping[str, object] | None) -> tuple[str, int]:
     """Read canonical material_review_page_ref and bounded drain_limit from a decision or contract."""
-    if not isinstance(payload, Mapping):
-        return "", 20
-    lane = payload.get("work_lane_contract")
-    if not isinstance(lane, Mapping):
-        work_contract = payload.get("work_contract")
-        lane = work_contract.get("work_lane_contract") if isinstance(work_contract, Mapping) else None
-    if not isinstance(lane, Mapping):
-        return "", 20
-    page_ref = str(lane.get("material_review_page_ref") or "").strip()
-    raw_limit = lane.get("drain_limit")
-    drain_limit = max(1, min(int(raw_limit) if isinstance(raw_limit, int) else 20, 100))
-    return page_ref, drain_limit
+    result = effect_runtime_result(
+        "work_item.material_review_lane.project",
+        {"payload": dict(payload) if isinstance(payload, Mapping) else None},
+    )
+    return str(result["material_review_page_ref"]), int(result["drain_limit"])
