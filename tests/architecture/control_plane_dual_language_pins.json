@@ -40,5 +40,12 @@
     "work_items/task_graph",
     "work_items/yardstick_decision"
   ],
-  "cutover_delegated_facades": {}
+  "cutover_delegated_facades": {
+    "work_items/delivery_outcome": {
+      "required_handlers": [
+        "work_item.turn_scoped_settlement.evaluate"
+      ],
+      "forbidden_symbols": []
+    }
+  }
 }
