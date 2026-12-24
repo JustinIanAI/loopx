@@ -2379,7 +2379,7 @@ one independent safe-bypass step.
 
 Other write commands can stay behind explicit operator approval:
 
-```bash
+```text
 loopx quota set --goal-id <goal-id> --compute 0.5
 loopx quota pause --goal-id <goal-id>
 loopx quota burst --goal-id <goal-id> --slots 2 --dry-run

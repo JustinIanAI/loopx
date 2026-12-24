@@ -84,7 +84,7 @@ python3 scripts/update_notes_release_job.py --since 2026-06-28 --until 2026-07-1
 
 A future CLI surface could wrap the same generator:
 
-```bash
+```text
 loopx update-notes plan --since 2026-06-28 --until 2026-07-11
 loopx update-notes write --since 2026-06-28 --until 2026-07-11 --dry-run
 loopx update-notes write --since 2026-06-28 --until 2026-07-11 --open-pr
