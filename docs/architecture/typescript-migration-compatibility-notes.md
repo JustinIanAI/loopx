@@ -184,7 +184,31 @@ In flight and not yet on `main`: the provider-first native update cutover
    conditions (each named, none yet fully due) and the bilingual mirror
    obligation as checkpoint edits accelerate.
 
-## 7. Checklist for the next migration slice
+## 7. Same-stem control-plane cutover ledger
+
+A directory audit of `loopx/control_plane/` pinned **36** same-directory
+same-stem `.py`/`.ts` pairs in
+`tests/architecture/control_plane_dual_language_pins.json`, enforced by
+`tests/architecture/test_control_plane_dual_language_ratchet.py`.
+
+- Adding any new same-stem `.py`/`.ts` pair in `loopx/control_plane/` fails the
+  architecture ratchet test immediately.
+- Cutting over a Python module's decision logic to its TypeScript owner via
+  `effect_runtime_result` registers the pair under `cutover_delegated_facades`
+  with its required handler names and forbidden legacy Python symbols, lowering
+  the unmigrated pair count and preventing silent re-introduction of duplicated
+  rules.
+- Deleting a retired Python module requires removing it from `same_stem_pairs`
+  (and `cutover_delegated_facades` if present) in the same PR.
+
+| Pair stem (`loopx/control_plane/`) | Status | TypeScript owner / handler | Facade-exit condition |
+| --- | --- | --- | --- |
+| `work_items/delivery_outcome` | Planned cutover (thin facade) | `delivery_outcome.ts` (`work_item.turn_scoped_settlement.evaluate`) | Remove `.py` once `state_refresh.py`, `slot_preview_settlement.py`, and `turn_driver/transaction.py` move to TypeScript |
+| `coordination/shadow_management` | Planned cutover (thin facade) | `shadow_management.ts` (`coordination.shadow_management.guard`) | Remove `.py` once Python primary-write callers and lock helpers move to TypeScript |
+| `work_items/interaction_contract` | Planned cutover (thin facade) | `interaction_contract.ts` (`work_item.interaction_user_channel.project`, `work_item.material_review_lane.project`) | Remove `.py` once remaining CLI/quota packet assembly moves to TypeScript |
+| Remaining 33 pinned same-stem pairs | Tracked by ratchet | Pinned in `control_plane_dual_language_pins.json` | Retire per slice; never add new pairs |
+
+## 8. Checklist for the next migration slice
 
 - Delete the replaced Python semantic path in the same PR and name the
   facade-exit condition (RFC Sections 3.2, 5).
