@@ -41,6 +41,20 @@
     "work_items/yardstick_decision"
   ],
   "cutover_delegated_facades": {
+    "coordination/shadow_management": {
+      "required_handlers": [
+        "coordination.shadow_management.guard"
+      ],
+      "forbidden_symbols": [
+        "_STATE_KEYS",
+        "_BINDING_KEYS",
+        "_EXACT_BINDING_KEYS",
+        "_OPERATION_KEYS",
+        "_source_root_digests",
+        "_goal_ref",
+        "_binding"
+      ]
+    },
     "work_items/delivery_outcome": {
       "required_handlers": [
         "work_item.turn_scoped_settlement.evaluate"
