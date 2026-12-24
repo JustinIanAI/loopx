@@ -521,6 +521,70 @@ def test_turn_plan_exposes_only_qualified_claude_child_contexts() -> None:
     }
 
 
+def test_driver_child_operations_bind_agy_cli_fresh_and_preserve_feature_off_parity() -> None:
+    from loopx.control_plane.turn_driver.driver import (
+        _bind_host_child_operations,
+        _child_host_operations,
+    )
+    from loopx.control_plane.turn_driver.subagent_execution_topology import (
+        bind_child_operations_to_topology,
+        build_subagent_execution_topology,
+    )
+
+    assert _child_host_operations(_envelope(), host="agy-cli") == []
+
+    envelope = _adaptive_envelope()
+    orchestration = envelope["task_orchestration_contract"]
+    assert isinstance(orchestration, dict)
+    defaults = orchestration["child_brief_defaults"]
+    assert isinstance(defaults, dict)
+    defaults["context_policy"] = {
+        "selection_owner": "task_coordinator",
+        "default": "fresh",
+        "allowed": ["fresh", "forked_snapshot"],
+    }
+
+    raw_operations = _child_host_operations(envelope, host="agy-cli")
+    assert len(raw_operations) == 1
+    assert raw_operations[0]["available_contexts"] == ["fresh"]
+
+    topology = build_subagent_execution_topology(
+        turn_envelope=envelope,
+        child_operations=raw_operations,
+        turn_key="sha256:fixture-agy-turn",
+        source_state_ref="sha256:fixture",
+    )
+    assert topology is not None
+    bound = _bind_host_child_operations(
+        bind_child_operations_to_topology(raw_operations, topology)
+    )
+    assert len(bound) == 1
+    assert bound[0]["host"] == "agy-cli"
+    assert bound[0]["recommended_context"] == "fresh"
+    assert bound[0]["available_contexts"] == ["fresh"]
+    assert bound[0]["host_adapter"] == {
+        "host": "agy-cli",
+        "native_operation": "invoke_subagent",
+        "arguments": {},
+        "requires_session": False,
+    }
+
+    fork_envelope = _adaptive_envelope()
+    fork_orchestration = fork_envelope["task_orchestration_contract"]
+    assert isinstance(fork_orchestration, dict)
+    fork_defaults = fork_orchestration["child_brief_defaults"]
+    assert isinstance(fork_defaults, dict)
+    fork_defaults["context_policy"] = {
+        "selection_owner": "task_coordinator",
+        "default": "forked_snapshot",
+        "allowed": ["fresh", "forked_snapshot"],
+    }
+    fork_raw = _child_host_operations(fork_envelope, host="agy-cli")
+    assert len(fork_raw) == 1
+    assert fork_raw[0]["available_contexts"] == ["fresh"]
+    assert _bind_host_child_operations(fork_raw) == []
+
+
 def test_codex_session_binding_uses_adaptive_primary_todo(
     tmp_path: Path,
 ) -> None:
@@ -1740,7 +1804,9 @@ def test_turn_cli_projects_explicit_fresh_iteration_context(
     }
 
 
-@pytest.mark.parametrize("case", ["direct", "prior_quota", "stale", "invalid", "ambiguous", "cadence", "claim", "read-only", "danger-full-access"])
+@pytest.mark.parametrize("case", [
+    "direct", "prior_quota", "refresh", "stale", "invalid", "ambiguous", "cadence", "claim", "read-only", "danger-full-access",
+])
 def test_unattended_turn_rechecks_agent_choice_before_executing_in_the_same_session(tmp_path, monkeypatch, case):
     import shlex
 
@@ -1789,6 +1855,20 @@ def test_unattended_turn_rechecks_agent_choice_before_executing_in_the_same_sess
         code, setup = invoke(["automation-cadence", *lineage, "--min-interval-minutes", "1440",
                               "--expected-revision", "0", "--owner-reference", "fixture-owner", "--execute"])
         assert code == 0, setup
+    if case == "refresh":
+        from loopx.cli_commands import turn_decision
+        from loopx.control_plane.todos.quota_selection import StaleCanonicalQuotaSourceError
+
+        decide = turn_decision.build_live_quota_should_run_decision
+        rejected = []
+
+        def race_after_choice(status, **kwargs):
+            if kwargs.get("requested_action_todo_id") == chosen and not rejected:
+                rejected.append(status)
+                raise StaleCanonicalQuotaSourceError("Concurrent edit after the choice")
+            return decide(status, **kwargs)
+
+        monkeypatch.setattr(turn_decision, "build_live_quota_should_run_decision", race_after_choice)
     if case == "stale":
         choose = codex_cli.choose_codex_cli_todo
 
@@ -1803,6 +1883,8 @@ def test_unattended_turn_rechecks_agent_choice_before_executing_in_the_same_sess
         monkeypatch.setattr(codex_cli, "choose_codex_cli_todo", finish_elsewhere)
 
     code, result = invoke()
+    if case == "refresh":
+        assert len(rejected) == 1
     assert choice_log.is_file(), result
     observation = json.loads(choice_log.read_text())
     scope = observation["scope"]

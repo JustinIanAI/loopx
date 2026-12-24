@@ -362,6 +362,7 @@ class ScheduledTurnCheck(NamedTuple):
         if self.execution.get("status") == "failed" and "host_failure" in self.execution:
             result["host_failure"] = self.execution["host_failure"]
             if self.stop_observation:
+                result.update(turn_start_hook_facts(self.execution, retry=True))
                 result.update({k: self.execution.get(k) for k in ("mode", "host", "resume_turn_key")})
         if self.watch_observation:
             check["watch_observation"] = self.watch_observation
@@ -411,8 +412,11 @@ def scheduled_turn_followups(
     """Submit adjacent receipt facts once per current Quota snapshot, preserving order."""
     if not executions:
         return []
+    from ..quota.live_decision_turn_reads import review_delegations
+
     result = _controller_result(
         "scheduled_followup", decision=decision, obligation=obligation, wait_count=wait_count,
+        pending_delegation=review_delegations(decision, actor.get("agent_id", "")) if obligation else None,
         actor={key: actor.get(key) for key in ("goal_id", "agent_id")},
         checks=[check.facts() for check in executions],
     )
@@ -539,8 +543,7 @@ def resolve_validated_progress_continuation_step(
         except (ValueError, KeyError, TypeError):
             return None
         final = receipts[expected_todo]
-        if (final.status == "stopped" or final.result_kind == LoopXTurnResultKind.REPAIR_REQUIRED
-                or history.get("exhausted") is True):
+        if final.status == "stopped" or history.get("exhausted") is True:
             if on_stop is not None:
                 on_stop(final)
             return None
