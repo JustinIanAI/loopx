@@ -118,7 +118,7 @@ export function MachinePicker({
     return sshAliases.filter((alias) => !connected.has(alias));
   }, [hosts, sshAliases]);
   return (
-    <Popover label={t('hosts.where')} triggerLabel={t('hosts.pick')} triggerClassName="context-btn machine-trigger" triggerTitle={label}
+    <Popover label={t('hosts.where')} triggerLabel={t('hosts.triggerLabel', label)} triggerClassName="context-btn machine-trigger" triggerTitle={label}
       trigger={<>
         {current || connectingSshAlias ? <IconGlobe size={15} /> : <IconComputer size={15} />}
         <span>{label}</span>

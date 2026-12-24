@@ -8,6 +8,7 @@ interface Props {
   label: string;
   triggerClassName?: string;
   triggerTitle?: string;
+  /** Accessible name of the trigger. When the trigger renders visible text, start with that text or omit triggerLabel so voice control matches the visible label. */
   triggerLabel?: string;
   triggerTestId?: string;
   triggerBusy?: boolean;
@@ -206,7 +207,7 @@ export function Popover({
         className={triggerClassName}
         data-testid={triggerTestId}
         title={triggerTitle}
-        aria-label={triggerLabel}
+        aria-label={triggerLabel || undefined}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-busy={preparing || triggerBusy || undefined}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type MouseEvent } from 'react';
 import { Api, type AgentInfo, type HostInfo, type McpEntry, type McpInstallOutcome, type McpListing, type McpServer } from '../api';
 import { inventoryReadErrors } from '../inventory';
 import { copyText } from '../clipboard';
@@ -512,7 +512,8 @@ function McpDetail({ row, onClose, onNote }: { row: McpRow; onClose: () => void;
 }
 
 /** The registry's note about one name: business line, purpose, and optionally a config to hand out. */
-function McpNoteDialog({ row, client, onClose, onDone, onError }: { row: McpRow | null; client: Api; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+export function McpNoteDialog({ row, client, onClose, onDone, onError }: { row: McpRow | null; client: Api; onClose: () => void; onDone: () => void; onError: (e: unknown) => void }) {
+  const fieldId = useId();
   const entry = row?.entry ?? null;
   const [name, setName] = useState(row?.name ?? '');
   const [businessLine, setBusinessLine] = useState(entry?.businessLine ?? '');
@@ -598,12 +599,18 @@ function McpNoteDialog({ row, client, onClose, onDone, onError }: { row: McpRow 
           </div>
           {kind === 'command' ? (
             <>
-              <input value={command} onChange={(e) => setCommand(e.target.value)} placeholder={t('mcp.commandPlaceholder')} />
-              <input value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t('mcp.argsPlaceholder')} />
-              <textarea value={env} onChange={(e) => setEnv(e.target.value)} rows={2} placeholder={t('mcp.envPlaceholder')} />
+              <label className="mcp-sublabel" htmlFor={`${fieldId}-command`}>{t('mcp.commandLabel')}</label>
+              <input id={`${fieldId}-command`} value={command} onChange={(e) => setCommand(e.target.value)} placeholder={t('mcp.commandPlaceholder')} />
+              <label className="mcp-sublabel" htmlFor={`${fieldId}-args`}>{t('mcp.argsLabel')}</label>
+              <input id={`${fieldId}-args`} value={args} onChange={(e) => setArgs(e.target.value)} placeholder={t('mcp.argsPlaceholder')} />
+              <label className="mcp-sublabel" htmlFor={`${fieldId}-env`}>{t('mcp.envLabel')}</label>
+              <textarea id={`${fieldId}-env`} value={env} onChange={(e) => setEnv(e.target.value)} rows={2} placeholder={t('mcp.envPlaceholder')} />
             </>
           ) : (
-            <input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" />
+            <>
+              <label className="mcp-sublabel" htmlFor={`${fieldId}-url`}>{t('mcp.urlLabel')}</label>
+              <input id={`${fieldId}-url`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://example.com/mcp" />
+            </>
           )}
           <p className="mcp-field-hint">{t('mcp.configHint')}</p>
         </div>
