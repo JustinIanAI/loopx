@@ -44,7 +44,8 @@ def test_progress_observation_meets_ceiling_zero_any_and_pin_invariants() -> Non
     pins = json.loads(
         (REPO_ROOT / "tests/architecture/package_kernel_import_pins.json").read_text(encoding="utf-8")
     )
-    assert "loopx.control_plane.work_items.progress_observation" in pins["imports"]["loopx-jev"]
+    assert "loopx.control_plane.work_items.progress_observation" not in pins["imports"]["loopx-jev"]
+    assert "loopx.extensions.progress_review" in pins["imports"]["loopx-jev"]
 
     for name in (
         "REPLAN_ACTION_PACKET_SCHEMA_VERSION",

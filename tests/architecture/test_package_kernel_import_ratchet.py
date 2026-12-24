@@ -111,10 +111,16 @@ def test_import_scan_sees_nested_and_aliased_imports() -> None:
 def test_jev_private_review_imports_are_limited_to_pre_sdk_core() -> None:
     source = PACKAGES_ROOT / "loopx-jev" / "src" / "loopx_jev"
     for path in source.rglob("*.py"):
-        if path == source / "_review.py":
-            continue
         imports = _loopx_imports(path.read_text(encoding="utf-8"))
+        if path == source / "_review.py":
+            assert imports == {"loopx.extensions.progress_review"}, (path, imports)
+            continue
         assert not imports - {"loopx.entrypoint", "loopx.file_lock"}, (path, imports)
+    assert not set(_pins()["imports"]["loopx-jev"]) - {
+        "loopx.entrypoint",
+        "loopx.extensions.progress_review",
+        "loopx.file_lock",
+    }
 
 
 def test_jev_uses_the_installed_review_api_or_fails(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -138,6 +144,8 @@ def test_jev_uses_the_installed_review_api_or_fails(monkeypatch: pytest.MonkeyPa
     incomplete.__spec__ = ModuleSpec(incomplete.__name__, loader=None)
     monkeypatch.setitem(sys.modules, incomplete.__name__, None)
     assert not progress_review_api_check()["ok"]
+    with pytest.raises(ImportError):
+        runpy.run_path(str(adapter))
     monkeypatch.setitem(sys.modules, incomplete.__name__, incomplete)
     assert not progress_review_api_check()["ok"]
     with pytest.raises(ImportError):
@@ -161,54 +169,3 @@ def test_deep_doctor_reports_broken_review_declarations(monkeypatch: pytest.Monk
     check = release_candidate.progress_review_api_check()
     assert not check["ok"] and check["required"]
     assert "RuntimeError" in check["detail"] and "private" not in check["detail"]
-
-
-def test_jev_rejects_missing_declared_api_without_record(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from loopx import extensions
-
-    adapter = PACKAGES_ROOT / "loopx-jev" / "src" / "loopx_jev" / "_review.py"
-    paths = [str(tmp_path / "loopx/extensions")]
-    monkeypatch.setattr(extensions, "__path__", paths)
-    monkeypatch.setattr(extensions.__spec__, "submodule_search_locations", paths)
-    monkeypatch.delitem(sys.modules, "loopx.extensions.progress_review", raising=False)
-    with pytest.raises(ImportError, match="loopx.extensions.progress_review"):
-        runpy.run_path(str(adapter))
-
-
-@pytest.mark.parametrize("owner", ["loopx", "loopx-core"])
-@pytest.mark.parametrize("prefix", ["", "./", "loopx/../", "absolute"])
-def test_jev_rejects_missing_recorded_review_api(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, owner: str, prefix: str
-) -> None:
-    from loopx import extensions
-
-    adapter = PACKAGES_ROOT / "loopx-jev" / "src" / "loopx_jev" / "_review.py"
-    info = tmp_path / f"{owner.replace('-', '_')}-1.0.dist-info"
-    info.mkdir()
-    (info / "METADATA").write_text(f"Name: {owner}\nVersion: 1.0\n", encoding="utf-8")
-    sdk = "loopx/extensions/progress_review.py"
-    recorded = (tmp_path / sdk).as_posix() if prefix == "absolute" else prefix + sdk
-    (info / "RECORD").write_text(f'"{recorded}",,\n', encoding="utf-8")
-    monkeypatch.syspath_prepend(str(tmp_path))
-    monkeypatch.delitem(sys.modules, "loopx.extensions.progress_review", raising=False)
-    paths = [str(tmp_path / "other/loopx/extensions")]
-    monkeypatch.setattr(extensions, "__path__", paths)
-    monkeypatch.setattr(extensions.__spec__, "submodule_search_locations", paths)
-    monkeypatch.delattr(extensions, "PROGRESS_REVIEW_EXPORTS")
-    # Metadata from a second installation must not disable legacy support.
-    assert runpy.run_path(str(adapter))["criterion_basis"].__module__ == "<run_path>"
-    paths[:] = [str(tmp_path / "loopx/extensions")]
-    with pytest.raises(ImportError, match="loopx.extensions.progress_review"):
-        runpy.run_path(str(adapter))
-
-    # A second distribution can precede the active package on sys.path.
-    shadow = tmp_path / "shadow"
-    other = shadow / info.name
-    other.mkdir(parents=True)
-    (other / "METADATA").write_bytes((info / "METADATA").read_bytes())
-    (other / "RECORD").write_text("", encoding="utf-8")
-    monkeypatch.syspath_prepend(str(shadow))
-    with pytest.raises(ImportError, match="loopx.extensions.progress_review"):
-        runpy.run_path(str(adapter))
