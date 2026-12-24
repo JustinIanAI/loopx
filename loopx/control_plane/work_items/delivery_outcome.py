@@ -69,7 +69,7 @@ def _evaluate_turn_scoped_settlement(
         if isinstance(progress_observation, Mapping)
         else None
     )
-    return effect_runtime_result(
+    result = effect_runtime_result(
         "work_item.turn_scoped_settlement.evaluate",
         {
             "delivery_outcome": outcome_wire,
@@ -78,6 +78,9 @@ def _evaluate_turn_scoped_settlement(
             "replan_obligation_id": replan_obligation_id,
         },
     )
+    if not isinstance(result, Mapping):
+        raise TypeError("typed turn scoped settlement evaluation returned an invalid result")
+    return result
 
 
 def qualifies_turn_scoped_blocker_settlement(

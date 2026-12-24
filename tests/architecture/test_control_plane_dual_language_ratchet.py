@@ -43,6 +43,7 @@ def _observed_same_stem_pairs(control_plane_root: Path | None = None) -> list[st
 def _pins(fixture_path: Path | None = None) -> dict[str, Any]:
     path = fixture_path or PINS_FIXTURE
     payload = json.loads(path.read_text(encoding="utf-8"))
+    assert isinstance(payload, dict), f"{path.name} must be a JSON object"
     assert payload["schema"] == PINS_SCHEMA, (
         f"{path.name} schema is {payload['schema']!r}, expected {PINS_SCHEMA!r}"
     )
