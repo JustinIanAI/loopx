@@ -81,6 +81,7 @@ export interface FeishuSetup { state: 'idle' | 'waiting' | 'done' | 'failed'; ur
 /** The bot gets its own lark-cli profile so it never shares an app (and its event connection) with another tool. */
 export const FEISHU_PROFILE = 'loopx-workbench';
 const ACTIVE_THREAD_SETTING_KEY = 'feishu.activeThread';
+const ACTIVE_THREADS_BY_CHAT_SETTING_KEY = 'feishu.activeThreadsByChat';
 const HANDLED_CARD_ACTIONS_SETTING_KEY = 'feishu.handledCardActions';
 const defaults: FeishuSettings = { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false };
 const MAX_INBOUND = 8_000;
@@ -646,7 +647,22 @@ export class FeishuChat {
     return next;
   }
 
-  getActiveThreadId(): string | null {
+  getActiveThreadId(chatId?: string | null): string | null {
+    if (chatId) {
+      const byChat = this.store.hubSetting<Record<string, string | null>>(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, {});
+      if (Object.hasOwn(byChat, chatId)) {
+        const savedForChat = byChat[chatId] ?? null;
+        if (!savedForChat) return null;
+        const thread = this.store.getThread(savedForChat);
+        if (!thread || thread.archivedAt) {
+          this.store.saveHubSetting(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, { ...byChat, [chatId]: null });
+          return null;
+        }
+        return savedForChat;
+      }
+      const chatProfile = this.manager.personal.assistants.activeForChat(chatId);
+      if (chatProfile) return this.liveThreadId(chatProfile.feishuThreadId ?? null);
+    }
     const saved = this.store.hubSetting<{ threadId?: string | null }>(ACTIVE_THREAD_SETTING_KEY, {}).threadId ?? null;
     if (!saved) return null;
     const thread = this.store.getThread(saved);
@@ -657,8 +673,12 @@ export class FeishuChat {
     return saved;
   }
 
-  private setActiveThreadId(threadId: string | null): void {
+  private setActiveThreadId(threadId: string | null, chatId?: string | null): void {
     this.store.saveHubSetting(ACTIVE_THREAD_SETTING_KEY, { threadId });
+    if (chatId) {
+      const byChat = this.store.hubSetting<Record<string, string | null>>(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, {});
+      this.store.saveHubSetting(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, { ...byChat, [chatId]: threadId });
+    }
   }
 
   // --- lark-cli ---
@@ -973,16 +993,75 @@ export class FeishuChat {
       await this.refuseGoneQuote(message, true);
       return { handled: true, dropped: 'quoted_thread_gone' };
     }
-    const targetThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+    const targetThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId(message.chatId);
 
     if (cmd === '/help' || cmd === '/帮助') {
       await this.replyCard(message.messageId, buildHelpCard(), `${message.messageId}:cmd:help`, null, 'LoopX');
       return { handled: true };
     }
 
+    if (cmd === '/assistant' || cmd === '/assistants' || cmd === '/助手') {
+      const assistants = this.manager.personal.assistants;
+      if (!rest) {
+        const list = assistants.list();
+        const active = assistants.activeForChat(message.chatId);
+        const body = list.length === 0
+          ? '当前还没有自定义助手配置。可以直接在对话中让我为你创建一个助手。'
+          : list.map(p => `${active?.id === p.id ? '• **' : '• '}${p.name}（\`${p.id}\` · ${p.agent}）${active?.id === p.id ? '**（当前）' : ''}`).join('\n');
+        await this.replyCard(
+          message.messageId,
+          buildNoticeCard({ title: '助手列表', body, level: 'info', tag: '助手' }),
+          `${message.messageId}:cmd:assistant`,
+          targetThreadId,
+          '助手',
+        );
+        return { handled: true };
+      }
+      if (rest === 'default' || rest === 'none' || rest === 'reset') {
+        assistants.setActiveForChat(null, message.chatId);
+        this.setActiveThreadId(null, message.chatId);
+        await this.replyCard(
+          message.messageId,
+          buildNoticeCard({ title: '已切回默认助手', body: '已清除本会话的助手绑定，后续消息将使用默认配置。', level: 'done', tag: '已切换' }),
+          `${message.messageId}:cmd:assistant`,
+          null,
+          '助手',
+        );
+        return { handled: true };
+      }
+      const chosen = assistants.get(rest);
+      if (!chosen) {
+        await this.replyCard(
+          message.messageId,
+          buildNoticeCard({ title: '未找到助手', body: `未找到名为或 ID 为 \`${rest}\` 的助手。发送 \`/assistant\` 查看列表。`, level: 'action' }),
+          `${message.messageId}:cmd:assistant`,
+          targetThreadId,
+          '助手',
+        );
+        return { handled: true };
+      }
+      assistants.setActiveForChat(chosen.id, message.chatId);
+      const nextThread = this.liveThreadId(chosen.feishuThreadId ?? null);
+      this.setActiveThreadId(nextThread, message.chatId);
+      await this.replyCard(
+        message.messageId,
+        buildNoticeCard({
+          title: '已切换助手',
+          body: `后续消息将发往助手：**${chosen.name}**（\`${chosen.id}\` · ${chosen.agent}）。`,
+          level: 'done',
+          tag: '已切换',
+          threadUrl: nextThread ? (this.threadUrl(nextThread) ?? undefined) : undefined,
+        }),
+        `${message.messageId}:cmd:assistant`,
+        nextThread,
+        chosen.name,
+      );
+      return { handled: true };
+    }
+
     if (cmd === '/new' || cmd === '/新对话') {
       if (!rest) {
-        this.setActiveThreadId(null);
+        this.setActiveThreadId(null, message.chatId);
         await this.replyCard(
           message.messageId,
           buildNoticeCard({ title: '已开启新对话模式', body: '已解除当前活跃会话绑定，下一条消息将创建全新对话。', level: 'info', tag: '新对话' }),
@@ -1145,7 +1224,7 @@ export class FeishuChat {
         );
         return { handled: true };
       }
-      this.setActiveThreadId(chosen.id);
+      this.setActiveThreadId(chosen.id, message.chatId);
       this.store.feishuLink(message.messageId, message.chatId, chosen.id, message.sender);
       await this.replyCard(
         message.messageId,
@@ -1313,7 +1392,7 @@ export class FeishuChat {
       await this.holdUnverifiedQuote(message, 'decision');
       return { handled: true, dropped: 'quote_target_unknown' };
     }
-    const scopeThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+    const scopeThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId(message.chatId);
     if (!scopeThreadId) return null;
 
     const pendingApproval = [...this.cards.approvals.values()]
@@ -1611,6 +1690,7 @@ export class FeishuChat {
         }
       }
 
+      const activeProfile = this.manager.personal.assistants.activeForChat(message.chatId);
       if (!forceNew) {
         // 1. A quote routes back to the quoted message's thread and makes that thread active again.
         if (quoted.kind === 'gone') {
@@ -1618,22 +1698,45 @@ export class FeishuChat {
           await this.refuseGoneQuote(message, false);
           return;
         }
-        // 2. A direct message continues the active thread.
-        threadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+        // 2. A direct message continues the active thread for this chat or bound assistant profile.
+        if (quoted.kind === 'bound') {
+          threadId = quoted.threadId;
+        } else {
+          const current = this.getActiveThreadId(message.chatId);
+          if (activeProfile) {
+            const currentProfile = current ? this.manager.personal.assistants.profileForThread(current) : null;
+            threadId = current && currentProfile?.id === activeProfile.id
+              ? current
+              : this.liveThreadId(activeProfile.feishuThreadId ?? null);
+          } else {
+            threadId = current;
+          }
+        }
       }
 
       void this.react(message.messageId, 'OnIt');
       const images = imageKeys.length > 0 ? await this.downloadImages(message.messageId, imageKeys) : [];
 
       if (!threadId) {
-        if (!settings.agent || !settings.cwd) throw new HttpError(400, 'owner_missing');
-        const created = await this.manager.createThread({ agent: settings.agent, cwd: settings.cwd, title });
-        threadId = created.id;
+        if (activeProfile) {
+          const created = await this.manager.createThread({
+            agent: activeProfile.agent,
+            cwd: activeProfile.cwd,
+            ...(activeProfile.model ? { model: activeProfile.model } : {}),
+            title: title || activeProfile.name,
+          });
+          threadId = created.id;
+          this.manager.personal.assistants.bindThread(threadId, activeProfile.id);
+        } else {
+          if (!settings.agent || !settings.cwd) throw new HttpError(400, 'owner_missing');
+          const created = await this.manager.createThread({ agent: settings.agent, cwd: settings.cwd, title });
+          threadId = created.id;
+        }
       } else {
         title = this.store.getThread(threadId)?.title ?? title;
       }
 
-      this.setActiveThreadId(threadId);
+      this.setActiveThreadId(threadId, message.chatId);
       this.store.feishuLink(message.messageId, message.chatId, threadId, message.sender);
       this.record(message.messageId, 'in', threadId, title, 'received');
 
@@ -1643,7 +1746,7 @@ export class FeishuChat {
 
       const started = await this.manager.startTurn(
         threadId,
-        { text, ...(images.length ? { images } : {}), queue: true },
+        { text, ...(images.length ? { images } : {}), fromUser: true, queue: true },
         undefined,
         false,
         undefined,
@@ -1938,7 +2041,7 @@ export class FeishuChat {
       const tracked: TrackedApprovalCard = {
         approvalId,
         threadId,
-        turnId: ev.turnId ?? '',
+        turnId: ev.data.persistent === true ? '' : (ev.turnId ?? ''),
         threadTitle: title,
         title: reqTitle,
         options,
