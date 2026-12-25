@@ -40,7 +40,7 @@ for (const [onPath, inNvm, allowed] of cases) {
     const directory = mkdtempSync(join(tmpdir(), "loopx-dashboard-node-"));
     t.after(() => rmSync(directory, {recursive: true, force: true}));
     const scripts = join(directory, "scripts");
-    const dashboard = join(directory, "apps/presentation/dashboard");
+    const dashboard = join(directory, "deprecated/dashboard");
     const bin = join(directory, "bin");
     for (const path of [scripts, dashboard, bin, dirname(join(directory, contract))]) mkdirSync(path, {recursive: true});
     for (const name of ["dashboard-dev.sh", "loopx-python.sh"]) copyFileSync(join(root, "scripts", name), join(scripts, name));

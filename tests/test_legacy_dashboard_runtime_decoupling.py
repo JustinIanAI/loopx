@@ -36,7 +36,6 @@ def _load_workbench_e2e_module():
 
 
 def test_pr_review_and_visual_evidence_cover_deprecated_dashboard_and_workbench():
-    assert "apps/presentation/dashboard/" in UI_PREFIXES
     assert "deprecated/dashboard/" in UI_PREFIXES
     assert "apps/workbench/packages/web/" in UI_PREFIXES
     assert "apps/workbench/" not in UI_PREFIXES
@@ -70,11 +69,8 @@ def test_pr_review_and_visual_evidence_cover_deprecated_dashboard_and_workbench(
     assert present["satisfied"] is True
 
 
-def test_demo_legacy_dashboard_relpath_resolves_both_layouts(tmp_path: Path):
-    legacy = tmp_path / "apps/presentation/dashboard"
-    legacy.mkdir(parents=True)
-    (legacy / "package.json").write_text("{}\n", encoding="utf-8")
-    assert _legacy_dashboard_relpath(tmp_path) == "apps/presentation/dashboard"
+def test_demo_legacy_dashboard_relpath_resolves_deprecated_dashboard(tmp_path: Path):
+    assert _legacy_dashboard_relpath(tmp_path) == "deprecated/dashboard"
 
     deprecated = tmp_path / "deprecated/dashboard"
     deprecated.mkdir(parents=True)
@@ -82,13 +78,8 @@ def test_demo_legacy_dashboard_relpath_resolves_both_layouts(tmp_path: Path):
     assert _legacy_dashboard_relpath(tmp_path) == "deprecated/dashboard"
 
 
-def test_workbench_e2e_resolves_legacy_dashboard_dir_across_layouts(tmp_path: Path):
+def test_workbench_e2e_resolves_legacy_dashboard_dir(tmp_path: Path):
     module = _load_workbench_e2e_module()
-    legacy = tmp_path / "apps/presentation/dashboard"
-    legacy.mkdir(parents=True)
-    (legacy / "package.json").write_text("{}\n", encoding="utf-8")
-    assert module._legacy_dashboard_dir(tmp_path) == legacy
-
     deprecated = tmp_path / "deprecated/dashboard"
     deprecated.mkdir(parents=True)
     (deprecated / "package.json").write_text("{}\n", encoding="utf-8")
@@ -96,27 +87,23 @@ def test_workbench_e2e_resolves_legacy_dashboard_dir_across_layouts(tmp_path: Pa
 
 
 def test_promotion_readiness_skipped_message_avoids_hardcoded_legacy_path():
-    assert "apps/presentation/dashboard" not in PROMOTION_READINESS_RECOMMENDED_ACTION_DASHBOARD_SKIPPED
     assert "legacy dashboard" in PROMOTION_READINESS_RECOMMENDED_ACTION_DASHBOARD_SKIPPED
 
 
 def test_readme_hero_uses_shared_legacy_dashboard_resolver():
     render_source = (REPO_ROOT / "demo/workspace/readme-hero/render.mjs").read_text(encoding="utf-8")
     assert "legacyDashboardPath" in render_source
-    assert "apps/presentation/dashboard" not in render_source
 
     hero_html = (REPO_ROOT / "demo/workspace/readme-hero/hero.html").read_text(encoding="utf-8")
     assert "../../../deprecated/dashboard/node_modules/@fontsource-variable/geist/" in hero_html
-    assert "../../../apps/presentation/dashboard/node_modules/@fontsource-variable/geist/" in hero_html
 
 
 @pytest.mark.parametrize(
     ("source_layout", "target_layout", "expected_relpath"),
     [
-        ("deprecated/dashboard", "apps/presentation/dashboard", "apps/presentation/dashboard"),
-        ("apps/presentation/dashboard", "deprecated/dashboard", "deprecated/dashboard"),
+        ("deprecated/dashboard", "deprecated/dashboard", "deprecated/dashboard"),
         (None, "deprecated/dashboard", "deprecated/dashboard"),
-        ("deprecated/dashboard", None, "apps/presentation/dashboard"),
+        ("deprecated/dashboard", None, "deprecated/dashboard"),
     ],
 )
 def test_run_demo_resolves_dashboard_command_against_target_checkout(

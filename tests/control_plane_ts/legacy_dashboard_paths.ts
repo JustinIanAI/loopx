@@ -5,7 +5,6 @@ import {fileURLToPath, pathToFileURL} from "node:url";
 
 export const LEGACY_DASHBOARD_CANDIDATES = [
   "deprecated/dashboard",
-  "apps/presentation/dashboard",
 ] as const;
 
 const REPO_RELATIVE_IMPORT_RE = /^(?:\.\.\/)+(loopx|examples)\/(.+)$/;
@@ -28,7 +27,7 @@ export function legacyDashboardRelpath(repoRoot: string): string {
   for (const candidate of LEGACY_DASHBOARD_CANDIDATES) {
     if (existsSync(join(repoRoot, candidate))) return candidate;
   }
-  return LEGACY_DASHBOARD_CANDIDATES[LEGACY_DASHBOARD_CANDIDATES.length - 1]!;
+  return LEGACY_DASHBOARD_CANDIDATES[0];
 }
 
 export function legacyDashboardPath(repoRoot: string, ...parts: string[]): string {
@@ -38,8 +37,7 @@ export function legacyDashboardPath(repoRoot: string, ...parts: string[]): strin
 /**
  * Re-anchor depth-dependent `../../../.../(loopx|examples)/...` imports originating
  * from inside the legacy dashboard tree to the enclosing repository root so native
- * Node execution resolves the exact shared module in both `apps/presentation/dashboard`
- * (depth 3) and `deprecated/dashboard` (depth 2).
+ * Node execution resolves the exact shared module under `deprecated/dashboard`.
  */
 export function registerLegacyDashboardRepoRootImports(repoRoot: string): void {
   const resolvedRoot = resolve(repoRoot);

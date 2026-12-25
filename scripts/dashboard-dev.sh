@@ -4,11 +4,7 @@ set -u
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-if [[ -f "${REPO_ROOT}/deprecated/dashboard/package.json" ]]; then
-  DASHBOARD_DIR="${REPO_ROOT}/deprecated/dashboard"
-else
-  DASHBOARD_DIR="${REPO_ROOT}/apps/presentation/dashboard"
-fi
+DASHBOARD_DIR="${REPO_ROOT}/deprecated/dashboard"
 CHAT_PID=""
 PYTHON_BIN=""
 CODEX_BIN="codex"

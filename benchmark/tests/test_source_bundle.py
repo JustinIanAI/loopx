@@ -20,11 +20,11 @@ def prepared_source(tmp_path):
                  ("config", "user.email", "fixture@example.invalid")]:
         subprocess.run(["git", "-C", str(source), *args], check=True,
                        capture_output=True)
-    package = source / "apps/presentation/dashboard/package.json"
+    package = source / "deprecated/dashboard/package.json"
     package.parent.mkdir(parents=True)
     package.write_text("{}")
     (source / ".gitignore").write_text("loopx/web/chat/\nprivate/\n")
-    subprocess.run(["git", "-C", str(source), "add", "apps", ".gitignore"], check=True)
+    subprocess.run(["git", "-C", str(source), "add", "deprecated", ".gitignore"], check=True)
     subprocess.run(["git", "-C", str(source), "commit", "-m", "source"], check=True,
                    capture_output=True)
     revision = checked_revision(source)
@@ -64,7 +64,7 @@ def test_invalid_prepared_delivery_fails_closed(prepared_source, tmp_path, probl
     if problem == "corrupt":
         (bundle / "assets/main.js").write_text("corrupt")
     elif problem == "stale":
-        (source / "apps/presentation/dashboard/package.json").write_text('{"changed": true}')
+        (source / "deprecated/dashboard/package.json").write_text('{"changed": true}')
     elif problem == "extra":
         (bundle / "private.txt").write_text("not a declared asset")
     elif problem == "symlink":
@@ -75,7 +75,7 @@ def test_invalid_prepared_delivery_fails_closed(prepared_source, tmp_path, probl
         moved = bundle.rename(tmp_path / "bundle")
         bundle.symlink_to(moved, target_is_directory=True)
     else:
-        untracked = source / "apps/presentation/dashboard/src/private.ts"
+        untracked = source / "deprecated/dashboard/src/private.ts"
         untracked.parent.mkdir(parents=True)
         untracked.write_text("export const privateInput = true;")
         witness = bundle / MANIFEST
@@ -90,9 +90,9 @@ def test_partial_archive_ignores_even_invalid_product_assets(prepared_source, tm
     source, revision, bundle = prepared_source
     (bundle / "private.txt").write_text("invalid delivery")
     output = tmp_path / "partial.tar"
-    archive_source(source, revision, output, ("apps",))
+    archive_source(source, revision, output, ("deprecated",))
     with tarfile.open(output) as archive:
-        assert all(name.startswith("apps") for name in archive.getnames())
+        assert all(name.startswith("deprecated") for name in archive.getnames())
 
 
 @pytest.mark.parametrize("case", [
@@ -109,7 +109,7 @@ def test_checkpoint_launcher_qualifies_source_before_native_activation(
     source, revision, bundle = prepared_source
     if case == "warm_stale":
         # A clean pinned checkout can still carry an older ignored delivery.
-        package = source / "apps/presentation/dashboard/package.json"
+        package = source / "deprecated/dashboard/package.json"
         package.write_text('{"changed": true}')
         subprocess.run(["git", "-C", str(source), "add", str(package)], check=True)
         subprocess.run(["git", "-C", str(source), "commit", "-m", "new source"],

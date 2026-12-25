@@ -37,7 +37,6 @@ DEFAULT_DEMO_USER_TODO = "Decide whether this demo goal is worth wiring into a r
 DEFAULT_DEMO_AGENT_TODO = "Run one read-only project map before making any code changes."
 _LEGACY_DASHBOARD_CANDIDATES: tuple[str, ...] = (
     "deprecated/dashboard",
-    "apps/presentation/dashboard",
 )
 
 
@@ -49,7 +48,7 @@ def _legacy_dashboard_relpath(repo_root: Path | None = None) -> str:
     for candidate in _LEGACY_DASHBOARD_CANDIDATES:
         if (root / candidate).is_dir():
             return candidate
-    return _LEGACY_DASHBOARD_CANDIDATES[-1]
+    return _LEGACY_DASHBOARD_CANDIDATES[0]
 
 
 def _first_queue_item(status_payload: dict[str, Any], goal_id: str) -> dict[str, Any] | None:

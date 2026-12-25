@@ -5,23 +5,18 @@ from pathlib import Path
 
 LEGACY_DASHBOARD_CANDIDATES: tuple[str, ...] = (
     "deprecated/dashboard",
-    "apps/presentation/dashboard",
 )
 
 
 def legacy_dashboard_relpath(repo_root: Path) -> str:
-    """Return the relative POSIX path to the legacy dashboard inside repo_root.
-
-    Prefers ``deprecated/dashboard`` once relocated, falling back to
-    ``apps/presentation/dashboard`` while the tree remains at its original path.
-    """
+    """Return the relative POSIX path to the legacy dashboard inside repo_root."""
     for candidate in LEGACY_DASHBOARD_CANDIDATES:
         if (repo_root / candidate / "package.json").is_file():
             return candidate
     for candidate in LEGACY_DASHBOARD_CANDIDATES:
         if (repo_root / candidate).is_dir():
             return candidate
-    return LEGACY_DASHBOARD_CANDIDATES[-1]
+    return LEGACY_DASHBOARD_CANDIDATES[0]
 
 
 def legacy_dashboard_dir(repo_root: Path) -> Path:
