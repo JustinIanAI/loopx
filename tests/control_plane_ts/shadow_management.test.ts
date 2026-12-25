@@ -10,8 +10,8 @@ import { FileAuthorityStore } from "../../loopx/control_plane/coordination/file_
 import { canonicalAuthoritySha256 } from "../../loopx/control_plane/coordination/authority_store_codec.ts";
 import {
   bootstrapManagedShadow, rollbackManagedShadow, readShadowManagementState,
-  readShadowBootstrapSourcePath, requireShadowPrimaryWriteAllowed, shadowMaintenanceLockPath,
-  ShadowManagementError,
+  readShadowBootstrapSourcePath, readShadowCaptureBinding, requireShadowPrimaryWriteAllowed,
+  shadowMaintenanceLockPath, evaluateShadowManagementGuard, ShadowManagementError,
 } from "../../loopx/control_plane/coordination/shadow_management.ts";
 import * as schemas from "../../loopx/control_plane/coordination/coordination_state_contract.generated.ts";
 
@@ -418,4 +418,38 @@ test("bootstrap source lookup is existing-only and rejects missing state", async
     store_identity: "file:" + "0".repeat(32), bootstrap_operation_id: "none", bootstrap_provider_revision: "file:1:" + "0".repeat(24) };
   await assert.rejects(readShadowBootstrapSourcePath(root, "goal-a", binding), { code: "bootstrap_required" });
   assert.deepEqual(await readdir(root), []);
+});
+
+test("evaluateShadowManagementGuard returns structured results and typed hold codes", async () => {
+  const root = await mkdtemp(join(tmpdir(), "loopx-management-guard-rpc-"));
+  const absent = await evaluateShadowManagementGuard({
+    action: "read_capture_binding",
+    runtime_root: root,
+    goal_id: "goal-a",
+  });
+  assert.deepEqual(absent, {
+    ok: true,
+    capture: { status: "missing", reason_code: "bootstrap_required" },
+  });
+
+  await bootstrapManagedShadow(bootstrap(root), primary);
+  const allowed = await evaluateShadowManagementGuard({
+    action: "require_primary_write_allowed",
+    runtime_root: root,
+    goal_id: "goal-a",
+  });
+  assert.equal(allowed.ok, true);
+  assert.ok(allowed.binding);
+
+  const capture = await readShadowCaptureBinding(root, "goal-a");
+  assert.equal(capture.status, "active");
+
+  const stale = await evaluateShadowManagementGuard({
+    action: "read_bootstrap_source_path",
+    runtime_root: root,
+    goal_id: "goal-a",
+    binding: { ...(allowed.binding as Record<string, unknown>), capture_lineage_id: "foreign" },
+  });
+  assert.equal(stale.ok, false);
+  assert.equal(stale.code, "stale_generation");
 });

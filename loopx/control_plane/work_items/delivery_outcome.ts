@@ -53,9 +53,21 @@ const PROGRESS_DELIVERY_OUTCOMES = new Set<DeliveryOutcome>([
   "outcome_progress",
   "primary_goal_outcome",
 ]);
+const PROGRESS_OUTCOME_CHOICES = "outcome_progress or primary_goal_outcome";
+export const TURN_SCOPED_SETTLEMENT_GAP_FALLBACK =
+  "the settlement names no typed outcome";
 
 export function isProgressDeliveryOutcome(value: unknown): boolean {
   return typeof value === "string" && PROGRESS_DELIVERY_OUTCOMES.has(value as DeliveryOutcome);
+}
+
+function normalizeDeliveryOutcomeValue(value: unknown): DeliveryOutcome | null {
+  if (value === null || value === undefined) return null;
+  const candidate = String(value).trim();
+  if (!candidate) return null;
+  return DELIVERY_OUTCOMES.some((item) => item === candidate)
+    ? (candidate as DeliveryOutcome)
+    : null;
 }
 
 function jsonObject(value: unknown): Record<string, unknown> | null {
@@ -70,19 +82,11 @@ function stableIdentifier(value: unknown): string | null {
   return candidate && STABLE_ID_PATTERN.test(candidate) ? candidate : null;
 }
 
-export function isTurnScopedSettlementOutcome(
-  deliveryOutcome: unknown,
+function isValidBlockedObservation(
   progressObservation: unknown,
   expectedSettlementBindingId: string | null,
 ): boolean {
-  const normalizedOutcome = String(deliveryOutcome ?? "").trim() as DeliveryOutcome;
-  if (isProgressDeliveryOutcome(normalizedOutcome)) return true;
-  if (
-    normalizedOutcome !== "outcome_gap" ||
-    expectedSettlementBindingId === null
-  ) {
-    return false;
-  }
+  if (expectedSettlementBindingId === null) return false;
   const observation = jsonObject(progressObservation);
   if (
     !observation ||
@@ -98,6 +102,165 @@ export function isTurnScopedSettlementOutcome(
   return observation.evidence_ids.every(
     (evidenceId) => stableIdentifier(evidenceId) !== null,
   );
+}
+
+export function isTurnScopedSettlementOutcome(
+  deliveryOutcome: unknown,
+  progressObservation: unknown,
+  expectedSettlementBindingId: string | null,
+): boolean {
+  const normalizedOutcome = normalizeDeliveryOutcomeValue(deliveryOutcome);
+  if (isProgressDeliveryOutcome(normalizedOutcome)) return true;
+  if (normalizedOutcome !== "outcome_gap") return false;
+  return isValidBlockedObservation(progressObservation, expectedSettlementBindingId);
+}
+
+export function isTurnScopedBlockerSettlement(
+  deliveryOutcome: unknown,
+  progressObservation: unknown,
+  workItemId: unknown = null,
+  replanObligationId: unknown = null,
+): boolean {
+  if (
+    normalizeDeliveryOutcomeValue(deliveryOutcome) !== "outcome_gap" ||
+    Boolean(workItemId) === Boolean(replanObligationId)
+  ) {
+    return false;
+  }
+  const expectedBindingId = stableIdentifier(workItemId || replanObligationId);
+  return isValidBlockedObservation(progressObservation, expectedBindingId);
+}
+
+export function qualifiesTurnScopedSettlement(
+  deliveryOutcome: unknown,
+  progressObservation: unknown,
+  workItemId: unknown = null,
+  replanObligationId: unknown = null,
+): boolean {
+  const normalized = normalizeDeliveryOutcomeValue(deliveryOutcome);
+  return isProgressDeliveryOutcome(normalized) || isTurnScopedBlockerSettlement(
+    normalized,
+    progressObservation,
+    workItemId,
+    replanObligationId,
+  );
+}
+
+export function explainTurnScopedSettlementGap(
+  deliveryOutcome: unknown,
+  progressObservation: unknown,
+  workItemId: unknown = null,
+  replanObligationId: unknown = null,
+): string | null {
+  if (
+    qualifiesTurnScopedSettlement(
+      deliveryOutcome,
+      progressObservation,
+      workItemId,
+      replanObligationId,
+    )
+  ) {
+    return null;
+  }
+  const normalized = normalizeDeliveryOutcomeValue(deliveryOutcome);
+  if (normalized === null) {
+    return (
+      `--delivery-outcome is required: name ${PROGRESS_OUTCOME_CHOICES}, ` +
+      "or outcome_gap together with --progress-result-class blocked"
+    );
+  }
+  if (!isProgressDeliveryOutcome(normalized)) {
+    if (normalized !== "outcome_gap") {
+      return (
+        `--delivery-outcome ${normalized} cannot settle a Turn: name ` +
+        `${PROGRESS_OUTCOME_CHOICES}, or outcome_gap together with ` +
+        "--progress-result-class blocked"
+      );
+    }
+    const observation = jsonObject(progressObservation);
+    if (
+      !observation ||
+      observation.schema_version !== "typed_progress_observation_v0"
+    ) {
+      return (
+        "--delivery-outcome outcome_gap also requires a typed blocked " +
+        "observation: send --progress-result-class blocked with " +
+        "--progress-blocker-id and --progress-evidence-id"
+      );
+    }
+    const resultClass = observation.result_class;
+    if (resultClass !== "blocked") {
+      return (
+        "--delivery-outcome outcome_gap requires --progress-result-class " +
+        `blocked; result_class=${resultClass || "missing"} cannot settle a Turn`
+      );
+    }
+    if (stableIdentifier(observation.blocker_id) === null) {
+      return (
+        "--delivery-outcome outcome_gap with a blocked observation also " +
+        "requires a stable --progress-blocker-id"
+      );
+    }
+    const evidenceIds = observation.evidence_ids;
+    if (
+      !Array.isArray(evidenceIds) ||
+      evidenceIds.length === 0 ||
+      !evidenceIds.every((evidenceId) => stableIdentifier(evidenceId) !== null)
+    ) {
+      return (
+        "--delivery-outcome outcome_gap with a blocked observation also " +
+        "requires --progress-evidence-id"
+      );
+    }
+    if (Boolean(workItemId) === Boolean(replanObligationId)) {
+      return (
+        "name exactly one settlement identity: --todo-id or " +
+        "--replan-obligation-id"
+      );
+    }
+    const expectedWorkItem = stableIdentifier(workItemId || replanObligationId);
+    if (stableIdentifier(observation.work_item_id) !== expectedWorkItem) {
+      return (
+        "the blocked observation must carry the settlement work item; " +
+        `work_item_id=${observation.work_item_id || "missing"}`
+      );
+    }
+  }
+  return TURN_SCOPED_SETTLEMENT_GAP_FALLBACK;
+}
+
+export function evaluateTurnScopedSettlement(value: unknown): JsonObject {
+  const raw = requireJsonObject(value, "turn scoped settlement request");
+  const deliveryOutcome = raw.delivery_outcome ?? null;
+  const progressObservation = raw.progress_observation ?? null;
+  const workItemId = raw.work_item_id ?? null;
+  const replanObligationId = raw.replan_obligation_id ?? null;
+  const blockerQualified = isTurnScopedBlockerSettlement(
+    deliveryOutcome,
+    progressObservation,
+    workItemId,
+    replanObligationId,
+  );
+  const qualified = qualifiesTurnScopedSettlement(
+    deliveryOutcome,
+    progressObservation,
+    workItemId,
+    replanObligationId,
+  );
+  const gap = qualified
+    ? null
+    : explainTurnScopedSettlementGap(
+        deliveryOutcome,
+        progressObservation,
+        workItemId,
+        replanObligationId,
+      );
+  return {
+    schema_version: "turn_scoped_settlement_evaluation_v0",
+    blocker_qualified: blockerQualified,
+    qualified,
+    gap,
+  };
 }
 
 export function decodeOptionalDeliveryOutcome(

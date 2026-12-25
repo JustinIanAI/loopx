@@ -1,0 +1,81 @@
+{
+  "schema": "loopx_control_plane_dual_language_pins_v0",
+  "baseline_commit": "236de2f38f48e5178a1efb61f071db7c23580a16",
+  "note": "Exact pin of every same-directory same-stem Python/TypeScript pair in loopx/control_plane/. AGENTS.md invariant 6 forbids creating new parallel Python/TypeScript decision owners. Adding a new same-stem pair fails CI. Cutting over a Python module to delegate through effect_runtime moves it into cutover_delegated_facades (lowering the unmigrated count); deleting a retired Python module removes it from same_stem_pairs in the same PR.",
+  "same_stem_pairs": [
+    "agent_context",
+    "agents/capability_gate",
+    "agents/capability_memory",
+    "agents/delivery_workspace",
+    "capability_hooks",
+    "content_digest",
+    "coordination/coordination_state_contract",
+    "coordination/legacy_writer_fence",
+    "coordination/runtime_shadow",
+    "coordination/shadow_management",
+    "effect_program",
+    "goals/operator_actions",
+    "goals/vision_checkpoint",
+    "quota/refresh_external_delivery",
+    "quota/settlement_workspace_causality",
+    "quota/spend_commit",
+    "quota/turn_envelope",
+    "todos/decision_scope",
+    "todos/frontier_revision",
+    "todos/quota_selection",
+    "todos/resume_condition",
+    "todos/resume_planning",
+    "todos/standing_decision",
+    "turn_driver/delivery_continuity",
+    "turn_driver/host_failure",
+    "turn_driver/loop_controller",
+    "turn_driver/settlement",
+    "turn_driver/turn_contract_generated",
+    "work_items/action_portfolio",
+    "work_items/delivery_history",
+    "work_items/delivery_outcome",
+    "work_items/interaction_contract",
+    "work_items/planning_inventory",
+    "work_items/replan_settlement",
+    "work_items/task_graph",
+    "work_items/yardstick_decision"
+  ],
+  "cutover_delegated_facades": {
+    "coordination/shadow_management": {
+      "required_handlers": [
+        "coordination.shadow_management.guard"
+      ],
+      "forbidden_symbols": [
+        "_STATE_KEYS",
+        "_BINDING_KEYS",
+        "_EXACT_BINDING_KEYS",
+        "_OPERATION_KEYS",
+        "_source_root_digests",
+        "_goal_ref",
+        "_binding"
+      ]
+    },
+    "work_items/delivery_outcome": {
+      "required_handlers": [
+        "work_item.turn_scoped_settlement.evaluate"
+      ],
+      "forbidden_symbols": []
+    },
+    "work_items/interaction_contract": {
+      "required_handlers": [
+        "work_item.interaction_execution.project",
+        "work_item.interaction_user_channel.project",
+        "work_item.material_review_lane.project"
+      ],
+      "forbidden_symbols": [
+        "_user_todo_item_is_explicitly_non_gating",
+        "_todo_action_labels",
+        "_user_channel_suppressed",
+        "_user_gate_notification_suppressed",
+        "_user_gate_scope_projection_repair_active",
+        "_capability_resolution_user_actions",
+        "_interaction_user_reason"
+      ]
+    }
+  }
+}

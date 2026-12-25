@@ -211,7 +211,6 @@ CONSUMER_MODULES = (
     "loopx.control_plane.collaboration.request_control_source",
     "loopx.control_plane.collaboration.result_files",
     "loopx.control_plane.coordination.local_authority_shadow_history",
-    "loopx.control_plane.coordination.shadow_management",
     "loopx.control_plane.digest_envelope",
     "loopx.control_plane.effect_runtime",
     "loopx.control_plane.goals.activation_service",
