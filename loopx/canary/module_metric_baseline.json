@@ -71,8 +71,8 @@
       "dict_any_count": 28
     },
     "loopx/chat/server.py": {
-      "any_count": 16,
-      "dict_any_count": 12
+      "any_count": 14,
+      "dict_any_count": 10
     },
     "loopx/collaboration_mcp.py": {
       "any_count": 0,
@@ -91,7 +91,7 @@
     "loopx/control_plane/agents/management_projection.py": {
       "any_count": 0,
       "dict_any_count": 0,
-      "lines": 280
+      "lines": 222
     },
     "loopx/control_plane/goals/goal_frontier/__init__.py": {
       "any_count": 0,
@@ -155,7 +155,7 @@
     "loopx/extensions/lark/goal_topic_runtime.py": {
       "any_count": 0,
       "dict_any_count": 0,
-      "lines": 1617
+      "lines": 1615
     },
     "loopx/extensions/lark/manager_returns.py": {
       "any_count": 0,
@@ -183,7 +183,7 @@
     "loopx/history.py": {
       "any_count": 0,
       "dict_any_count": 0,
-      "lines": 1122
+      "lines": 1107
     },
     "loopx/pr_review.py": {
       "any_count": 49,
