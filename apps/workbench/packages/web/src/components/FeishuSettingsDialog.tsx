@@ -3,7 +3,7 @@ import type { AgentInfo, Api, FeishuRecord, FeishuSettings, FeishuStatus } from 
 import { t } from '../i18n';
 import { copyText } from '../clipboard';
 import { useIsCompact } from '../hooks';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
+import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuNeedsScopeApply, feishuReason, feishuResult, feishuScopeApplyUrl, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
 import { usePageDraft } from './PageNavigation';
 import { DirectoryPicker } from './DirectoryPicker';
 import { AgentPicker } from './Pickers';
@@ -38,13 +38,16 @@ function SetupPane({ api, status, kind, onStatus }: { api: Api; status: FeishuSt
   };
   const failed = setup?.state === 'failed';
   const url = setup?.url ?? null;
+  const scopeApplyUrl = failed && feishuNeedsScopeApply(setup?.reason) ? feishuScopeApplyUrl(status?.appId) : null;
+  const cliMissing = Boolean(status && !status.cli);
   // The sign-in pane only appears while it is out or failed, so its button is always the retry;
   // the create pane offers the first start too.
   const showStart = kind === 'create' || failed;
   return <div className="feishu-setup">
     <p className="settings-hint">{copy.hint}</p>
-    {status && !status.cli && <p className="personal-warning" role="alert">{t('feishu.cliMissing')}</p>}
+    {cliMissing && <p className="personal-warning" role="alert">{t('feishu.cliMissing')}</p>}
     {failed && <p className="personal-warning" role="alert">{copy.failed}{setup?.reason && ` · ${feishuReason(setup.reason) ?? setup.reason}`}</p>}
+    {scopeApplyUrl && <p><a className="ghost feishu-scope-link" href={scopeApplyUrl} target="_blank" rel="noreferrer">{t('feishu.applyScopes')}</a></p>}
     {waiting && url && <div className="feishu-setup-waiting">
       <p className="settings-hint">{copy.waiting}</p>
       {compact
@@ -55,7 +58,7 @@ function SetupPane({ api, status, kind, onStatus }: { api: Api; status: FeishuSt
         <button className="ghost" disabled={busy} onClick={cancel}>{t(kind === 'login' ? 'feishu.cancelLogin' : 'feishu.cancelSetup')}</button>
       </div>
     </div>}
-    {showStart && !waiting && <button className="primary" disabled={busy} onClick={start}>{t(kind === 'login' ? 'common.retry' : busy ? 'feishu.creating' : failed ? 'common.retry' : 'feishu.create')}</button>}
+    {showStart && !waiting && <button className="primary" disabled={busy || cliMissing} onClick={start}>{t(kind === 'login' ? 'common.retry' : busy ? 'feishu.creating' : failed ? 'common.retry' : 'feishu.create')}</button>}
     {error && <p className="panel-error" role="alert">{error}</p>}
   </div>;
 }
@@ -84,7 +87,7 @@ export function FeishuSettingsDialog({
   const [recordError, setRecordError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [tested, setTested] = useState(false);
+  const [testOutcome, setTestOutcome] = useState<{ sent: boolean; reason: string | null } | null>(null);
   const [saved, setSaved] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
   const asked = useRef(0);
@@ -152,6 +155,9 @@ export function FeishuSettingsDialog({
   const last = status?.records[0];
   const line = feishuLine(status);
   const conflictNote = feishuBotConflictText(status?.botConflict);
+  const scopeApplyUrl = (feishuNeedsScopeApply(status?.reason) || (testOutcome && !testOutcome.sent && feishuNeedsScopeApply(testOutcome.reason)))
+    ? feishuScopeApplyUrl(status?.appId)
+    : null;
   const loginOut = feishuLoginPending(status);
   const [loginStarting, setLoginStarting] = useState(false);
   const startLogin = useCallback(() => {
@@ -187,6 +193,11 @@ export function FeishuSettingsDialog({
           <span>{t('feishu.enabled')}<small className={conflictNote || line?.warn ? 'personal-warning' : ''}>{status ? conflictNote ?? line?.text ?? '' : t('common.loading')}</small></span>
           <button type="button" className="personal-switch" role="switch" aria-label={t('feishu.enabled')} aria-checked={value.enabled} disabled={busy} onClick={() => setValue({ ...value, enabled: !value.enabled })}><span /></button>
         </div>
+        {scopeApplyUrl && (
+          <div className="personal-setting-line">
+            <a className="ghost feishu-scope-link" href={scopeApplyUrl} target="_blank" rel="noreferrer">{t('feishu.applyScopes')}</a>
+          </div>
+        )}
         <div className="personal-setting-line feishu-owner-line">
           <span>{t('feishu.owner')}</span>
           <div className="feishu-owner">
@@ -219,11 +230,16 @@ export function FeishuSettingsDialog({
             {status && status.dropped > 0 && ` · ${t('feishu.droppedCount', status.dropped)}`}<IconChevron size={12} open={expanded} />
           </button>
           <div className="settings-actions-inline">
-            <button type="button" className="ghost" disabled={busy || !status?.botReady} onClick={() => { setBusy(true); setError(''); setTested(false); void api.testFeishu().then(() => { setTested(true); return api.feishuStatus(); }).then(s => { setStatus(s); if (expanded) loadRecords(); }).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false)); }}>{t('feishu.test')}</button>
+            <button type="button" className="ghost" disabled={busy || !status?.botReady} onClick={() => { setBusy(true); setError(''); setTestOutcome(null); void api.testFeishu().then(record => { setTestOutcome({ sent: record.result === 'sent', reason: record.reason ?? null }); return api.feishuStatus(); }).then(s => { setStatus(s); if (expanded) loadRecords(); }).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false)); }}>{t('feishu.test')}</button>
             {saveActions}
           </div>
         </div>
-        {tested && <p className="push-test-result" role="status">{t('feishu.testSent')}</p>}
+        {testOutcome?.sent && <p className="push-test-result" role="status">{t('feishu.testSent')}</p>}
+        {testOutcome && !testOutcome.sent && (
+          <p className="personal-warning" role="alert">
+            {t('feishu.testFailed')}{testOutcome.reason && ` · ${feishuReason(testOutcome.reason) ?? testOutcome.reason}`}
+          </p>
+        )}
         {expanded && <div className="push-records feishu-records">
           {!records && !recordError && <p>{t('common.loading')}</p>}
           {recordError && <p role="alert">{recordError} <button type="button" className="ghost" onClick={loadRecords}>{t('common.retry')}</button></p>}

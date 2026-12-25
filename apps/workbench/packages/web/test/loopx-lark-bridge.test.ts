@@ -5,15 +5,19 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import {
   applyStewardMonitor,
   applyStewardReport,
+  cancelLarkAppSetup,
   connectLarkBridge,
   disconnectLarkBridge,
+  fetchLarkBridgeOptions,
   fetchLarkBridgeSnapshot,
   formatStewardReportScheduleText,
+  getLarkAppSetup,
   isBridgeListenerLive,
   LarkBridgeError,
   previewStewardMonitor,
   previewStewardReport,
   setStewardOwnerNotifications,
+  startLarkAppSetup,
   configureLarkStewardPresets,
   isStewardMonitorCadence,
   parsePrivateConnections,
@@ -1409,6 +1413,155 @@ test('parsePrivateConnections and readBridgeDiagnostics project secret-free stew
       ready: true,
     });
     assert.equal(merged.connections[1]!.stewardVoice, null);
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('fetchLarkBridgeOptions verifies apps with verify=true and falls back to verify=false on verification timeout', async () => {
+  const saved = globalThis.fetch;
+  const seenUrls: string[] = [];
+  let slowVerify = false;
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      seenUrls.push(url);
+      if (url.includes('/api/chat/lark/apps?verify=true')) {
+        if (slowVerify) {
+          return await new Promise<Response>((_, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(init.signal?.reason ?? new Error('aborted')), { once: true });
+          });
+        }
+        return Response.json({
+          apps: [{ app_ref: 'bot-a', app_id: 'cli_bot123', label: 'Bot A', brand: 'feishu', active: true, ready: true, health_error_code: null }],
+        });
+      }
+      if (url.includes('/api/chat/lark/apps?verify=false')) {
+        return Response.json({
+          apps: [{ app_ref: 'bot-a', label: 'Bot A', brand: 'feishu', active: true, ready: false, health_error_code: 'lark_app_unverified' }],
+        });
+      }
+      if (url.endsWith('/api/chat/projects')) return Response.json({ projects: [{ project_ref: 'p1', title: 'LoopX', grant: 'workspace_read' }] });
+      if (url.endsWith('/api/chat/capabilities')) return Response.json({ adapters: [{ agent_id: 'codex', display_name: 'Codex', available: true }], lark_cli: { available: true } });
+      throw new Error(`unexpected ${url}`);
+    };
+
+    const verified = await fetchLarkBridgeOptions('tok');
+    assert.ok(seenUrls.some(u => u.includes('/api/chat/lark/apps?verify=true')));
+    assert.equal(verified.apps[0]!.ready, true);
+    assert.equal(verified.apps[0]!.appId, 'cli_bot123');
+
+    seenUrls.length = 0;
+    slowVerify = true;
+    const fallback = await fetchLarkBridgeOptions('tok', undefined, { verifyTimeoutMs: 30 });
+    assert.ok(seenUrls.some(u => u.includes('/api/chat/lark/apps?verify=true')));
+    assert.ok(seenUrls.some(u => u.includes('/api/chat/lark/apps?verify=false')));
+    assert.equal(fallback.apps[0]!.ready, false);
+    assert.equal(fallback.apps[0]!.healthErrorCode, 'lark_app_unverified');
+  } finally {
+    globalThis.fetch = saved;
+  }
+});
+
+test('Core /api/chat/lark/app-setups helpers call POST, GET, and DELETE and LoopxLarkBridgeSettings wires inline app setup and scope remediation', async () => {
+  const saved = globalThis.fetch;
+  const calls: Array<{ method: string; url: string; body?: unknown }> = [];
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+      calls.push({ method, url, body });
+      if (url.endsWith('/api/chat/lark/app-setups') && method === 'POST') {
+        return Response.json({
+          ok: true,
+          setup_id: 'lark_setup_1',
+          status: 'waiting_for_feishu',
+          app_ref: 'new-bot',
+          verification_url: 'https://open.feishu.cn/page/cli?token=abc',
+          error: null,
+        }, { status: 202 });
+      }
+      if (url.endsWith('/api/chat/lark/app-setups/lark_setup_1') && method === 'GET') {
+        return Response.json({
+          ok: true,
+          setup_id: 'lark_setup_1',
+          status: 'ready',
+          app_ref: 'new-bot',
+          verification_url: 'https://open.feishu.cn/page/cli?token=abc',
+          error: null,
+        });
+      }
+      if (url.endsWith('/api/chat/lark/app-setups/lark_setup_1') && method === 'DELETE') {
+        return Response.json({
+          ok: true,
+          setup_id: 'lark_setup_1',
+          status: 'cancelled',
+          app_ref: 'new-bot',
+          verification_url: null,
+          error: null,
+        });
+      }
+      if (url.includes('/api/chat/lark/private-conversations')) {
+        return Response.json({ ok: true, revision: 1, app_steward_binding_id: null, connections: [], stop_recoveries: [] });
+      }
+      if (url.endsWith('/api/chat/lark/connections')) return Response.json({ connections: [] });
+      if (url.includes('/api/chat/lark/apps?verify=true')) {
+        return Response.json({
+          apps: [{ app_ref: 'broken-bot', app_id: 'cli_broken123', label: 'Broken Bot', brand: 'feishu', active: true, ready: false, health_error_code: 'lark_app_not_ready' }],
+        });
+      }
+      if (url.endsWith('/api/chat/projects')) return Response.json({ projects: [{ project_ref: 'p1', title: 'LoopX', grant: 'workspace_read' }] });
+      if (url.endsWith('/api/chat/capabilities')) return Response.json({ adapters: [{ agent_id: 'codex', display_name: 'Codex', available: true }], lark_cli: { available: true } });
+      throw new Error(`unexpected ${method} ${url}`);
+    };
+
+    const started = await startLarkAppSetup('tok', { appRef: 'new-bot', brand: 'feishu' });
+    assert.equal(started.setupId, 'lark_setup_1');
+    assert.equal(started.status, 'waiting_for_feishu');
+    const polled = await getLarkAppSetup('tok', 'lark_setup_1');
+    assert.equal(polled.status, 'ready');
+    const cancelled = await cancelLarkAppSetup('tok', 'lark_setup_1');
+    assert.equal(cancelled.status, 'cancelled');
+    assert.deepEqual(
+      calls.map(c => [c.method, c.url.replace(/^.*(\/api\/chat\/lark\/app-setups.*)$/, '$1')]),
+      [
+        ['POST', '/api/chat/lark/app-setups'],
+        ['GET', '/api/chat/lark/app-setups/lark_setup_1'],
+        ['DELETE', '/api/chat/lark/app-setups/lark_setup_1'],
+      ],
+    );
+
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      await act(async () => {
+        renderer = create(React.createElement(LoopxLarkBridgeSettings, {
+          token: 'tok',
+          hostId: null,
+          failed: false,
+          onManageNotify: () => {},
+        }));
+        await tick();
+        await tick();
+      });
+      const scopeLink = renderer!.root.findAllByType('a').find(a => textOf(a) === t('feishu.applyScopes'));
+      assert.ok(scopeLink, 'scope-apply link rendered for unready bridge app with valid cli_* appId');
+      assert.match(String(scopeLink!.props.href), /^https:\/\/open\.feishu\.cn\/page\/scope-apply\?clientID=cli_broken123&scopes=/);
+
+      const openSetupBtn = renderer!.root.findAllByType('button').find(b => b.props['data-testid'] === 'lark-app-setup-open');
+      assert.ok(openSetupBtn, 'inline Core app setup trigger rendered');
+      await act(async () => { openSetupBtn!.props.onClick(); });
+      const input = renderer!.root.findAllByType('input').find(i => i.props.type === 'text')!;
+      await act(async () => { input.props.onChange({ target: { value: 'new-bot' } }); });
+      const startBtn = renderer!.root.findAllByType('button').find(b => textOf(b) === t('loopx.bridge.setupAppStart'))!;
+      await act(async () => { startBtn.props.onClick(); await tick(); });
+      const verifyLink = renderer!.root.findAllByType('a').find(a => a.props.href === 'https://open.feishu.cn/page/cli?token=abc');
+      assert.ok(verifyLink, 'verification URL rendered during waiting_for_feishu');
+      const cancelBtn = renderer!.root.findAllByType('button').find(b => textOf(b) === t('loopx.bridge.setupAppCancel'))!;
+      await act(async () => { cancelBtn.props.onClick(); await tick(); });
+    } finally {
+      await act(async () => renderer?.unmount());
+    }
   } finally {
     globalThis.fetch = saved;
   }

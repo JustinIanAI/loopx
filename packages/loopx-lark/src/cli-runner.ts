@@ -289,6 +289,9 @@ export type LarkCliErrorKind =
   | "card_rejected"
   | "bus_busy"
   | "console_off"
+  | "scope_missing"
+  | "invalid_credentials"
+  | "network_error"
   | "auth_unavailable"
   | "cli_failed";
 
@@ -300,6 +303,16 @@ export class LarkCliRunError extends Error {
     this.kind = kind;
   }
 }
+
+const NETWORK_ERROR_CODES = new Set([
+  "ECONNREFUSED",
+  "ENOTFOUND",
+  "ECONNRESET",
+  "ETIMEDOUT",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EAI_AGAIN",
+]);
 
 export function classifyLarkCliError(
   error: NodeJS.ErrnoException & { killed?: boolean },
@@ -321,8 +334,30 @@ export function classifyLarkCliError(
   if (/console_event_published[^\n]*(?:blocked|missing|not.ok)|event types not subscribed/i.test(combined)) {
     return "console_off";
   }
+  if (
+    /99991672|99991679|scope[^\n]*(?:missing|required|denied|not granted)|missing[^\n]*scope|no permission|permission denied|access denied[^\n]*scope/i.test(
+      combined,
+    )
+  ) {
+    return "scope_missing";
+  }
+  if (
+    /10014|20003|99991663|99991664|invalid[^\n]*(?:app_id|app_secret|credential|secret|access_token)|(?:app_id|app_secret)[^\n]*invalid|authentication failed/i.test(
+      combined,
+    )
+  ) {
+    return "invalid_credentials";
+  }
   if (/not logged in|credentials.*(?:missing|unavailable)|login required/i.test(combined)) {
     return "auth_unavailable";
+  }
+  if (
+    (typeof error.code === "string" && NETWORK_ERROR_CODES.has(error.code))
+    || /ECONNREFUSED|ENOTFOUND|ECONNRESET|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|EAI_AGAIN|no such host|dial tcp|connection refused|network[^\n]*(?:error|unreachable|timeout)|tls handshake timeout|i\/o timeout|failed to connect/i.test(
+      combined,
+    )
+  ) {
+    return "network_error";
   }
   return "cli_failed";
 }

@@ -2143,7 +2143,7 @@ test('QR setup timeout terminates its process and clears the authorization link'
   try {
     assert.deepEqual((await h.chat.startSetup()).setup, { state: 'waiting', url: createUrl, reason: null, kind: 'create' });
     await wait(async () => (await h.chat.status()).setup.state === 'failed', 'setup timeout');
-    assert.deepEqual((await h.chat.status()).setup, { state: 'failed', url: null, reason: 'cli_failed', kind: 'create' });
+    assert.deepEqual((await h.chat.status()).setup, { state: 'failed', url: null, reason: 'timeout', kind: 'create' });
     const child = h.calls().find(call => call.args[0] === 'config')!;
     await wait(() => !alive(child.pid));
     assert.equal((await h.chat.status()).configured, false);
@@ -2365,5 +2365,60 @@ test('a queued approval rechecks the current owner and enabled state before writ
     assert.deepEqual(h.cardVersions(messageId).map(tagOf), ['已批准']);
   } finally {
     await h.close();
+  }
+});
+
+test('setup classifies timeouts, scope errors, credential errors, and network errors and status includes appId', async () => {
+  const configured = await setup();
+  try {
+    const st = await configured.chat.status();
+    assert.equal(st.configured, true);
+    assert.equal(st.appId, 'cli_fixture_app');
+  } finally {
+    await configured.close();
+  }
+
+  const unconfigured = await setup({ configured: false, authFail: true });
+  try {
+    const st = await unconfigured.chat.status();
+    assert.equal(st.cli, true);
+    assert.equal(st.configured, false);
+    assert.equal(st.appId, null);
+    assert.equal(st.reason, null, 'missing profile during first-time setup stays reason: null');
+  } finally {
+    await unconfigured.close();
+  }
+
+  const authCredErr = await setup({ configured: false, authError: '{"code":10014,"msg":"invalid app_secret"}' });
+  try {
+    const st = await authCredErr.chat.status();
+    assert.equal(st.configured, false);
+    assert.equal(st.reason, 'invalid_credentials', 'non-profile auth error is preserved');
+  } finally {
+    await authCredErr.close();
+  }
+
+  const timedOut = await setup({ configured: false, setupWait: true }, { setupTimeoutMs: 120 });
+  try {
+    await timedOut.chat.startSetup();
+    await wait(async () => (await timedOut.chat.status()).setup.state === 'failed', 'setup timeout');
+    assert.deepEqual((await timedOut.chat.status()).setup, { state: 'failed', url: null, reason: 'timeout', kind: 'create' });
+  } finally {
+    await timedOut.close();
+  }
+
+  for (const [setupError, expectedReason] of [
+    ['{"code":99991672,"msg":"Access denied. One of the following scopes is required"}', 'scope_missing'],
+    ['{"code":10014,"msg":"app_secret invalid"}', 'invalid_credentials'],
+    ['dial tcp: lookup open.feishu.cn: no such host', 'network_error'],
+  ] as const) {
+    const h = await setup({ configured: false, setupDelayMs: 30, setupError });
+    try {
+      await h.chat.startSetup();
+      await wait(async () => (await h.chat.status()).setup.state === 'failed', `setup ${expectedReason}`);
+      assert.deepEqual((await h.chat.status()).setup, { state: 'failed', url: null, reason: expectedReason, kind: 'create' });
+    } finally {
+      await h.close();
+    }
   }
 });
