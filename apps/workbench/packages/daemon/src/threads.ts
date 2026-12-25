@@ -390,6 +390,8 @@ interface PendingApproval {
   options: Array<{ optionId: string; name: string; kind: string }>;
   /** The option ids the agent offered. Anything else is refused instead of being passed on. */
   optionIds: string[];
+  /** Control-plane confirmations survive after the proposing turn finishes so the owner can approve asynchronously. */
+  persistent?: boolean;
   resolve(decision: ApprovalDecision): void;
 }
 
@@ -4553,6 +4555,42 @@ export class ThreadManager {
   }
 
   /**
+   * Emits a persistent control-plane confirmation approval on a thread (e.g. meta-assistant
+   * preview confirmation) that reuses the existing Feishu/web approval flow and survives after
+   * the proposing turn ends.
+   */
+  requestControlApproval(
+    threadId: string,
+    turnId: string | null,
+    req: { title: string; options: Array<{ optionId: string; name: string; kind: string }>; toolCall?: Record<string, unknown> },
+    onResolve: (decision: ApprovalDecision) => void,
+  ): string {
+    const approvalId = randomUUID();
+    this.approvals.set(approvalId, {
+      kind: typeof req.toolCall?.kind === 'string' ? req.toolCall.kind : 'control',
+      threadId,
+      turnId: turnId ?? '',
+      title: req.title,
+      options: req.options.map((o) => ({ optionId: o.optionId, name: o.name, kind: o.kind })),
+      optionIds: req.options.map((o) => o.optionId),
+      persistent: true,
+      resolve: (decision) => {
+        this.emitThreadEvent(threadId, turnId, 'approval.resolved', { approvalId, decision, persistent: true });
+        onResolve(decision);
+      },
+    });
+    this.approvalChanges++;
+    this.emitThreadEvent(threadId, turnId, 'approval.request', {
+      approvalId,
+      title: req.title,
+      options: req.options,
+      toolCall: req.toolCall,
+      persistent: true,
+    });
+    return approvalId;
+  }
+
+  /**
    * Answers a pending approval. Returns false if there is none with this id.
    * An option the agent did not offer is an error: agents treat unknown ids as a refusal,
    * which would silently turn a mistyped "allow" into "deny".
@@ -4560,7 +4598,7 @@ export class ThreadManager {
   resolveApproval(approvalId: string, decision: ApprovalDecision): boolean {
     const p = this.approvals.get(approvalId);
     if (!p) return false;
-    if (!('cancelled' in decision) && !this.approvalTurnIsCurrent(p.threadId, p.turnId)) {
+    if (!p.persistent && !('cancelled' in decision) && !this.approvalTurnIsCurrent(p.threadId, p.turnId)) {
       this.approvals.delete(approvalId);
       this.approvalChanges++;
       p.resolve({ cancelled: true });
@@ -4580,7 +4618,7 @@ export class ThreadManager {
       if (thread === threadId && (turnId === undefined || id === turnId)) this.approvalTurns.delete(id);
     }
     for (const [id, approval] of this.approvals) {
-      if (approval.threadId === threadId && (turnId === undefined || approval.turnId === turnId)) {
+      if (approval.threadId === threadId && (turnId === undefined || (approval.turnId === turnId && !approval.persistent))) {
         this.resolveApproval(id, { cancelled: true });
       }
     }

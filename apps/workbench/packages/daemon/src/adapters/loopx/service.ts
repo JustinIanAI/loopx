@@ -51,6 +51,12 @@ export interface LoopxHooks {
   info(threadId: string, scanned?: SessionLoopx): SessionLoopx | null;
   /** A Goal conversation never asks the person: its boundary is the sandbox, not a prompt. */
   refuse(threadId: string, request: ApprovalRequest): { optionId: string } | { cancelled: true } | null;
+  /** Two-phase Goal creation via Core managed_runtime. */
+  preview?(input: any, acceptLanguage?: unknown, owner?: boolean): Promise<any>;
+  apply?(input: any, owner?: boolean): Promise<any>;
+  /** Core Goal Channel target discovery and attachment (dry-run / execute). */
+  listGoalChannelTargets?(): Promise<any>;
+  setupGoalChannel?(input: { goalId: string; target: string; execute: boolean; notificationsOnly?: boolean }): Promise<any>;
 }
 
 /** createThread's permission field for a Goal conversation; an agent with no permission levels gets none. */
@@ -2065,6 +2071,30 @@ export class LoopxService implements LoopxHooks {
       throw new HttpError(409, 'Conversation changed during the original Turn read');
     }
     return turn;
+  }
+
+  async listGoalChannelTargets() {
+    try {
+      return await coreJson<{ ok?: boolean; targets?: unknown[] }>('/api/chat/goal-channel/targets', {}, this.core);
+    } catch (err) {
+      return this.fail(err);
+    }
+  }
+
+  async setupGoalChannel(input: { goalId: string; target: string; execute: boolean; notificationsOnly?: boolean }) {
+    const goalId = asText(input.goalId, 'goalId', 160);
+    const target = asText(input.target, 'target', 120);
+    const body: Record<string, unknown> = {
+      goal_id: goalId,
+      target,
+      execute: input.execute === true,
+    };
+    if (input.notificationsOnly !== undefined) body.notifications_only = Boolean(input.notificationsOnly);
+    try {
+      return await coreJson('/api/chat/goal-channel/setup', { body }, this.core);
+    } catch (err) {
+      return this.fail(err);
+    }
   }
 
   async health() {

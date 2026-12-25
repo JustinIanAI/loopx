@@ -9,6 +9,14 @@ import type { AgentAdapter } from './adapters/types.js';
 import type { LarkSignal } from './channels/lark.js';
 import { isWithinWorkdirs } from './workdirs.js';
 import { HttpError } from './errors.js';
+import {
+  AssistantProfileStore,
+  normalizeAssistantId,
+  validateFeishuChatId,
+  type AssistantProfile,
+  type ControlProposal,
+  type ControlProposalKind,
+} from './assistant-profiles.js';
 import { PROFILE_TEMPLATE, PersonalFiles } from './personal-files.js';
 import { PersonalExplore } from './personal-explore.js';
 import { PersonalPlanService, horizonDeadline } from './personal-plan.js';
@@ -103,6 +111,9 @@ export class PersonalService {
   readonly review: PersonalReview;
   readonly router: PersonalRouter;
   readonly proactive: ProactiveService;
+  readonly assistants: AssistantProfileStore;
+  private readonly controlProposals = new Map<string, ControlProposal>();
+  private readonly applyingProposals = new Map<string, Promise<unknown>>();
   /** The one-shot onboarding explore; mutable so tests can substitute a fixture-backed instance. */
   explore: PersonalExplore;
   constructor(readonly store: Store, readonly manager: ThreadManager, private readonly adapters: Map<string, AgentAdapter>) {
@@ -112,6 +123,7 @@ export class PersonalService {
     this.review = new PersonalReview(store);
     this.router = new PersonalRouter(store, manager, this, adapters);
     this.proactive = new ProactiveService(store, manager, this, adapters);
+    this.assistants = new AssistantProfileStore(store);
     this.explore = new PersonalExplore(store, manager, this);
   }
   private storedSettings(): PersonalSettings { return this.store.hubSetting('personal', { directory: null, agent: null, model: null }); }
@@ -443,9 +455,15 @@ export class PersonalService {
     throw new HttpError(401, 'invalid personal credentials');
   }
   instructions(threadId: string, text: string, gate?: InjectionGate): string {
-    if (!this.allowed(threadId)) return text;
+    let out = text;
+    const profile = this.assistants.profileForThread(threadId);
+    if (profile) {
+      const profileBlock = this.assistants.formatInstructionsBlock(profile);
+      if (gate?.('assistant-profile', profileBlock) !== false) out = `${out}\n\n${profileBlock}`;
+    }
+    if (!this.allowed(threadId)) return out;
     const block = '<loopx-context kind="todo">由 LoopX 附加：事项和跟进用 loopx-context todo，用法 loopx-context todo --help。改了事项的这一轮结束前，请写接续说明。</loopx-context>';
-    return gate?.('todo', block) === false ? text : `${text}\n\n${block}`;
+    return gate?.('todo', block) === false ? out : `${out}\n\n${block}`;
   }
   note(id: string) {
     if (!this.store.getTodo(id)) throw new HttpError(404, 'todo not found');
@@ -825,12 +843,334 @@ export class PersonalService {
       case 'profile.show': return this.profile();
       case 'settings.list': return this.settingsSummary();
       case 'settings.set': return this.setSetting(String(input.key ?? ''), input.value);
+      case 'assistant.list': return this.assistants.summary();
+      case 'assistant.show': {
+        const id = personalText(input.id, 120).trim();
+        const found = this.assistants.get(id);
+        if (!found) throw new HttpError(404, `assistant profile not found: ${id}`);
+        return found;
+      }
+      case 'assistant.preview': return this.previewAssistant(owner, input);
+      case 'assistant.apply': return this.applyControlProposalCommand(owner, 'assistant.create', input.proposalId);
+      case 'assistant.switch': return this.switchAssistant(owner, input);
+      case 'loop.list': return this.listLoops();
+      case 'loop.targets': return this.listLoopTargets();
+      case 'loop.preview': return this.previewLoop(owner, input);
+      case 'loop.apply': return this.applyControlProposalCommand(owner, 'loop.launch', input.proposalId);
+      case 'loop.bind.preview': return this.previewLoopBind(owner, input);
+      case 'loop.bind.apply': return this.applyControlProposalCommand(owner, 'loop.bind', input.proposalId);
       default: throw new HttpError(400, 'unknown personal command; see loopx-context todo --help');
     }
   }
 
   private requireAssistant(owner: string): void {
     if (this.router.status().threadId !== owner) throw new HttpError(403, 'only available to the assistant');
+  }
+
+  private requireHumanOwnerTurn(owner: string): string {
+    this.requireAssistant(owner);
+    const turnId = this.router.humanTurn(owner);
+    if (!turnId) throw new HttpError(403, 'requires the current human-initiated owner turn; 请在对话里问人');
+    return turnId;
+  }
+
+  getControlProposal(proposalId: string): ControlProposal | null {
+    const found = this.controlProposals.get(proposalId);
+    return found ? { ...found } : null;
+  }
+
+  private registerControlProposal(
+    owner: string,
+    turnId: string,
+    kind: ControlProposalKind,
+    title: string,
+    summary: string,
+    toolCall: Record<string, unknown>,
+    payload: Record<string, unknown>,
+  ): ControlProposal {
+    const id = randomUUID();
+    const proposal: ControlProposal = {
+      id,
+      kind,
+      status: 'pending_approval',
+      approvalId: null,
+      threadId: owner,
+      summary,
+      payload,
+      createdAt: new Date().toISOString(),
+    };
+    this.controlProposals.set(id, proposal);
+    proposal.approvalId = this.manager.requestControlApproval(
+      owner,
+      turnId,
+      {
+        title,
+        options: [
+          { optionId: 'approve', name: '批准', kind: 'allow_once' },
+          { optionId: 'deny', name: '拒绝', kind: 'reject_once' },
+        ],
+        toolCall,
+      },
+      (decision) => {
+        if ('cancelled' in decision || decision.optionId !== 'approve') {
+          proposal.status = 'denied';
+          proposal.resolvedAt = new Date().toISOString();
+          return;
+        }
+        proposal.status = 'approved';
+        proposal.resolvedAt = new Date().toISOString();
+        if (proposal.kind === 'assistant.create') {
+          try {
+            const profile = this.commitAssistantProfile(proposal.payload);
+            proposal.status = 'applied';
+            proposal.result = { profile };
+            this.manager.notice(owner, `已创建助手「${profile.name}」（${profile.id}），现在可以在飞书中使用。`, false);
+          } catch (err) {
+            proposal.status = 'failed';
+            proposal.error = err instanceof Error ? err.message : String(err);
+          }
+          return;
+        }
+        void this.executeApprovedProposal(proposal).catch(() => undefined);
+      },
+    );
+    return { ...proposal };
+  }
+
+  private commitAssistantProfile(payload: Record<string, unknown>): AssistantProfile {
+    return this.assistants.upsert({
+      id: String(payload.id),
+      name: String(payload.name),
+      instructions: String(payload.instructions),
+      agent: String(payload.agent),
+      cwd: String(payload.cwd),
+      model: typeof payload.model === 'string' ? payload.model : null,
+      feishuChatId: typeof payload.feishuChatId === 'string' ? payload.feishuChatId : null,
+      feishuThreadId: typeof payload.feishuThreadId === 'string' ? payload.feishuThreadId : null,
+    });
+  }
+
+  private async executeApprovedProposal(proposal: ControlProposal): Promise<unknown> {
+    if (proposal.status === 'applied') return proposal.result;
+    const inflight = this.applyingProposals.get(proposal.id);
+    if (inflight) return inflight;
+    const run = (async () => {
+      try {
+        let result: unknown;
+        if (proposal.kind === 'assistant.create') {
+          const profile = this.commitAssistantProfile(proposal.payload);
+          result = { profile };
+          this.manager.notice(proposal.threadId, `已创建助手「${profile.name}」（${profile.id}），现在可以在飞书中使用。`, false);
+        } else if (proposal.kind === 'loop.launch') {
+          const loopx = this.manager.loopx;
+          if (!loopx?.apply) throw new HttpError(503, 'LoopX service is unavailable');
+          result = await loopx.apply({
+            proposalId: proposal.payload.coreProposalId,
+            agent: proposal.payload.agent,
+            permission: proposal.payload.permission,
+          }, false);
+          this.manager.notice(proposal.threadId, `已启动 Loop「${String(proposal.payload.title ?? proposal.payload.goalId ?? '')}」。`, false);
+        } else if (proposal.kind === 'loop.bind') {
+          const loopx = this.manager.loopx;
+          if (!loopx?.setupGoalChannel) throw new HttpError(503, 'LoopX Goal Channel service is unavailable');
+          result = await loopx.setupGoalChannel({
+            goalId: String(proposal.payload.goalId),
+            target: String(proposal.payload.target),
+            execute: true,
+            ...(proposal.payload.notificationsOnly !== undefined ? { notificationsOnly: Boolean(proposal.payload.notificationsOnly) } : {}),
+          });
+          this.manager.notice(proposal.threadId, `已将 Loop ${String(proposal.payload.goalId)} 绑定到飞书目标「${String(proposal.payload.target)}」。`, false);
+        }
+        proposal.status = 'applied';
+        proposal.result = result;
+        return result;
+      } catch (err) {
+        proposal.status = 'failed';
+        proposal.error = err instanceof Error ? err.message : String(err);
+        throw err;
+      } finally {
+        this.applyingProposals.delete(proposal.id);
+      }
+    })();
+    this.applyingProposals.set(proposal.id, run);
+    return run;
+  }
+
+  private async applyControlProposalCommand(owner: string, expectedKind: ControlProposalKind, rawProposalId: unknown) {
+    const turnId = this.requireHumanOwnerTurn(owner);
+    const proposalId = personalText(rawProposalId, 200).trim();
+    const proposal = this.controlProposals.get(proposalId);
+    if (!proposal) throw new HttpError(404, 'control proposal not found');
+    if (proposal.kind !== expectedKind) throw new HttpError(400, `proposal ${proposalId} is not a ${expectedKind} proposal`);
+    if (proposal.status === 'pending_approval') {
+      throw new HttpError(409, 'proposal requires explicit owner approval first');
+    }
+    if (proposal.status === 'denied') {
+      throw new HttpError(409, 'proposal was denied by owner');
+    }
+    if (proposal.status === 'applied') {
+      return { proposalId: proposal.id, status: 'applied', result: proposal.result };
+    }
+    if (this.router.humanTurn(owner) !== turnId) {
+      throw new HttpError(403, 'requires the current human-initiated owner turn; 请在对话里问人');
+    }
+    const result = await this.executeApprovedProposal(proposal);
+    return { proposalId: proposal.id, status: proposal.status, result };
+  }
+
+  private async previewAssistant(owner: string, input: Record<string, unknown>) {
+    const turnId = this.requireHumanOwnerTurn(owner);
+    const name = personalText(input.name, 120).trim();
+    const id = input.id !== undefined && String(input.id).trim()
+      ? normalizeAssistantId(String(input.id))
+      : normalizeAssistantId(name);
+    const instructions = personalText(input.instructions, 8_000).trim();
+    const agent = personalText(input.agent, 200).trim();
+    if (!this.adapters.has(agent)) throw new HttpError(400, `unknown agent: ${agent}`);
+    if (!(await this.manager.listAgents()).some(item => item.id === agent && item.available)) {
+      throw new HttpError(409, `agent is unavailable: ${agent}`);
+    }
+    if (typeof input.cwd !== 'string' || !isAbsolute(input.cwd)) throw new HttpError(400, 'cwd must be an absolute directory');
+    let cwd: string;
+    try { cwd = realpathSync(input.cwd); if (!statSync(cwd).isDirectory()) throw new Error(); }
+    catch { throw new HttpError(400, 'cwd does not exist'); }
+    const defaultPersonal = defaultPersonalDirectory();
+    if (!isWithinWorkdirs(cwd, this.manager.allowedWorkdirs) && !this.within(cwd, defaultPersonal)) {
+      throw new HttpError(403, 'cwd is not in allowed workdirs');
+    }
+    const model = input.model === undefined || input.model === null || input.model === ''
+      ? null
+      : personalText(input.model, 200).trim();
+    const feishuChatId = validateFeishuChatId(input.feishuChatId);
+    const feishuThreadId = input.feishuThreadId === undefined || input.feishuThreadId === null || input.feishuThreadId === ''
+      ? null
+      : personalText(input.feishuThreadId, 200).trim();
+    if (feishuThreadId && !this.store.getThread(feishuThreadId)) {
+      throw new HttpError(404, `thread not found: ${feishuThreadId}`);
+    }
+    if (this.router.humanTurn(owner) !== turnId) {
+      throw new HttpError(403, 'requires the current human-initiated owner turn; 请在对话里问人');
+    }
+    const summary = `创建助手「${name}」（${id}）· Agent: ${agent} · 目录: ${cwd}`;
+    const payload: Record<string, unknown> = { id, name, instructions, agent, cwd, model, feishuChatId, feishuThreadId };
+    const proposal = this.registerControlProposal(
+      owner,
+      turnId,
+      'assistant.create',
+      `确认创建助手：${name}`,
+      summary,
+      { kind: 'assistant.create', id, name, agent, cwd, ...(feishuChatId ? { feishuChatId } : {}) },
+      payload,
+    );
+    return {
+      proposalId: proposal.id,
+      approvalId: proposal.approvalId,
+      status: proposal.status,
+      summary: proposal.summary,
+      preview: payload,
+    };
+  }
+
+  private switchAssistant(owner: string, input: Record<string, unknown>) {
+    this.requireHumanOwnerTurn(owner);
+    const id = personalText(input.id, 120).trim();
+    const chatId = validateFeishuChatId(input.chatId);
+    const profile = this.assistants.setActiveForChat(id, chatId);
+    return { active: profile, chatId };
+  }
+
+  private listLoops() {
+    const entries = this.manager.loopx?.bindings?.entries() ?? [];
+    return entries.map(([threadId, binding]) => ({
+      threadId,
+      goalId: binding.goalId,
+      goalTitle: binding.goalTitle ?? null,
+      permission: binding.permission,
+      goalMissing: Boolean(binding.goalMissing),
+    }));
+  }
+
+  private async listLoopTargets() {
+    const loopx = this.manager.loopx;
+    if (!loopx?.listGoalChannelTargets) throw new HttpError(503, 'LoopX Goal Channel service is unavailable');
+    return loopx.listGoalChannelTargets();
+  }
+
+  private async previewLoop(owner: string, input: Record<string, unknown>) {
+    const turnId = this.requireHumanOwnerTurn(owner);
+    const loopx = this.manager.loopx;
+    if (!loopx?.preview) throw new HttpError(503, 'LoopX service is unavailable');
+    const agent = personalText(input.agent, 200).trim();
+    const cwd = personalText(input.cwd, 2000).trim();
+    const objective = personalText(input.objective, 32_000).trim();
+    const permission = typeof input.permission === 'string' && input.permission.trim() ? input.permission.trim() : 'workspace_auto';
+    const previewInput: Record<string, unknown> = {
+      agent,
+      cwd,
+      objective,
+      permission,
+      ...(typeof input.title === 'string' && input.title.trim() ? { title: input.title.trim() } : {}),
+      ...(typeof input.completion === 'string' && input.completion.trim() ? { completion: input.completion.trim() } : {}),
+      ...(typeof input.boundary === 'string' && input.boundary.trim() ? { boundary: input.boundary.trim() } : {}),
+    };
+    const preview = await loopx.preview(previewInput, undefined, false);
+    if (this.router.humanTurn(owner) !== turnId) {
+      throw new HttpError(403, 'requires the current human-initiated owner turn; 请在对话里问人');
+    }
+    const summary = `启动 Loop「${preview.title}」（${preview.goalId}）· 工作区: ${preview.workspace} · Agent: ${preview.agent} · 权限: ${preview.permission}`;
+    const proposal = this.registerControlProposal(
+      owner,
+      turnId,
+      'loop.launch',
+      `确认启动 Loop：${preview.title}`,
+      summary,
+      { kind: 'loop.launch', goalId: preview.goalId, workspace: preview.workspace, agent: preview.agent, permission: preview.permission },
+      {
+        coreProposalId: preview.proposalId,
+        goalId: preview.goalId,
+        title: preview.title,
+        workspace: preview.workspace,
+        agent: preview.agent,
+        permission: preview.permission,
+      },
+    );
+    return {
+      proposalId: proposal.id,
+      approvalId: proposal.approvalId,
+      status: proposal.status,
+      summary: proposal.summary,
+      preview,
+    };
+  }
+
+  private async previewLoopBind(owner: string, input: Record<string, unknown>) {
+    const turnId = this.requireHumanOwnerTurn(owner);
+    const loopx = this.manager.loopx;
+    if (!loopx?.setupGoalChannel) throw new HttpError(503, 'LoopX Goal Channel service is unavailable');
+    const goalId = personalText(input.goalId, 160).trim();
+    const target = personalText(input.target, 120).trim();
+    const notificationsOnly = input.notificationsOnly === true;
+    const dryRun = await loopx.setupGoalChannel({ goalId, target, execute: false, notificationsOnly });
+    if (this.router.humanTurn(owner) !== turnId) {
+      throw new HttpError(403, 'requires the current human-initiated owner turn; 请在对话里问人');
+    }
+    const summary = `绑定 Loop ${goalId} 到飞书目标「${target}」${notificationsOnly ? '（仅通知）' : ''}`;
+    const proposal = this.registerControlProposal(
+      owner,
+      turnId,
+      'loop.bind',
+      `确认绑定 Loop 到飞书群：${target}`,
+      summary,
+      { kind: 'loop.bind', goalId, target, notificationsOnly },
+      { goalId, target, notificationsOnly, dryRun },
+    );
+    return {
+      proposalId: proposal.id,
+      approvalId: proposal.approvalId,
+      status: proposal.status,
+      summary: proposal.summary,
+      preview: dryRun,
+    };
   }
   private async controlThread(owner: string, input: Record<string, unknown>) {
     this.requireAssistant(owner);
