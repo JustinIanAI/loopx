@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { CORE_URL_DEFAULT, corePath, coreUrl, proxyToCore } from '../src/adapters/loopx/proxy.js';
+import { CORE_URL_DEFAULT, corePath, coreUrl, proxyToCore, requiresLocalOwner } from '../src/adapters/loopx/proxy.js';
 
 test('default core port is 8767 and respects LOOPX_WORKBENCH_LOOPX_CORE_URL (with legacy LOOCHAT_LOOPX_CORE_URL fallback)', () => {
   assert.equal(CORE_URL_DEFAULT, 'http://127.0.0.1:8767');
@@ -257,4 +257,90 @@ test('proxyToCore forwards configuration-backup JSON and state-recovery binary o
   assert.equal(seen[1]!.contentLength, String(binaryPayload.length));
   assert.equal(seen[1]!.transferEncoding, undefined);
   assert.deepEqual(seen[1]!.bytes, binaryPayload);
+});
+
+test('requiresLocalOwner and proxyToCore gate /api/ssh-source/ routes to loopback localOwner only', async (t) => {
+  for (const path of [
+    '/api/ssh-source/ensure',
+    '/api/ssh-source/ensure/',
+    '/api/ssh-source/ensure///',
+    '/api/ssh-source/ensure;foo',
+    '/api/ssh-source/ensure;foo/',
+    '/api/ssh-source;bar/ensure',
+    '/api/ssh-source/goal-lifecycle',
+    '/api/ssh-source/goal-lifecycle/',
+    '/api/ssh-source/goal-lifecycle;v=1',
+    '/api/ssh-source',
+    '/api/ssh-source/',
+  ]) {
+    assert.equal(requiresLocalOwner(path), true, `expected requiresLocalOwner(${path}) to be true`);
+  }
+  assert.equal(requiresLocalOwner('/api/ssh-sources/ensure'), false);
+  assert.equal(requiresLocalOwner('/api/chat/status'), false);
+
+  let coreHits = 0;
+  const core = createServer((req, res) => {
+    coreHits += 1;
+    req.resume();
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, url: req.url }));
+    });
+  });
+  await new Promise<void>((r) => core.listen(0, '127.0.0.1', r));
+  t.after(() => core.close());
+  const loopbackCore = new URL(`http://127.0.0.1:${(core.address() as AddressInfo).port}`);
+
+  let currentOptions: { localOwner?: boolean; stewardOperator?: boolean } = { localOwner: false, stewardOperator: true };
+  let currentCore = loopbackCore;
+  const front = createServer((req, res) => {
+    const mapped = corePath(req.url ?? '');
+    if (!mapped) { res.writeHead(404); res.end(); return; }
+    void proxyToCore(req, res, mapped, '', currentCore, currentOptions);
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  t.after(() => front.close());
+  const frontBase = `http://127.0.0.1:${(front.address() as AddressInfo).port}`;
+
+  // Operator link (localOwner: false, stewardOperator: true) is rejected with 403 without reaching Core.
+  for (const route of [
+    '/api/loopx/api/ssh-source/ensure',
+    '/api/loopx/api/ssh-source/ensure/',
+    '/api/loopx/api/ssh-source/ensure;foo',
+    '/api/loopx/api/ssh-source/goal-lifecycle',
+    '/api/loopx/api/ssh-source/goal-lifecycle;bar/',
+  ]) {
+    const res = await fetch(`${frontBase}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host_alias: 'example-host' }),
+    });
+    assert.equal(res.status, 403, route);
+    assert.equal((await res.json()).code, 'owner_required');
+  }
+  assert.equal(coreHits, 0);
+
+  // Even with localOwner: true, a non-loopback Core URL is rejected with 403.
+  currentOptions = { localOwner: true };
+  currentCore = new URL('https://localhost:8767');
+  const nonLoopbackRes = await fetch(`${frontBase}/api/loopx/api/ssh-source/ensure`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ host_alias: 'example-host' }),
+  });
+  assert.equal(nonLoopbackRes.status, 403);
+  assert.equal((await nonLoopbackRes.json()).code, 'owner_required');
+  assert.equal(coreHits, 0);
+
+  // Permanent local owner on loopback Core is forwarded.
+  currentCore = loopbackCore;
+  for (const route of ['/api/loopx/api/ssh-source/ensure', '/api/loopx/api/ssh-source/goal-lifecycle']) {
+    const okRes = await fetch(`${frontBase}${route}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ host_alias: 'example-host' }),
+    });
+    assert.equal(okRes.status, 200, route);
+  }
+  assert.equal(coreHits, 2);
 });

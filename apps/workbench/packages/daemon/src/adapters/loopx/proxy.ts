@@ -75,9 +75,21 @@ function isGoalResults(path: string | null): boolean {
   return path !== null && /^\/api\/chat\/goal-results(?:[;/]|$)/.test(path);
 }
 
+function isSshSource(path: string | null): boolean {
+  if (path === null) return false;
+  const normalized = path
+    .split('/')
+    .map((segment) => segment.replace(/;.*$/, ''))
+    .join('/')
+    .replace(/\/+$/, '');
+  return normalized === '/api/ssh-source' || normalized.startsWith('/api/ssh-source/');
+}
+
 /** Core strips trailing slashes and final path parameters when dispatching session actions. */
 export function requiresLocalOwner(path: string | null): boolean {
-  return isGoalResults(path) || path !== null && /^\/api\/chat\/(?:sessions\/[^/]+\/managed-handoff|todo\/(?:handoff|returns))\/*(?:;[^/]*)?$/.test(path);
+  return isGoalResults(path)
+    || isSshSource(path)
+    || (path !== null && /^\/api\/chat\/(?:sessions\/[^/]+\/managed-handoff|todo\/(?:handoff|returns))\/*(?:;[^/]*)?$/.test(path));
 }
 
 /** Match the same session upload routes and final parameters as Core. */
@@ -243,9 +255,10 @@ export function proxyToCore(
     const taskReturns = path === '/api/chat/todo/returns';
     const invalidReturnRoute = path.startsWith('/api/chat/todo/returns') && (!taskReturns || !localCore(core));
     const report = isGoalResults(path);
-    if (requiresLocalOwner(path) && (options?.localOwner !== true || invalidReturnRoute || (report && !localCore(core)))) {
+    const sshSource = isSshSource(path);
+    if (requiresLocalOwner(path) && (options?.localOwner !== true || invalidReturnRoute || ((report || sshSource) && !localCore(core)))) {
       res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ ok: false, error: 'Owner access required', code: report ? 'owner_required' : 'handoff_owner' }));
+      res.end(JSON.stringify({ ok: false, error: 'Owner access required', code: (report || sshSource) ? 'owner_required' : 'handoff_owner' }));
       resolve();
       return;
     }
