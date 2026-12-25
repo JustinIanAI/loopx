@@ -5,7 +5,7 @@ import { validDiagnostics } from "../../../loopx/control_plane/runtime/usage_sta
 import type { DiagnosticAggregate } from "../../../loopx/control_plane/runtime/usage_statistics_diagnostics.ts";
 
 type Statement = { bind(...args: unknown[]): Statement; all(): Promise<{ results: Record<string, unknown>[] }> };
-type Database = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<unknown> };
+type Database = { prepare(sql: string): Statement; batch(statements: Statement[]): Promise<{ results: Record<string, unknown>[] }[]> };
 export { validAggregate, validPing };
 export { validDiagnostics };
 export async function recordDiagnostics(db: Database, value: DiagnosticAggregate, receiptDay: string) {
@@ -16,11 +16,14 @@ export async function recordDiagnostics(db: Database, value: DiagnosticAggregate
   ).bind(receiptDay, row.activity_day, row.version, row.context, row.feature, row.operation, row.outcome, row.error, row.duration, row.signal, row.count)));
 }
 export async function diagnosticStats(db: Database, since: string) {
+  const columns = ["feature", "operation", "outcome", "error", "duration", "version", "context", "signal"];
+  const batchResults = await db.batch(
+    columns.map(column => db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM diagnostic_counts WHERE receipt_day >= ?1 GROUP BY ${column}`).bind(since)),
+  );
   const totals: Record<string, Record<string, number>> = {};
-  for (const column of ["feature", "operation", "outcome", "error", "duration", "version", "context", "signal"]) {
-    const rows = await db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM diagnostic_counts WHERE receipt_day >= ?1 GROUP BY ${column}`).bind(since).all();
+  for (const [index, column] of columns.entries()) {
     totals[column] = {};
-    for (const row of rows.results) if (Number(row.n) >= 5) totals[column][String(row.key)] = Number(row.n);
+    for (const row of batchResults[index].results) if (Number(row.n) >= 5) totals[column][String(row.key)] = Number(row.n);
   }
   return { schema: "loopx_usage_diagnostic_stats_v1", definition: "Independent marginal totals from versioned, lossy observations in the last 30 receipt days. Signals describe observed transitions, not unique Goals, people, independent outcome quality or billing. Context is voluntary self-report, never inferred. Cells below 5 omitted.", totals };
 }
@@ -32,11 +35,14 @@ export async function recordAggregate(db: Database, value: Aggregate, day: strin
 }
 export async function aggregateStats(db: Database, since: string) {
   // Only publish independent marginal totals, not high-dimensional combinations.
+  const columns = ["feature", "outcome", "duration", "error"];
+  const batchResults = await db.batch(
+    columns.map(column => db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM usage_counts WHERE day >= ?1 GROUP BY ${column}`).bind(since)),
+  );
   const totals: Record<string, Record<string, number>> = {};
-  for (const column of ["feature", "outcome", "duration", "error"]) {
-    const rows = await db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM usage_counts WHERE day >= ?1 GROUP BY ${column}`).bind(since).all();
+  for (const [index, column] of columns.entries()) {
     totals[column] = {};
-    for (const row of rows.results) {
+    for (const row of batchResults[index].results) {
       if (Number(row.n) >= 5) totals[column][String(row.key)] = Number(row.n);
     }
   }
@@ -54,15 +60,18 @@ export async function recordGoals(db: Database, value: GoalAggregate, day: strin
 }
 export async function goalStats(db: Database, since: string) {
   // Each measurement is an independent population. Never add the three clocks.
+  const columns = ["span", "duration", "host"];
+  const pairs = MEASUREMENTS.flatMap(measurement => columns.map(column => ({ measurement, column })));
+  const batchResults = await db.batch(
+    pairs.map(({ measurement, column }) =>
+      db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM goal_duration_counts WHERE day >= ?1 AND measurement = ?2 GROUP BY ${column}`).bind(since, measurement),
+    ),
+  );
   const measurements: Record<string, Record<string, Record<string, number>>> = {};
-  for (const measurement of MEASUREMENTS) {
-    const totals: Record<string, Record<string, number>> = {};
-    for (const column of ["span", "duration", "host"]) {
-      const rows = await db.prepare(`SELECT ${column} AS key, SUM(count) AS n FROM goal_duration_counts WHERE day >= ?1 AND measurement = ?2 GROUP BY ${column}`).bind(since, measurement).all();
-      totals[column] = {};
-      for (const row of rows.results) if (Number(row.n) >= 5) totals[column][String(row.key)] = Number(row.n);
-    }
-    measurements[measurement] = totals;
+  for (const measurement of MEASUREMENTS) measurements[measurement] = {};
+  for (const [index, { measurement, column }] of pairs.entries()) {
+    measurements[measurement][column] = {};
+    for (const row of batchResults[index].results) if (Number(row.n) >= 5) measurements[measurement][column][String(row.key)] = Number(row.n);
   }
   return { schema: "loopx_goal_usage_stats_v1", definition: "Lossy observed Goal-day samples in the last 30 receipt days, grouped by measurement. quota_cycle is admitted quota-to-successful-spend elapsed time for any Host, including pauses; codex_turn uses bound session timing; host_call uses direct invocation checkpoints. These populations overlap: do not add counts or durations. Span is first-to-last observed interval. Not unique Goals, completion, CPU time or billing. Cells below 5 omitted.", measurements };
 }

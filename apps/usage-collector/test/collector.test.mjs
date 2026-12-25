@@ -18,14 +18,16 @@ function d1() {
   db.exec(SCHEMA);
   // D1 returns plain objects; node:sqlite returns null-prototype rows.
   const plain = (row) => (row ? { ...row } : null);
+  const execute = Symbol("execute");
   const statement = (sql, params = []) => ({
     bind: (...args) => statement(sql, args),
     run: async () => db.prepare(sql).run(...params),
     all: async () => ({ results: db.prepare(sql).all(...params).map(plain) }),
     first: async () => plain(db.prepare(sql).get(...params)),
+    [execute]: () => ({ results: db.prepare(sql).all(...params).map(plain) }),
   });
   const raw = {
-    all: (sql) => db.prepare(sql).all().map(plain),
+    all: (sql, ...params) => db.prepare(sql).all(...params).map(plain),
     get: (sql) => plain(db.prepare(sql).get()),
     query: (sql, params) => db.prepare(sql).all(params).map(plain),
   };
@@ -35,8 +37,9 @@ function d1() {
     batch: async (statements) => {
       db.exec("BEGIN");
       try {
-        for (const stmt of statements) await stmt.run();
+        const results = statements.map((stmt) => stmt[execute]());
         db.exec("COMMIT");
+        return results;
       } catch (error) {
         db.exec("ROLLBACK");
         throw error;
@@ -349,4 +352,99 @@ test("diagnostics migration is repeatable and never reattributes legacy observat
   assert.equal(db.prepare("SELECT count FROM usage_counts").get().count, 7);
   assert.equal(db.prepare("SELECT COUNT(*) n FROM diagnostic_counts").get().n, 0);
   db.close();
+});
+
+test("all five GET stats endpoints execute in one db.batch() with zero unbatched reads", async () => {
+  const base = d1();
+  const counts = { batch: 0, all: 0, first: 0, batchSizes: [] };
+  const wrapStmt = (stmt) => {
+    const wrapped = {
+      ...stmt,
+      bind: (...args) => wrapStmt(stmt.bind(...args)),
+      all: async () => { counts.all += 1; return stmt.all(); },
+      first: async () => { counts.first += 1; return stmt.first(); },
+    };
+    for (const sym of Object.getOwnPropertySymbols(stmt)) wrapped[sym] = stmt[sym];
+    return wrapped;
+  };
+  const db = {
+    ...base,
+    prepare: (sql) => wrapStmt(base.prepare(sql)),
+    batch: async (statements) => {
+      counts.batch += 1;
+      counts.batchSizes.push(statements.length);
+      return base.batch(statements);
+    },
+  };
+  const expected = [
+    ["/v0/stats", 8],
+    ["/v1/adoption-stats", 4],
+    ["/v1/diagnostic-stats", 8],
+    ["/v1/aggregate-stats", 4],
+    ["/v1/goal-stats", 9],
+  ];
+  for (const [pathname, expectedStatements] of expected) {
+    counts.batch = 0;
+    counts.all = 0;
+    counts.first = 0;
+    counts.batchSizes = [];
+    const response = await handle(new Request(`https://collector.example${pathname}`), db, at("2026-10-05"));
+    assert.equal(response.status, 200, pathname);
+    assert.equal(counts.batch, 1, `${pathname} should issue exactly 1 db.batch()`);
+    assert.equal(counts.all, 0, `${pathname} should issue 0 unbatched .all() calls`);
+    assert.equal(counts.first, 0, `${pathname} should issue 0 unbatched .first() calls`);
+    assert.deepEqual(counts.batchSizes, [expectedStatements], `${pathname} batch statement count`);
+  }
+});
+
+test("buildStats month breakdown handles December-to-January year rollover accurately", async () => {
+  const db = d1();
+  // Prior month (November 2026): must be excluded from December breakdown.
+  for (let n = 1; n <= 5; n++) await handle(post(ping(n, { version: "1.0.0", os: "windows" })), db, at("2026-11-30"));
+  // December 2026 start and end: must be included, with latest day winning per install_id.
+  for (let n = 1; n <= 5; n++) await handle(post(ping(n, { version: "1.1.0", os: "darwin" })), db, at("2026-12-01"));
+  for (let n = 1; n <= 5; n++) await handle(post(ping(n, { version: "1.2.0", os: "linux" })), db, at("2026-12-31"));
+  // Next year (January 2027): must be excluded from December breakdown.
+  for (let n = 6; n <= 10; n++) await handle(post(ping(n, { version: "2.0.0", os: "windows" })), db, at("2027-01-01"));
+  const response = await handle(new Request("https://collector.example/v0/stats"), db, at("2026-12-15"));
+  assert.equal(response.status, 200);
+  const stats = await response.json();
+  assert.deepEqual(stats.current_month_breakdown.version, { "1.2.0": 5 });
+  assert.deepEqual(stats.current_month_breakdown.os, { linux: 5 });
+  assert.deepEqual(stats.current_month_breakdown.channel, { pip: 5 });
+  assert.deepEqual(stats.current_month_breakdown.arch, { other: 5 });
+});
+
+test("buildStats breakdown queries use indexed range search on pings", async () => {
+  const base = d1();
+  const captured = [];
+  const captureStmt = (sql, stmt, params = []) => {
+    const wrapped = {
+      ...stmt,
+      bind: (...args) => captureStmt(sql, stmt.bind(...args), args),
+    };
+    for (const sym of Object.getOwnPropertySymbols(stmt)) wrapped[sym] = stmt[sym];
+    wrapped._sql = sql;
+    wrapped._params = params;
+    return wrapped;
+  };
+  const db = {
+    ...base,
+    prepare: (sql) => captureStmt(sql, base.prepare(sql)),
+    batch: async (statements) => {
+      for (const stmt of statements) captured.push({ sql: stmt._sql, params: stmt._params });
+      return base.batch(statements);
+    },
+  };
+  const response = await handle(new Request("https://collector.example/v0/stats"), db, at("2026-12-15"));
+  assert.equal(response.status, 200);
+  const breakdownQueries = captured.filter(({ sql }) => sql.includes("GROUP BY key ORDER BY installs DESC"));
+  assert.equal(breakdownQueries.length, 4);
+  for (const { sql, params } of breakdownQueries) {
+    assert.equal(sql.includes("substr(day"), false, `unexpected substr(day) in ${sql}`);
+    assert.deepEqual(params, ["2026-12-01", "2027-01-01"]);
+    const plan = base.raw.all(`EXPLAIN QUERY PLAN ${sql}`, ...params).map((row) => row.detail).join("\n");
+    assert.match(plan, /SEARCH pings USING INDEX/, `expected indexed search, got:\n${plan}`);
+    assert.doesNotMatch(plan, /SCAN pings/, `unexpected table/index scan:\n${plan}`);
+  }
 });

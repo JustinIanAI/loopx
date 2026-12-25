@@ -48,6 +48,14 @@ function recentMonths(day, count) {
   }).reverse();
 }
 
+function monthRange(day) {
+  const [year, month] = day.split("-").map(Number);
+  return [
+    utcDay(new Date(Date.UTC(year, month - 1, 1))),
+    utcDay(new Date(Date.UTC(year, month, 1))),
+  ];
+}
+
 // Buckets smaller than MIN_BUCKET are merged into "other" so the public
 // breakdown never singles out a handful of installations.
 export function suppressSmall(rows, minimum = MIN_BUCKET) {
@@ -83,37 +91,40 @@ export async function recordPing(db, ping, day) {
 export async function buildStats(db, day) {
   const months = recentMonths(day, 12);
   const first = `${months[0]}-01`;
-  const active = await db
-    .prepare("SELECT substr(day, 1, 7) AS month, COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ?1 GROUP BY month")
-    .bind(first)
-    .all();
-  const fresh = await db
-    .prepare("SELECT substr(first_day, 1, 7) AS month, COUNT(*) AS n FROM installs WHERE first_day >= ?1 GROUP BY month")
-    .bind(first)
-    .all();
-  const daily = await db
-    .prepare("SELECT day, COUNT(*) AS n FROM pings WHERE day >= ?1 GROUP BY day ORDER BY day")
-    .bind(shiftDays(day, -29))
-    .all();
-  const rolling = await db
-    .prepare("SELECT COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ?1")
-    .bind(shiftDays(day, -29))
-    .first();
+  const since30d = shiftDays(day, -29);
+  const [monthStart, nextMonthStart] = monthRange(day);
+  const breakdownColumns = ["version", "os", "channel", "arch"];
+  const [active, fresh, daily, rollingRows, ...breakdownResults] = await db.batch([
+    db
+      .prepare("SELECT substr(day, 1, 7) AS month, COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ?1 GROUP BY month")
+      .bind(first),
+    db
+      .prepare("SELECT substr(first_day, 1, 7) AS month, COUNT(*) AS n FROM installs WHERE first_day >= ?1 GROUP BY month")
+      .bind(first),
+    db
+      .prepare("SELECT day, COUNT(*) AS n FROM pings WHERE day >= ?1 GROUP BY day ORDER BY day")
+      .bind(since30d),
+    db
+      .prepare("SELECT COUNT(DISTINCT install_id) AS n FROM pings WHERE day >= ?1")
+      .bind(since30d),
+    ...breakdownColumns.map((column) =>
+      // Latest attribute per installation this month, then count installations.
+      db
+        .prepare(
+          `SELECT ${column} AS key, COUNT(*) AS installs FROM (` +
+            `SELECT install_id, ${column}, MAX(day) FROM pings WHERE day >= ?1 AND day < ?2 GROUP BY install_id` +
+            `) GROUP BY key ORDER BY installs DESC`,
+        )
+        .bind(monthStart, nextMonthStart),
+    ),
+  ]);
+  const rolling = rollingRows.results[0];
   const byMonth = (rows) => Object.fromEntries(rows.results.map((row) => [row.month, row.n]));
   const activeByMonth = byMonth(active);
   const freshByMonth = byMonth(fresh);
   const breakdown = {};
-  for (const column of ["version", "os", "channel", "arch"]) {
-    // Latest attribute per installation this month, then count installations.
-    const rows = await db
-      .prepare(
-        `SELECT ${column} AS key, COUNT(*) AS installs FROM (` +
-          `SELECT install_id, ${column}, MAX(day) FROM pings WHERE substr(day, 1, 7) = ?1 GROUP BY install_id` +
-          `) GROUP BY key ORDER BY installs DESC`,
-      )
-      .bind(day.slice(0, 7))
-      .all();
-    breakdown[column] = suppressSmall(rows.results);
+  for (const [index, column] of breakdownColumns.entries()) {
+    breakdown[column] = suppressSmall(breakdownResults[index].results);
   }
   return {
     schema: "loopx_usage_stats_v0",
@@ -147,23 +158,30 @@ export async function purge(db, day) {
 }
 
 export async function adoptionStats(db, day) {
+  const horizons = [1, 7, 30];
+  const results = await db.batch([
+    ...horizons.map((horizon) =>
+      db.prepare(
+        "SELECT COUNT(*) AS eligible, COALESCE(SUM(EXISTS(SELECT 1 FROM pings p WHERE p.install_id = installs.install_id " +
+        "AND p.day > installs.first_day AND p.day <= date(installs.first_day, ?1))), 0) AS returned " +
+        "FROM installs WHERE first_day BETWEEN ?2 AND ?3",
+      ).bind(`+${horizon} days`, shiftDays(day, -horizon - 29), shiftDays(day, -horizon)),
+    ),
+    db.prepare(
+      "SELECT CASE WHEN days = 1 THEN '1' WHEN days <= 3 THEN '2_3' WHEN days <= 7 THEN '4_7' " +
+      "WHEN days <= 14 THEN '8_14' ELSE '15_30' END AS key, COUNT(*) AS installs FROM " +
+      "(SELECT install_id, COUNT(*) AS days FROM pings WHERE day BETWEEN ?1 AND ?2 GROUP BY install_id) GROUP BY key",
+    ).bind(shiftDays(day, -29), day),
+  ]);
   const cohorts = {};
-  for (const horizon of [1, 7, 30]) {
-    const row = await db.prepare(
-      "SELECT COUNT(*) AS eligible, COALESCE(SUM(EXISTS(SELECT 1 FROM pings p WHERE p.install_id = installs.install_id " +
-      "AND p.day > installs.first_day AND p.day <= date(installs.first_day, ?1))), 0) AS returned " +
-      "FROM installs WHERE first_day BETWEEN ?2 AND ?3",
-    ).bind(`+${horizon} days`, shiftDays(day, -horizon - 29), shiftDays(day, -horizon)).first();
+  for (const [index, horizon] of horizons.entries()) {
+    const row = results[index].results[0];
     // Do not publish a rate whose numerator or denominator is a small cell.
     cohorts[`within_${horizon}d`] = Number(row?.eligible) >= MIN_BUCKET && Number(row?.returned) >= MIN_BUCKET
       && (Number(row.eligible) === Number(row.returned) || Number(row.eligible) - Number(row.returned) >= MIN_BUCKET)
       ? { eligible: Number(row.eligible), returned: Number(row.returned) } : null;
   }
-  const rows = await db.prepare(
-    "SELECT CASE WHEN days = 1 THEN '1' WHEN days <= 3 THEN '2_3' WHEN days <= 7 THEN '4_7' " +
-    "WHEN days <= 14 THEN '8_14' ELSE '15_30' END AS key, COUNT(*) AS installs FROM " +
-    "(SELECT install_id, COUNT(*) AS days FROM pings WHERE day BETWEEN ?1 AND ?2 GROUP BY install_id) GROUP BY key",
-  ).bind(shiftDays(day, -29), day).all();
+  const rows = results[horizons.length];
   return { schema: "loopx_installation_return_stats_v1", generated_on: day,
     definition: "Each cohort contains 30 first-seen UTC dates ending at least N days ago. Return means a heartbeat on a later day within N days, not exact day-N retention. Persistent installation state is not a person or organization; resets and ephemeral hosts affect counts. Small numerator/denominator or nonzero complement cohorts omitted. Horizon populations overlap.",
     cohorts, active_day_distribution: suppressSmall(rows.results) };
