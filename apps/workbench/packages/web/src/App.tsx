@@ -115,15 +115,14 @@ import { extensionStorage } from './extensions/host';
 import { prepareOverview } from './overview-reading';
 import { ChangeDiffDialog } from './components/ChangeDiffDialog';
 import { AgentsPage } from './components/AgentsPage';
-import type { AgentMention, ChangedFile, Coordination, MemberDefault, SearchHit, StewardTaskRecord } from './api';
+import type { AgentMention, ChangedFile, Coordination, MemberDefault, OnboardingStage, OnboardingStatus, SearchHit, StewardTaskRecord } from './api';
 import { Popover } from './components/Popover';
 import { SideChat } from './components/SideChat';
 import { McpPage } from './components/McpPage';
 import { TeamsPage } from './components/TeamsPage';
 import { teamRecipient } from './teams';
 import type { PlanQuota, TeamSummary } from './api';
-import { ExploreDialog } from './components/ExploreDialog';
-import { needsExplore, exploreSummary } from './personal-explore';
+import { needsExplore } from './personal-explore';
 import { PersonalSettingsDialog } from './components/PersonalSettingsDialog';
 import { SkillsPage } from './components/SkillsPage';
 import { SchedulesPage } from './components/SchedulesPage';
@@ -941,7 +940,9 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
   /** Other agent CLIs found on this host, added from the settings menu — not the picker. */
   const [addAgentOpen, setAddAgentOpen] = useState(false);
   const [onboardOpen, setOnboardOpen] = useState(false);
-  const [onboardStep, setOnboardStep] = useState<'ask' | 'results'>('ask');
+  const [onboardStage, setOnboardStage] = useState<OnboardingStage>('preflight');
+  const [onboardSingleStep, setOnboardSingleStep] = useState(false);
+  const [onboardStatus, setOnboardStatus] = useState<OnboardingStatus | null>(null);
   // Counters that open the composer's pickers from elsewhere (the slash menu).
   const [permissionSignal, setPermissionSignal] = useState(0);
   const [modelSignal, setModelSignal] = useState(0);
@@ -1714,12 +1715,18 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
         // a loop); otherwise the first offered one is chosen, so no stale agent id is ever sent.
         selectDraftAgent(offeredAgent(a, draftAgent, draftMain ? loopAgentCapable : undefined), a);
         if (!demo) {
-          const dismissed = localStorage.getItem('calli_onboard_dismissed') === '1';
-          const needsOnboard = a.length === 0 || a.filter((x) => x.available).length === 0;
-          if (!dismissed && needsOnboard) {
-            setOnboardStep('ask');
-            setOnboardOpen(true);
-          }
+          api
+            .onboardingStatus()
+            .then((nextStatus) => {
+              if (cancelled) return;
+              setOnboardStatus(nextStatus);
+              if (nextStatus.shouldAutoOpen) {
+                setOnboardSingleStep(false);
+                setOnboardStage(nextStatus.nextStage);
+                setOnboardOpen(true);
+              }
+            })
+            .catch(() => undefined);
         }
         // Cheap enough to do once: PATH scan for other copies of known CLIs.
         api
@@ -3784,13 +3791,33 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
       api.discoverAgents().then(setDiscovered).catch(() => undefined);
       api.discoverAccounts().then(setAccounts).catch(() => undefined);
     }
-    localStorage.setItem('calli_onboard_dismissed', '1');
-    setOnboardOpen(false);
   };
 
-  const handleOnboardLater = () => {
-    localStorage.setItem('calli_onboard_dismissed', '1');
+  const handleOnboardLater = (stage: OnboardingStage) => {
     setOnboardOpen(false);
+    if (api && !demo) {
+      api
+        .patchOnboardingState({ dismissed: true, currentStage: stage })
+        .then(setOnboardStatus)
+        .catch(() => undefined);
+    }
+  };
+
+  const openOnboardingWizard = () => {
+    if (!api || demo) return;
+    void api
+      .onboardingStatus()
+      .then((nextStatus) => {
+        setOnboardStatus(nextStatus);
+        setOnboardSingleStep(false);
+        setOnboardStage(nextStatus.state.completed ? 'preflight' : nextStatus.nextStage);
+        setOnboardOpen(true);
+      })
+      .catch(() => {
+        setOnboardSingleStep(false);
+        setOnboardStage('preflight');
+        setOnboardOpen(true);
+      });
   };
 
   // What the slash menu offers besides the agent's own commands. The keywords include the names
@@ -4359,7 +4386,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
   const resolvedSettings = resolveSettingsRoute(settingsPath);
   const settingsGroups: SettingsGroup[] = [
     { label: t('settings.preferences'), entries: [
-      ...(!demo ? [{ id: 'general', label: t('general.title'), icon: IconSettings, render: () => <GeneralSettingsDialog api={api} onSave={value => { setStartupSettings(value); setExternalNonce(n => n + 1); setTodosKey(k => k + 1); goalsChanged(); }} onClose={closeSettings} /> }] : []),
+      ...(!demo ? [{ id: 'general', label: t('general.title'), icon: IconSettings, render: () => <GeneralSettingsDialog api={api} onSave={value => { setStartupSettings(value); setExternalNonce(n => n + 1); setTodosKey(k => k + 1); goalsChanged(); }} onClose={closeSettings} onOpenOnboarding={openOnboardingWizard} /> }] : []),
       { id: 'appearance', label: t('appearance.title'), icon: IconPalette, render: () => <AppearancePanel appearance={appearance} theme={theme} onChange={setAppearance} onClose={closeSettings} /> },
       ...(!showcase ? [{ id: 'install', label: t('pwa.title'), icon: IconDownload, render: () => <PwaInstallSettings /> }] : []),
       { id: 'language', label: t('locale.menu'), icon: IconLanguage, render: () => <SettingsSection title={t('locale.menu')} hint={t('settings.automatic')}><div className="settings-options">
@@ -4413,7 +4440,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
     ] },
     { label: t('settings.resources'), entries: [
       ...(!demo ? [
-        { id: 'agents', label: t('agents.title'), icon: IconAgents, render: () => <AgentsPage api={api} agents={agents} onAdd={() => { setOnboardStep('results'); setOnboardOpen(true); }} onReload={reloadAgents} onLogin={openAgentLogin} /> },
+        { id: 'agents', label: t('agents.title'), icon: IconAgents, render: () => <AgentsPage api={api} agents={agents} onAdd={() => { setOnboardSingleStep(true); setOnboardStage('agents'); setOnboardOpen(true); }} onReload={reloadAgents} onLogin={openAgentLogin} /> },
         { id: 'teams', label: t('teams.title'), icon: IconAgents, render: () => <TeamsPage api={api} agents={agents} onReload={reloadTeams} /> },
         { id: 'skills', label: t('composerMenu.skills'), icon: IconSparkle, render: () => <SkillsPage api={api} token={token} hostId={hostId} hosts={hosts} agents={agents} onError={handleError} /> },
         { id: 'mcp', label: 'MCP', icon: IconGlobe, render: () => <McpPage api={api} token={token} hostId={hostId} hosts={hosts} agents={agents} onError={handleError} /> },
@@ -5093,7 +5120,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
             <AgentsPage
               api={api}
               agents={agents}
-              onAdd={() => { setOnboardStep('results'); setOnboardOpen(true); }}
+              onAdd={() => { setOnboardSingleStep(true); setOnboardStage('agents'); setOnboardOpen(true); }}
               onReload={reloadAgents}
               onLogin={openAgentLogin}
             />
@@ -5979,8 +6006,15 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
         <OnboardingDialog
           api={api}
           agents={agents}
-          initialStep={onboardStep}
+          initialStage={onboardStage}
+          initialStatus={onboardStatus}
+          singleStep={onboardSingleStep}
           onConnected={handleOnboardConnected}
+          onStatusChange={setOnboardStatus}
+          onCompleted={(next) => {
+            setOnboardStatus(next);
+            setOnboardOpen(false);
+          }}
           onClose={() => setOnboardOpen(false)}
           onLater={handleOnboardLater}
         />

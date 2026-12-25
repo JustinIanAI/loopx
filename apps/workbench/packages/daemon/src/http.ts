@@ -54,6 +54,7 @@ import type { ProductLoopsService } from './product-loops.js';
 import type { SurfaceListener } from './a2ui-goal-surface.js';
 import type { GoalSurfaceGenerator } from './goal-surface-generator.js';
 import { createStitchLoopRouter, type GoalDetailLoader } from './stitch-loop-routes.js';
+import { getOnboardingStatus } from './onboarding.js';
 
 export interface HttpDeps {
   loopx?: LoopxService;
@@ -798,6 +799,15 @@ export function createHttpServer(deps: HttpDeps): Server {
         deps.stewardLedger?.supervision.syncTimer();
         return sendJson(res, 200, saved);
       }
+    }
+    if (path === '/api/onboarding/status' && method === 'GET') {
+      const targetCore = deps.coreUrl ?? deps.loopx?.coreEndpoint ?? coreUrl();
+      return sendJson(res, 200, await getOnboardingStatus({ manager, feishu: deps.feishu, coreUrl: targetCore }));
+    }
+    if (path === '/api/onboarding/state' && method === 'PATCH') {
+      manager.patchOnboardingState(await readJson(req));
+      const targetCore = deps.coreUrl ?? deps.loopx?.coreEndpoint ?? coreUrl();
+      return sendJson(res, 200, await getOnboardingStatus({ manager, feishu: deps.feishu, coreUrl: targetCore }));
     }
     if (path === '/api/draft-model-preferences') {
       if (method === 'GET') return sendJson(res, 200, await manager.draftModelPreferences());

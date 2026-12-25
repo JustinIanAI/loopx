@@ -96,6 +96,7 @@ import { askedText } from './util.js';
 import { MessageEdits } from './message-edits.js';
 import { addWorktree, countChanges, findCheckout, initRepository, removeWorktree, samePath, worktreeLeftovers, type Checkout, type Worktree } from './worktrees.js';
 import { isProbeSession, offeredSessionDir } from './local-sessions.js';
+import { patchOnboardingState as patchStoredOnboardingState, readOnboardingState, type OnboardingState } from './onboarding.js';
 
 /** Why a copy cannot get a worktree of its own, said to whoever asked for one anyway. */
 const WORKTREE_REFUSALS = {
@@ -1898,6 +1899,14 @@ export class ThreadManager {
     const value: GeneralSettings = { startupPage, autoArchiveDays, autoImportLocal, ledgerCapture, supervisionEnabled };
     this.store.saveHubSetting('general.settings', value);
     return value;
+  }
+
+  onboardingState(): OnboardingState {
+    return readOnboardingState(this.store);
+  }
+
+  patchOnboardingState(input: unknown): OnboardingState {
+    return patchStoredOnboardingState(this.store, input);
   }
 
   async draftModelPreferences(): Promise<DraftModelPreferences> {
