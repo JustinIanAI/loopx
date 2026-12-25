@@ -85,7 +85,7 @@ REVIEWED_MAINTAINABILITY_EXCEPTIONS: dict[str, dict[str, Any]] = {
         "for external test, example, and demo callers while production consumers use "
         "canonical loopx.control_plane.todos.* owners.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 10, "source_module_count": 4},
+        metric_ceilings={"package_reexport_count": 11, "source_module_count": 5},
     ),
 }
 

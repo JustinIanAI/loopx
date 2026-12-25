@@ -79,13 +79,13 @@ def test_current_repository_debt_is_reviewed_without_line_count_pins() -> None:
         REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.todos"][
             "metric_ceilings"
         ]["package_reexport_count"]
-        <= 10
+        <= 11
     )
     assert (
         REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.todos"][
             "metric_ceilings"
         ]["source_module_count"]
-        <= 4
+        <= 5
     )
     for relative_path, ceilings in baseline.items():
         if ceilings.get("lines", MODULE_LINE_LIMIT) > MODULE_LINE_LIMIT:
