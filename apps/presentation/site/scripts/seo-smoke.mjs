@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { access, readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { createRequire } from "node:module";
+import { extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+import axe from "axe-core";
+import { legacyDashboardPath } from "../../../../examples/legacy-dashboard-paths.mjs";
 import { readLoopxVersion } from "./seo-build-utils.mjs";
 
 const directory = resolve(process.argv[2] ?? fileURLToPath(new URL("../dist", import.meta.url)));
@@ -280,4 +283,99 @@ if (withDocs) {
   const zhBookHtml = await readFile(resolve(directory, "docs/book/index.html"), "utf8");
   assert(zhBookHtml.includes("中文开发者手册"), "Chinese Developer Book uses Chinese site_description");
 }
-console.log(`SEO publication: skill.md, llms.txt, 1200x630 social card, 10 EN/ZH prerendered routes, Atom feeds, JSON-LD, and ${locations.length} canonical sitemap targets passed`);
+const contrastRoutes = [
+  "",
+  "benchmarks/lhtb/",
+  "benchmarks/swe-marathon/",
+  "blog/",
+  "lab/delegation/",
+  "lab/time-machine/",
+];
+
+async function validateColorContrast(siteDir) {
+  const indexHtml = await readFile(resolve(siteDir, "index.html"), "utf8");
+  const basePath = indexHtml.match(/<script\b[^>]*\bsrc="([^"]*)site-assets\/[^"]+"/)?.[1] ?? "/";
+  const localOrigin = "http://127.0.0.1";
+  const mimeTypes = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".png": "image/png",
+    ".svg": "image/svg+xml",
+    ".json": "application/json; charset=utf-8",
+    ".xml": "application/xml; charset=utf-8",
+    ".txt": "text/plain; charset=utf-8",
+    ".md": "text/markdown; charset=utf-8",
+  };
+  const require = createRequire(legacyDashboardPath(repoRoot, "package.json"));
+  const { chromium } = require("playwright");
+  const launchOptions = { headless: true };
+  if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+    launchOptions.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+  }
+  const browser = await chromium.launch(launchOptions);
+  const failures = [];
+  try {
+    const context = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      reducedMotion: "reduce",
+    });
+    await context.route("**/*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== localOrigin) return route.abort();
+      let rel = url.pathname;
+      if (basePath !== "/" && rel.startsWith(basePath)) {
+        rel = rel.slice(basePath.length);
+      } else {
+        rel = rel.replace(/^\/+/, "");
+      }
+      const target = resolve(siteDir, !rel || rel.endsWith("/") ? `${rel}index.html` : rel);
+      try {
+        const body = await readFile(target);
+        await route.fulfill({
+          contentType: mimeTypes[extname(target)] ?? "application/octet-stream",
+          body,
+        });
+      } catch {
+        await route.fulfill({ status: 404, body: "Not found" });
+      }
+    });
+
+    for (const routePath of contrastRoutes) {
+      const page = await context.newPage();
+      try {
+        await page.goto(`${localOrigin}${basePath}${routePath}`, { waitUntil: "networkidle" });
+        await page.locator("h1").first().waitFor();
+        await page.addScriptTag({ content: axe.source });
+        const results = await page.evaluate(() =>
+          window.axe.run(document, {
+            runOnly: { type: "rule", values: ["color-contrast"] },
+          }),
+        );
+        for (const violation of results.violations) {
+          for (const node of violation.nodes) {
+            const data = node.any?.[0]?.data;
+            const detail = data
+              ? `${data.fgColor} on ${data.bgColor} (ratio ${data.contrastRatio}, expected ${data.expectedContrastRatio})`
+              : node.failureSummary;
+            failures.push(`/${routePath} ${node.target.join(" ")}: ${detail}`);
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }
+    await context.close();
+  } finally {
+    await browser.close();
+  }
+  assert.equal(
+    failures.length,
+    0,
+    `axe-core color-contrast violations detected (${failures.length}):\n${failures.join("\n")}`,
+  );
+}
+
+await validateColorContrast(directory);
+
+console.log(`SEO publication: skill.md, llms.txt, 1200x630 social card, 10 EN/ZH prerendered routes, Atom feeds, JSON-LD, ${locations.length} canonical sitemap targets, and ${contrastRoutes.length} routes WCAG color-contrast passed`);
