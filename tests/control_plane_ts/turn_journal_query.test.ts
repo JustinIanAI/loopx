@@ -7,7 +7,8 @@ import test, { type TestContext } from "node:test";
 import { EffectRuntimeConflictError, EffectRuntimeRequestError } from "../../loopx/control_plane/effect_runtime_errors.ts";
 import { commitTurnJournal } from "../../loopx/control_plane/turn_driver/turn_journal_effects.ts";
 import {
-  findTurnJournalByInstance, findTurnJournalBySettlement, findTurnJournalsByInstance, readTurnJournalCapabilities,
+  findTurnJournalByInstance, findTurnJournalBySettlement, findTurnJournalsByInstance,
+  findTurnJournalsBySettlement, readTurnJournalCapabilities,
 } from "../../loopx/control_plane/turn_driver/turn_journal_query.ts";
 
 const phases = ["host_execute", "typed_result", "validation", "durable_writeback", "quota_spend", "scheduler_apply", "scheduler_ack"];
@@ -401,4 +402,112 @@ test("invalid UTF-8 cannot be normalized into readable history", async t => {
   const { root, path } = await fixture(t);
   await writeFile(path, Buffer.concat([Buffer.from('{"comment":"'), Buffer.from([0xff]), Buffer.from('"}') ]));
   await assert.rejects(lookup(root), /unreadable/);
+});
+
+test("stat-verified index skips non-matching re-reads and stays fail-closed on neighbor tampering", async t => {
+  const { root, path, directory } = await fixture(t);
+  const otherDigest = "b".repeat(64);
+  const otherPath = join(directory, `${otherDigest}.json`);
+  const other = journal();
+  other.turn_key = other.plan.transaction.turn_key = `sha256:${otherDigest}`;
+  other.plan.transaction.turn_instance_id = "turn-other";
+  other.plan.transaction.settlement_plan.identity.turn_instance_id = "turn-other";
+  other.plan.transaction.settlement_plan.identity.effect_id = "goal:actor:todo_task:turn-other";
+  const otherSource = JSON.stringify({ ...other, marker: "neighbor-unchanged" });
+
+  await writeFile(path, JSON.stringify(journal()));
+  await writeFile(otherPath, otherSource);
+
+  // Warm the index with one initial lookup.
+  assert.deepEqual(await lookup(root), { turn_key: key });
+
+  // Repeated settlement and capability lookups must not re-parse unchanged non-matching neighbors.
+  const parse = t.mock.method(JSON, "parse");
+  assert.deepEqual(await lookup(root), { turn_key: key });
+  assert.deepEqual(await capabilities(root), { observed_capabilities: ["network"] });
+  assert.equal(parse.mock.calls.filter(call => call.arguments[0] === otherSource).length, 0);
+
+  // commitTurnJournal keeps newly committed non-matching turns warm without forcing a re-parse.
+  const committedDigest = "c".repeat(64);
+  const committedPath = join(directory, `${committedDigest}.json`);
+  const committed = journal();
+  committed.status = "in_progress";
+  committed.completed_phases = [];
+  committed.turn_key = committed.plan.transaction.turn_key = `sha256:${committedDigest}`;
+  committed.plan.transaction.turn_instance_id = "turn-committed";
+  committed.plan.transaction.settlement_plan.identity.turn_instance_id = "turn-committed";
+  committed.plan.transaction.settlement_plan.identity.effect_id = "goal:actor:todo_task:turn-committed";
+  await commitTurnJournal({
+    path: committedPath,
+    journal: committed,
+    expected_effect_id: committed.plan.transaction.settlement_plan.identity.effect_id,
+  });
+  const parseAfterCommit = t.mock.method(JSON, "parse");
+  assert.deepEqual(await lookup(root), { turn_key: key });
+  assert.equal(parseAfterCommit.mock.calls.filter(call => String(call.arguments[0]).includes("turn-committed")).length, 0);
+
+  // Tampering an indexed neighbor with truncation, missing address, duplication, or symlink fails closed.
+  await writeFile(otherPath, "{truncated");
+  await assert.rejects(lookup(root), EffectRuntimeConflictError);
+  await assert.rejects(capabilities(root), EffectRuntimeConflictError);
+
+  await writeFile(otherPath, "{}");
+  await assert.rejects(lookup(root), EffectRuntimeConflictError);
+
+  const duplicate = journal();
+  duplicate.turn_key = duplicate.plan.transaction.turn_key = `sha256:${otherDigest}`;
+  await writeFile(otherPath, JSON.stringify(duplicate));
+  await assert.rejects(lookup(root), /matched multiple journals/);
+
+  if (process.platform !== "win32") {
+    await rm(otherPath);
+    const external = join(root, "external.json");
+    await writeFile(external, otherSource);
+    await symlink(external, otherPath);
+    await assert.rejects(lookup(root), /non-regular/);
+  }
+});
+
+test("findTurnJournalsBySettlement resolves multiple settlement identities in one pass", async t => {
+  const { root, directory, path } = await fixture(t);
+  const primary = selector.turn_instance_id;
+  const saved = `${primary}.saved-candidate`;
+  const ids = [saved, primary, "unseen"];
+  const find = (turn_instance_ids: unknown) => findTurnJournalsBySettlement({
+    runtime_root: root,
+    goal_id: selector.goal_id,
+    agent_id: selector.agent_id,
+    todo_id: selector.todo_id,
+    turn_instance_ids,
+  });
+
+  for (const invalid of [undefined, [], [" "], [null], [primary, primary], [saved, primary, "a", "b", "c"]]) {
+    await assert.rejects(find(invalid), EffectRuntimeRequestError);
+  }
+  await assert.rejects(findTurnJournalsBySettlement({
+    runtime_root: root, ...selector, turn_instance_ids: [primary],
+  }), EffectRuntimeRequestError);
+
+  await writeFile(path, JSON.stringify(journal()));
+  const second = "b".repeat(64);
+  const savedJournal = JSON.stringify(journal())
+    .replaceAll(primary, saved)
+    .replaceAll(key, `sha256:${second}`);
+  await writeFile(join(directory, `${second}.json`), savedJournal);
+
+  assert.deepEqual(await find(ids), {
+    settlements: [
+      { turn_instance_id: saved, turn_key: `sha256:${second}` },
+      { turn_instance_id: primary, turn_key: key },
+      { turn_instance_id: "unseen", turn_key: null },
+    ],
+  });
+
+  const duplicateDigest = "e".repeat(64);
+  const duplicatePath = join(directory, `${duplicateDigest}.json`);
+  await writeFile(duplicatePath, savedJournal.replaceAll(`sha256:${second}`, `sha256:${duplicateDigest}`));
+  await assert.rejects(find(ids), /matched multiple journals/);
+
+  await writeFile(duplicatePath, "{corrupt");
+  await assert.rejects(find(ids), EffectRuntimeConflictError);
 });

@@ -589,7 +589,7 @@ def has_recoverable_stopped_report(
     turn_instance_id = request.get("turn_instance_id")
     if not isinstance(turn_instance_id, str) or not turn_instance_id:
         return False
-    from ...control_plane.turn_driver.journal_store import find_loopx_turn_key_by_settlement_identity
+    from ...control_plane.turn_driver.journal_store import find_loopx_turn_keys_by_settlement_identity
     from ..periodic_report.private_generation import attempt_directory
     from .steward_reports import report_service
 
@@ -599,22 +599,18 @@ def has_recoverable_stopped_report(
     folder = attempt_directory(root, dict(window))
     agent_id = str(actor["agent_id"])
     todo_id = str(todo["todo_id"])
-    saved_key = find_loopx_turn_key_by_settlement_identity(
+    saved_instance_id = turn_instance_id + SAVED_REPORT_CANDIDATE_SUFFIX
+    keys = find_loopx_turn_keys_by_settlement_identity(
         root,
         goal_id=goal_id,
         agent_id=agent_id,
         todo_id=todo_id,
-        turn_instance_id=turn_instance_id + SAVED_REPORT_CANDIDATE_SUFFIX,
+        turn_instance_ids=[saved_instance_id, turn_instance_id],
     )
+    saved_key = keys[saved_instance_id]
     if saved_key is not None and (folder / "private-generation.json").exists():
         return True
-    key = find_loopx_turn_key_by_settlement_identity(
-        root,
-        goal_id=goal_id,
-        agent_id=agent_id,
-        todo_id=todo_id,
-        turn_instance_id=turn_instance_id,
-    )
+    key = keys[turn_instance_id]
     return bool(
         key is not None
         and host._stopped_report_candidate_recovery(
@@ -789,7 +785,7 @@ def recover_report_settlement(
     from ...cli_runtime import _build_selected_parser
     from ...cli_commands.turn import handle_turn_command
     from ...control_plane.turn_driver import inspect_loopx_turn_journal
-    from ...control_plane.turn_driver.journal_store import find_loopx_turn_key_by_settlement_identity
+    from ...control_plane.turn_driver.journal_store import find_loopx_turn_keys_by_settlement_identity
     from ..periodic_report.private_generation import attempt_directory, validate_private_generation
     from .steward_commands import native_goal_source
     from .steward_reports import report_service
@@ -819,20 +815,16 @@ def recover_report_settlement(
         registry_path, root = native_goal_source(host.controller, goal_id)
         folder = attempt_directory(root, window)
         turn_instance_id = str(request["turn_instance_id"])
-        saved_key = find_loopx_turn_key_by_settlement_identity(
+        saved_instance_id = turn_instance_id + SAVED_REPORT_CANDIDATE_SUFFIX
+        keys = find_loopx_turn_keys_by_settlement_identity(
             root,
             goal_id=goal_id,
             agent_id=agent_id,
             todo_id=str(todo["todo_id"]),
-            turn_instance_id=turn_instance_id + SAVED_REPORT_CANDIDATE_SUFFIX,
+            turn_instance_ids=[saved_instance_id, turn_instance_id],
         )
-        key = saved_key or find_loopx_turn_key_by_settlement_identity(
-            root,
-            goal_id=goal_id,
-            agent_id=agent_id,
-            todo_id=str(todo["todo_id"]),
-            turn_instance_id=turn_instance_id,
-        )
+        saved_key = keys[saved_instance_id]
+        key = saved_key or keys[turn_instance_id]
         if key is None:
             return
         if saved_key is None:
