@@ -6,7 +6,8 @@ import os
 from pathlib import Path
 import queue
 import threading
-from typing import Any, Callable, Iterable
+from typing import Any
+from collections.abc import Callable, Iterable
 
 from ..goals.activation import (
     GoalActivationState,

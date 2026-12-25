@@ -9,7 +9,8 @@ import select
 import socket
 import threading
 import time
-from typing import Any, Callable, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
+from collections.abc import Callable
 
 if TYPE_CHECKING:
     from ..chat.server import ChatHTTPServer

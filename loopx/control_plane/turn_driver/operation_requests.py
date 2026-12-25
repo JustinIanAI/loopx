@@ -12,7 +12,8 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from loopx.control_plane.content_digest import BARE_SHA256_PATTERN
 

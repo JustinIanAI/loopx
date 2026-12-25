@@ -9,7 +9,8 @@ import sys
 import time
 from collections.abc import Iterator, Mapping
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
+from collections.abc import Callable
 
 from ..capabilities.machine_configuration.verify_tree_packs import (
     resolve_verify_tree_pack_statuses,
