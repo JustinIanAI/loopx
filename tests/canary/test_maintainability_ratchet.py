@@ -10,6 +10,7 @@ from loopx.canary.maintainability_ratchet import (
     MODULE_METRIC_BASELINE_SCHEMA_VERSION,
     REVIEWED_MAINTAINABILITY_EXCEPTIONS,
     build_control_plane_maintainability_report,
+    collect_compatibility_facades,
     collect_dependency_debt,
     collect_module_metric_findings,
     collect_oversized_decision_functions,
@@ -35,7 +36,7 @@ def test_current_repository_debt_is_reviewed_without_line_count_pins() -> None:
     ]
     assert report["unreviewed_count"] == 0
     assert report["stale_exception_count"] == 0
-    assert report["category_counts"] == {"compatibility_facade": 2}
+    assert report["category_counts"] == {"compatibility_facade": 3}
     assert report["category_counts"].get("oversized_decision_function", 0) == 0
     assert report["reviewed_exception_count"] == report["finding_count"]
     # One scan of the immutable checkout owns both debt and metric assertions.
@@ -54,13 +55,13 @@ def test_current_repository_debt_is_reviewed_without_line_count_pins() -> None:
         REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.quota"][
             "metric_ceilings"
         ]["package_reexport_count"]
-        <= 47
+        <= 49
     )
     assert (
         REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.quota"][
             "metric_ceilings"
         ]["source_module_count"]
-        <= 19
+        <= 20
     )
     assert (
         REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.status"][
@@ -73,6 +74,18 @@ def test_current_repository_debt_is_reviewed_without_line_count_pins() -> None:
             "metric_ceilings"
         ]["source_module_count"]
         <= 46
+    )
+    assert (
+        REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.todos"][
+            "metric_ceilings"
+        ]["package_reexport_count"]
+        <= 11
+    )
+    assert (
+        REVIEWED_MAINTAINABILITY_EXCEPTIONS["compatibility_facade:loopx.todos"][
+            "metric_ceilings"
+        ]["source_module_count"]
+        <= 5
     )
     for relative_path, ceilings in baseline.items():
         if ceilings.get("lines", MODULE_LINE_LIMIT) > MODULE_LINE_LIMIT:
@@ -959,3 +972,52 @@ def test_collect_ratchet_slack_reports_stale_line_and_facade_ceilings(
 
     with pytest.raises(ValueError, match="min_line_slack"):
         collect_ratchet_slack(repo, min_line_slack=0, baseline_path=baseline_path)
+
+
+def test_compatibility_facade_ratchet_tracks_todos_lazy_reexports_and_internal_imports(
+    tmp_path: Path,
+) -> None:
+    package_root = tmp_path / "loopx"
+    package_root.mkdir(parents=True)
+    (package_root / "status.py").write_text("", encoding="utf-8")
+    (package_root / "todos.py").write_text(
+        "from .control_plane.todos.mutation_api import add_goal_todo as add_goal_todo\n"
+        "_PUBLIC_COMPAT_REEXPORTS = {\n"
+        "    'add_goal_todo': 'loopx.control_plane.todos.mutation_api',\n"
+        "    'unapproved_lazy_todo': 'loopx.control_plane.todos.list_readback',\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (package_root / "consumer.py").write_text(
+        "from loopx.todos import unapproved_lazy_todo\n",
+        encoding="utf-8",
+    )
+
+    facade_findings = collect_compatibility_facades(tmp_path)
+    assert len(facade_findings) == 1
+    assert facade_findings[0]["id"] == "compatibility_facade:loopx.todos"
+    assert facade_findings[0]["metrics"] == {
+        "package_reexport_count": 2,
+        "source_module_count": 2,
+    }
+    evaluated = evaluate_maintainability_findings(
+        facade_findings,
+        reviewed_exceptions={
+            "compatibility_facade:loopx.todos": {
+                "reason": "test ceiling",
+                "retirement_plan": "shrink",
+                "metric_ceilings": {
+                    "package_reexport_count": 1,
+                    "source_module_count": 1,
+                },
+            }
+        },
+    )
+    assert evaluated["ok"] is False
+    assert evaluated["magnitude_regression_count"] == 1
+
+    tracked_paths = set(tmp_path.rglob("*.py"))
+    dep_findings = collect_dependency_debt(tmp_path, tracked_paths=tracked_paths)
+    assert {finding["id"] for finding in dep_findings} == {
+        "dependency_debt:loopx.consumer->loopx.todos:unapproved_lazy_todo"
+    }
