@@ -1,8 +1,7 @@
 /** Settlement-addressed File journal readback; observations never grant execution. */
-import { createHash } from "node:crypto";
-import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, type BigIntStats } from "node:fs";
 import { open, readdir } from "node:fs/promises";
-import { isAbsolute, join } from "node:path";
+import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 
 import { ENVELOPED_SHA256_PATTERN } from "../content_digest.ts";
 
@@ -100,26 +99,146 @@ function addressedBy(selectors: ReturnType<typeof journalSelectors>, expected: J
     ("effect_id" in expected && selectors.effect === expected.effect_id);
 }
 
-// Share only decoded routing strings across scans. Every lookup still enumerates
-// the directory and reads each file. Neither a path nor a timestamp proves absence.
-const selectorsByDigest = new Map<string, ReturnType<typeof journalSelectors>>();
+type JournalSelectors = ReturnType<typeof journalSelectors>;
 
-function candidateSource(bytes: Buffer, identities: (JournalAddress | BoundSettlementIdentity)[]): string | null {
-  const digest = createHash("sha256").update(bytes).digest("hex");
-  let selectors = selectorsByDigest.get(digest);
-  const decode = () => new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  let source: string | undefined;
-  if (!selectors) {
-    source = decode();
-    const journal = jsonObject(JSON.parse(source));
-    selectors = journalSelectors(jsonObject(jsonObject(journal?.plan)?.transaction));
-    if (selectors.instances.every(id => id.length <= 512) && (selectors.effect?.length ?? 0) <= 1024) {
-      if (selectorsByDigest.size >= 2048) selectorsByDigest.delete(selectorsByDigest.keys().next().value!);
-      selectorsByDigest.set(digest, selectors);
+interface StatFingerprint {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+}
+
+interface CachedJournalEntry {
+  fingerprint: StatFingerprint;
+  selectors: JournalSelectors;
+}
+
+const JOURNAL_FILENAME_RE = /^[a-f0-9]{64}\.json$/u;
+const MAX_CACHED_DIRECTORIES = 64;
+const MAX_CACHED_ENTRIES = 8192;
+
+// Bounded in-memory stat-verified address index keyed by normalized directory
+// path and <sha256>.json filename. Every lookup still enumerates the directory,
+// rejects non-regular entries, prunes removed files, and lstat-verifies every
+// cached fingerprint before skipping file reads for non-matching journals.
+const directoryIndex = new Map<string, Map<string, CachedJournalEntry>>();
+let totalCachedEntries = 0;
+
+function fingerprintOf(info: BigIntStats): StatFingerprint {
+  return {
+    dev: info.dev,
+    ino: info.ino,
+    size: info.size,
+    mtimeNs: info.mtimeNs,
+    ctimeNs: info.ctimeNs,
+  };
+}
+
+function sameFingerprint(a: StatFingerprint, b: StatFingerprint): boolean {
+  return a.dev === b.dev && a.ino === b.ino && a.size === b.size &&
+    a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs;
+}
+
+function cacheableSelectors(selectors: JournalSelectors): boolean {
+  return selectors.instances.every(id => id.length <= 512) &&
+    (selectors.effect?.length ?? 0) <= 1024;
+}
+
+function touchDirectoryCache(dirKey: string): Map<string, CachedJournalEntry> | undefined {
+  const dirCache = directoryIndex.get(dirKey);
+  if (dirCache !== undefined) {
+    directoryIndex.delete(dirKey);
+    directoryIndex.set(dirKey, dirCache);
+  }
+  return dirCache;
+}
+
+function deleteDirectoryCache(dirKey: string): void {
+  const dirCache = directoryIndex.get(dirKey);
+  if (!dirCache) return;
+  totalCachedEntries -= dirCache.size;
+  directoryIndex.delete(dirKey);
+}
+
+function deleteCachedEntry(dirKey: string, fileName: string): void {
+  const dirCache = directoryIndex.get(dirKey);
+  if (!dirCache || !dirCache.delete(fileName)) return;
+  totalCachedEntries -= 1;
+  if (dirCache.size === 0) directoryIndex.delete(dirKey);
+}
+
+function pruneDirectoryCache(dirKey: string, presentFiles: Set<string>): void {
+  const dirCache = directoryIndex.get(dirKey);
+  if (!dirCache) return;
+  for (const fileName of [...dirCache.keys()]) {
+    if (!presentFiles.has(fileName)) {
+      dirCache.delete(fileName);
+      totalCachedEntries -= 1;
     }
   }
-  // A hit only selects bytes for full validation, including original numeric tokens.
-  return identities.some(item => addressedBy(selectors, item)) ? source ?? decode() : null;
+  if (dirCache.size === 0) directoryIndex.delete(dirKey);
+}
+
+function setCachedEntry(dirKey: string, fileName: string, entry: CachedJournalEntry): void {
+  if (!cacheableSelectors(entry.selectors)) {
+    deleteCachedEntry(dirKey, fileName);
+    return;
+  }
+  let dirCache = touchDirectoryCache(dirKey);
+  if (!dirCache) {
+    dirCache = new Map<string, CachedJournalEntry>();
+    directoryIndex.set(dirKey, dirCache);
+  }
+  if (dirCache.has(fileName)) {
+    dirCache.delete(fileName);
+    dirCache.set(fileName, entry);
+  } else {
+    dirCache.set(fileName, entry);
+    totalCachedEntries += 1;
+  }
+  while (directoryIndex.size > MAX_CACHED_DIRECTORIES) {
+    const oldestDir = directoryIndex.keys().next().value;
+    if (oldestDir === undefined) break;
+    deleteDirectoryCache(oldestDir);
+  }
+  while (totalCachedEntries > MAX_CACHED_ENTRIES) {
+    let victimDir: string | undefined;
+    for (const candidateDir of directoryIndex.keys()) {
+      if (candidateDir !== dirKey || directoryIndex.size === 1) {
+        victimDir = candidateDir;
+        break;
+      }
+    }
+    if (victimDir === undefined) break;
+    const victimCache = directoryIndex.get(victimDir);
+    const oldestFile = victimCache?.keys().next().value;
+    if (!victimCache || oldestFile === undefined) {
+      directoryIndex.delete(victimDir);
+      continue;
+    }
+    victimCache.delete(oldestFile);
+    totalCachedEntries -= 1;
+    if (victimCache.size === 0) directoryIndex.delete(victimDir);
+  }
+}
+
+/** Keep the in-memory address index warm (or invalidated) after an atomic commit. */
+export function recordCommittedTurnJournal(filePath: string, journal: JsonObject): void {
+  const fileName = basename(filePath);
+  if (!JOURNAL_FILENAME_RE.test(fileName)) return;
+  const dirKey = resolve(dirname(filePath));
+  try {
+    const info = lstatSync(filePath, { bigint: true });
+    if (!info.isFile()) {
+      deleteCachedEntry(dirKey, fileName);
+      return;
+    }
+    const selectors = journalSelectors(jsonObject(jsonObject(journal.plan)?.transaction));
+    setCachedEntry(dirKey, fileName, { fingerprint: fingerprintOf(info), selectors });
+  } catch {
+    deleteCachedEntry(dirKey, fileName);
+  }
 }
 
 function evidenceForJournal(
@@ -238,47 +357,79 @@ async function queryTurnJournals(
     throw new EffectRuntimeRequestError("Turn journal goal_id must be a single path segment");
   }
   const directory = join(runtimeRoot, "goals", identity.goal_id, "turns");
+  const dirKey = resolve(directory);
   let entries;
   try {
     entries = await readdir(directory, { withFileTypes: true });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return matches;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      deleteDirectoryCache(dirKey);
+      return matches;
+    }
     throw error;
   }
+  const journalEntries = entries
+    .filter(entry => JOURNAL_FILENAME_RE.test(entry.name))
+    .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  pruneDirectoryCache(dirKey, new Set(journalEntries.map(entry => entry.name)));
+  const dirCache = touchDirectoryCache(dirKey);
+
   const bufferLimit = 4 * 1024 * 1024;
   let scratch: Buffer | undefined;
-  for (const entry of entries.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
-    if (!/^[a-f0-9]{64}\.json$/u.test(entry.name)) continue;
-    if (!entry.isFile()) journalConflict("Turn journal history contains a non-regular snapshot; reconcile it before retrying");
+  for (const entry of journalEntries) {
+    if (!entry.isFile()) {
+      deleteCachedEntry(dirKey, entry.name);
+      journalConflict("Turn journal history contains a non-regular snapshot; reconcile it before retrying");
+    }
+    const filePath = join(directory, entry.name);
+    const statInfo = lstatSync(filePath, { bigint: true });
+    if (!statInfo.isFile()) {
+      deleteCachedEntry(dirKey, entry.name);
+      journalConflict("Turn journal history contains a non-regular snapshot; reconcile it before retrying");
+    }
+    const cached = dirCache?.get(entry.name);
+    if (cached && sameFingerprint(cached.fingerprint, fingerprintOf(statInfo)) &&
+        !identities.some(item => addressedBy(cached.selectors, item))) {
+      continue;
+    }
     let parsed: ReturnType<typeof parseJsonSource>;
+    let selectors: JournalSelectors;
     // Journals are atomic-replace files. Read one complete version without
     // creating reader lock files; do not follow a replaced symlink. This is
     // not a snapshot of the directory or proof of provider-side absence.
-    const handle = await open(join(directory, entry.name), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const handle = await open(filePath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
-      const info = await handle.stat();
-      if (!info.isFile()) journalConflict("Turn journal snapshot is not a regular file");
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile()) {
+        deleteCachedEntry(dirKey, entry.name);
+        journalConflict("Turn journal snapshot is not a regular file");
+      }
       // Reuse one bounded buffer per scan. The extra byte detects growth.
       // A short positional read leaves readFile's cursor at the start.
       let bytes: Buffer | undefined;
-      if (info.size < bufferLimit) {
-        if (!scratch || scratch.length <= info.size) {
-          scratch = Buffer.alloc(Math.min(bufferLimit, Math.max(65536, 2 * info.size + 1)));
+      const byteLength = Number(info.size);
+      if (info.size < BigInt(bufferLimit)) {
+        if (!scratch || scratch.length <= byteLength) {
+          scratch = Buffer.alloc(Math.min(bufferLimit, Math.max(65536, 2 * byteLength + 1)));
         }
-        const { bytesRead } = await handle.read(scratch, 0, info.size + 1, 0);
-        if (bytesRead === info.size) bytes = scratch.subarray(0, bytesRead);
+        const { bytesRead } = await handle.read(scratch, 0, byteLength + 1, 0);
+        if (bytesRead === byteLength) bytes = scratch.subarray(0, bytesRead);
       }
       try {
-        const source = candidateSource(bytes ?? await handle.readFile(), identities);
-        if (source === null) continue;
+        const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes ?? await handle.readFile());
         parsed = parseJsonSource(source);
+        const journal = jsonObject(parsed.value);
+        selectors = journalSelectors(jsonObject(jsonObject(journal?.plan)?.transaction));
       } catch (error) {
+        deleteCachedEntry(dirKey, entry.name);
         if (error instanceof SyntaxError || error instanceof TypeError) journalConflict("Turn journal history is unreadable; reconcile it before retrying");
         throw error;
       }
+      setCachedEntry(dirKey, entry.name, { fingerprint: fingerprintOf(info), selectors });
     } finally {
       await handle.close();
     }
+    if (!identities.some(item => addressedBy(selectors, item))) continue;
     const key = `sha256:${entry.name.slice(0, -5)}`;
     for (const [index, item] of identities.entries()) {
       const evidence = evidenceForJournal(parsed.value, key, item, goalRef, parsed.numbers);
@@ -314,6 +465,43 @@ export async function findTurnJournalsByInstance(params: JsonObject): Promise<{
   return { instances: addresses.map(({ turn_instance_id }, i) => ({
     turn_instance_id, turn_key: matches[i]?.turn_key ?? null,
   })) };
+}
+
+export async function findTurnJournalsBySettlement(params: JsonObject): Promise<{
+  settlements: { turn_instance_id: string; turn_key: string | null }[];
+}> {
+  if ("turn_instance_id" in params) {
+    throw new EffectRuntimeRequestError("Individual lookups require the single Turn settlement query");
+  }
+  const ids = params.turn_instance_ids;
+  if (!Array.isArray(ids) || ids.length < 1 || ids.length > 4) {
+    throw new EffectRuntimeRequestError("Expected one to four Turn instances");
+  }
+  const goal_id = requireNonEmptyString(params.goal_id, "goal_id");
+  const agent_id = requireNonEmptyString(params.agent_id, "agent_id");
+  const todo_id = params.todo_id == null ? null : requireNonEmptyString(params.todo_id, "todo_id");
+  const request_subject = params.request_subject as import("../effect_program.ts").ExecutionRequestSubject | undefined;
+  const work_lane_obligation_id = params.work_lane_obligation_id == null
+    ? undefined
+    : requireNonEmptyString(params.work_lane_obligation_id, "work_lane_obligation_id");
+  const identities = ids.map(id => decodeIdentity(settlementIdentityPayload({
+    goal_id,
+    agent_id,
+    todo_id,
+    request_subject,
+    work_lane_obligation_id,
+    turn_instance_id: requireNonEmptyString(id, "turn_instance_id"),
+  })));
+  if (new Set(identities.map(item => item.turn_instance_id)).size !== identities.length) {
+    throw new EffectRuntimeRequestError("Turn instances must be distinct");
+  }
+  const matches = await queryTurnJournals(params.runtime_root, identities, null);
+  return {
+    settlements: identities.map(({ turn_instance_id }, i) => ({
+      turn_instance_id,
+      turn_key: matches[i]?.turn_key ?? null,
+    })),
+  };
 }
 
 export async function findTurnJournalBySettlement(params: JsonObject): Promise<{ turn_key: string | null }> {

@@ -29,6 +29,7 @@ import {
   supportedJournalStatuses,
   type TurnJournalGoalBinding,
 } from "./turn_journal.ts";
+import { recordCommittedTurnJournal } from "./turn_journal_query.ts";
 
 const SOURCE_ADMISSION_SCHEMA_VERSION =
   "loopx_turn_journal_source_admission_v0";
@@ -490,6 +491,7 @@ export async function commitTurnJournal(params: JsonObject): Promise<JsonObject>
       }
       if (originalJson === null) await atomicWriteJson(path, journal);
       else await atomicWriteText(path, `${originalJson}\n`);
+      recordCommittedTurnJournal(path, journal);
       return {
         ok: true,
         appended: true,
