@@ -13914,11 +13914,229 @@ button.trace-step-head:hover { background: var(--hover); }
   line-height: 1.4;
 }
 
+.onboard-badge.is-ok {
+  color: var(--positive);
+  background: var(--positive-bg);
+  border-color: color-mix(in srgb, var(--positive) 28%, var(--border));
+}
+
+.onboard-badge.is-warn {
+  color: var(--warn);
+  background: var(--writing-todo-bg);
+  border-color: color-mix(in srgb, var(--warn) 28%, var(--border));
+}
+
+.onboard-wizard {
+  width: min(620px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+
+.onboard-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  list-style: none;
+  margin: 12px 0 8px;
+  padding: 0;
+}
+
+.onboard-step-item {
+  min-width: 0;
+}
+
+.onboard-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+
+.onboard-step-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+
+.onboard-step-item.is-active .onboard-step-btn {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.onboard-step-item.is-done .onboard-step-btn {
+  color: var(--text);
+}
+
+.onboard-step-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-family: var(--mono);
+  flex-shrink: 0;
+}
+
+.onboard-step-item.is-active .onboard-step-dot {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-fg);
+}
+
+.onboard-step-item.is-done .onboard-step-dot {
+  background: var(--positive-bg);
+  border-color: color-mix(in srgb, var(--positive) 40%, var(--border));
+  color: var(--positive);
+}
+
+.onboard-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.onboard-preflight-toolbar {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.onboard-recheck-btn,
+.onboard-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.onboard-preflight-list,
+.onboard-feishu-steps,
+.onboard-assistant-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.onboard-check-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.onboard-check-card.is-warn {
+  border-color: color-mix(in srgb, var(--warn) 32%, var(--border));
+}
+
+.onboard-check-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.onboard-check-detail {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.onboard-remediation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--code-bg);
+}
+
+.onboard-remediation-code {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1;
+}
+
+.onboard-inline-note {
+  margin: 8px 0 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--positive-bg);
+  color: var(--positive);
+  font-size: 12.5px;
+}
+
+.onboard-feishu-inline-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.onboard-feishu-owner-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.onboard-feishu-owner-row input {
+  flex: 1;
+  min-width: 160px;
+}
+
+.onboard-wizard-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.onboard-actions-left,
+.onboard-actions-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 @media (max-width: 600px) {
   .onboard-dialog,
-  .onboard-dialog-results {
+  .onboard-dialog-results,
+  .onboard-wizard {
     width: 100vw;
     max-width: 100vw;
+  }
+
+  .onboard-stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .onboard-scroll-area {
@@ -13928,6 +14146,15 @@ button.trace-step-head:hover { background: var(--hover); }
   .onboard-row {
     padding: 10px 12px;
     gap: 10px;
+  }
+
+  .onboard-remediation {
+    flex-wrap: wrap;
+  }
+
+  .onboard-remediation-code {
+    white-space: normal;
+    word-break: break-all;
   }
 }
 

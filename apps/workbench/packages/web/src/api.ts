@@ -37,6 +37,72 @@ export interface GeneralSettings {
   supervisionEnabled?: boolean;
 }
 
+export type OnboardingStage = 'preflight' | 'agents' | 'feishu' | 'assistant';
+
+export interface OnboardingState {
+  completed: boolean;
+  dismissed: boolean;
+  feishuSkipped: boolean;
+  currentStage: OnboardingStage;
+  updatedAt: string | null;
+}
+
+export interface OnboardingStatePatch {
+  completed?: boolean;
+  dismissed?: boolean;
+  feishuSkipped?: boolean;
+  currentStage?: OnboardingStage;
+}
+
+export interface OnboardingStatus {
+  state: OnboardingState;
+  shouldAutoOpen: boolean;
+  nextStage: OnboardingStage;
+  stages: {
+    preflight: { complete: boolean };
+    agents: { complete: boolean };
+    feishu: { complete: boolean; skipped: boolean };
+    assistant: { complete: boolean };
+  };
+  preflight: {
+    node: { ok: boolean; version: string; required: string; remediation: string | null };
+    core: { ok: boolean; url: string; status: 'reachable' | 'unreachable'; reason: string | null; remediation: string | null };
+    larkCli: { ok: boolean; available: boolean; reason: string | null; remediation: string | null };
+  };
+  agents: {
+    total: number;
+    available: number;
+    ready: boolean;
+    items: Array<{ id: string; adapter: string; label: string; available: boolean }>;
+  };
+  feishu: {
+    available: boolean;
+    cli: boolean;
+    configured: boolean;
+    botReady: boolean;
+    enabled: boolean;
+    owner: string;
+    ownerBound: boolean;
+    pendingOwner: string | null;
+    reason: string | null;
+    setup: {
+      kind: 'create' | 'login' | null;
+      state: 'idle' | 'waiting' | 'done' | 'failed';
+      url: string | null;
+      reason: string | null;
+    };
+  };
+  assistant: {
+    ready: boolean;
+    agent: string | null;
+    directory: string;
+    directoryDisplay: string | null;
+    directoryIsDefault: boolean;
+    defaultDirectory: string;
+    defaultDirectoryDisplay: string | null;
+  };
+}
+
 import type { CoreActionKind, CoreActionRiskLevel } from './loopx/actions';
 import {
   parseStitchLoop, parseStitchLoops, readGoalSurfaceAction,
@@ -2175,6 +2241,8 @@ export class Api {
 
   generalSettings(): Promise<GeneralSettings> { return this.request('GET', '/api/general-settings'); }
   saveGeneralSettings(value: GeneralSettings): Promise<GeneralSettings> { return this.request('PUT', '/api/general-settings', value); }
+  onboardingStatus(): Promise<OnboardingStatus> { return this.request('GET', '/api/onboarding/status'); }
+  patchOnboardingState(patch: OnboardingStatePatch): Promise<OnboardingStatus> { return this.request('PATCH', '/api/onboarding/state', patch); }
   stewardLedger(opts: { directoryRead?: string; cursor?: string | null; limit?: number; includeDoneSince?: string } = {}, signal?: AbortSignal): Promise<StewardLedgerSnapshot> {
     const q = new URLSearchParams();
     if (opts.cursor) q.set('cursor', opts.cursor);
