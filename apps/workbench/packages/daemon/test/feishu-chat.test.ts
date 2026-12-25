@@ -191,7 +191,7 @@ async function setup(config: Record<string, unknown> = {}, options: FeishuChatOp
     if (call.args[3] === 'POST' && call.args[4] === '/open-apis/interactive/v1/card/update') return [parseUpdateCard(call)];
     return [];
   });
-  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', mode: 'thread', ...extra });
   const deliver = (...events: unknown[]) => appendFileSync(script, events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n') + '\n');
   const changeConfig = (extra: Record<string, unknown>) => writeFileSync(configFile, JSON.stringify({ ...JSON.parse(readFileSync(configFile, 'utf8')), ...extra }));
   const emitted = (threadId: string, type: EventType, data: Record<string, unknown> = {}, turnId = 'fixture-turn') => (manager as any).emitThreadEvent(threadId, turnId, type, data);
@@ -1899,7 +1899,7 @@ for (const owner of ['', 'ou_previous']) {
       h.changeConfig({ loginFinish: true });
       await wait(async () => (await h.chat.status()).setup.state === 'done', 'login completion');
       assert.deepEqual((await h.chat.status()).setup, { state: 'done', url: null, reason: null, kind: 'login' });
-      assert.deepEqual(h.chat.getSettings(), { ...before, owner: 'ou_logged_in' });
+      assert.deepEqual(h.chat.getSettings(), { ...before, owner: 'ou_logged_in', enabled: true });
       assert.equal(h.store.hubSetting<any>('feishu', {}).owner, 'ou_logged_in');
       assert.ok(h.calls().every(call => call.credentials.length === 0 && call.args[0] === '--profile' && call.args[1] === 'loopx-workbench'));
       await wait(() => !alive(logins[0].pid), 'login child to exit');
@@ -2002,10 +2002,10 @@ test('HTTP settings/status/setup/login/test routes enforce authentication, valid
   });
   try {
     assert.equal((await fetch(base + 'settings')).status, 401);
-    assert.deepEqual(await (await api('settings')).json(), { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false });
+    assert.deepEqual(await (await api('settings')).json(), { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false, mode: 'assistant' });
     assert.equal((await fetch(base + 'login', { method: 'POST' })).status, 401);
     assert.equal((await api('login', 'POST')).status, 409);
-    for (const body of [{ enabled: 'yes' }, { echoWeb: 1 }, { owner: 'bad-id' }, { agent: 'missing' }, { cwd: 'relative' }, { enabled: true }]) {
+    for (const body of [{ enabled: 'yes' }, { echoWeb: 1 }, { owner: 'bad-id' }, { agent: 'missing' }, { cwd: 'relative' }, { mode: 'invalid' }, { enabled: true }]) {
       assert.equal((await api('settings', 'PUT', body)).status, 400);
     }
     const saved = await api('settings', 'PUT', { agent: 'claude', cwd: h.dir, owner: 'ou_owner', echoWeb: true });
@@ -2168,7 +2168,7 @@ async function pair(config: Record<string, unknown> = {}, pushOpenId = 'ou_owner
   const chatCalls = (): Call[] => readFileSync(chatLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
   const replies = () => chatCalls().filter(call => sentOf(call) !== null);
   const pushes = () => readFileSync(pushLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter((call: Call) => call.args[0] === 'im');
-  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', mode: 'thread', ...extra });
   const deliver = (...events: unknown[]) => appendFileSync(script, events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n') + '\n');
   const live = () => wait(async () => (await chat.status()).realtime === 'live', 'the chat to go live');
   return { dir, store, manager, push, chat, replies, pushes, settings, deliver, live,
@@ -2363,6 +2363,171 @@ test('a queued approval rechecks the current owner and enabled state before writ
     await h.sent(2);
     assert.equal(h.manager.listPendingApprovals().length, 0);
     assert.deepEqual(h.cardVersions(messageId).map(tagOf), ['已批准']);
+  } finally {
+    await h.close();
+  }
+});
+
+test('startSetup and startLogin auto-hydrate agent and cwd from personal defaults and enable Feishu chat without HTTP 400', async () => {
+  const { defaultPersonalDirectory } = await import('../src/personal.js');
+  const h1 = await setup({ configured: false, setupWait: true, openId: 'ou_first_time' });
+  try {
+    await h1.chat.startSetup();
+    h1.changeConfig({ setupFinish: true });
+    await wait(async () => (await h1.chat.status()).setup.state === 'done', 'setup hydrated');
+    const s1 = h1.chat.getSettings();
+    assert.equal(s1.owner, 'ou_first_time');
+    assert.equal(s1.agent, 'claude');
+    assert.equal(s1.cwd, defaultPersonalDirectory());
+    assert.equal(s1.enabled, true);
+    assert.equal(s1.mode, 'assistant');
+    // Re-saving enabled: true succeeds without HTTP 400 "choose an agent and a directory first".
+    assert.equal(h1.chat.putSettings({ enabled: true }).enabled, true);
+  } finally {
+    await h1.close();
+  }
+
+  const h2 = await setup({ userAvailable: false, loginWait: true, loginOpenId: 'ou_login_hydrated' });
+  try {
+    await h2.chat.startLogin();
+    h2.changeConfig({ loginFinish: true });
+    await wait(async () => (await h2.chat.status()).setup.state === 'done', 'login hydrated');
+    const s2 = h2.chat.getSettings();
+    assert.equal(s2.owner, 'ou_login_hydrated');
+    assert.equal(s2.agent, 'claude');
+    assert.equal(s2.cwd, defaultPersonalDirectory());
+    assert.equal(s2.enabled, true);
+    assert.equal(s2.mode, 'assistant');
+  } finally {
+    await h2.close();
+  }
+});
+
+test('default assistant mode routes owner text and image messages through PersonalRouter with meta-assistant INTRO and assistant permissions', async () => {
+  const h = await setup();
+  try {
+    // Default mode is 'assistant' (not overridden to 'thread').
+    const saved = h.chat.putSettings({ enabled: true, agent: 'claude', cwd: h.dir, owner: 'ou_owner' });
+    assert.equal(saved.mode, 'assistant');
+
+    // Non-owner message is dropped and never reaches PersonalRouter.
+    h.deliver(event('om_stranger', '帮我派个活', { sender_id: 'ou_stranger' }));
+    await wait(async () => (await h.chat.status()).records.some(r => r.key === 'om_stranger' && r.reason === 'not_owner'), 'stranger dropped');
+    assert.equal(h.manager.personal.router.status().threadId, null);
+
+    // First owner message creates the PersonalRouter thread with updated meta-assistant INTRO.
+    h.deliver(event('om_meta_1', '你好，帮我规划今天的工作'));
+    await h.sent(1);
+    const routerThreadId = h.manager.personal.router.status().threadId;
+    assert.ok(routerThreadId, 'PersonalRouter thread should be created');
+    assert.equal(h.chat.getActiveThreadId(), routerThreadId);
+    const firstTurn = h.store.listEventsOfType(routerThreadId, 'turn.started')[0];
+    assert.equal(firstTurn.data.personalOrigin, 'person');
+    assert.match(String(firstTurn.data.text), /<loopx-context kind="personal-router">/);
+    assert.match(String(firstTurn.data.text), /LoopX 元助手/);
+    assert.match(String(firstTurn.data.text), /loopx-context dispatch --agent/);
+    assert.equal(to(h.replies()[0]), 'om_meta_1');
+
+    // While a Feishu-originated meta-assistant turn is running, assistant-only commands pass requireAssistant() and humanTurn().
+    const targetThread = await h.manager.createThread({ agent: 'claude', cwd: h.dir, title: 'Worker Target' });
+    h.deliver(event('om_meta_slow', 'slow task'));
+    await wait(() => h.manager.personal.router.humanTurn(routerThreadId) !== null, 'active humanTurn on router thread');
+
+    const plan = await h.manager.personal.command(routerThreadId, { op: 'plan', range: 'day' }) as { range: string };
+    assert.equal(plan.range, 'day');
+
+    const dispatched = await h.manager.personal.command(routerThreadId, {
+      op: 'dispatch',
+      agent: 'claude',
+      cwd: h.dir,
+      task: '检查仓库状态',
+      title: '专项助手',
+      now: true,
+    }) as { threadId?: string };
+    assert.ok(dispatched.threadId, 'dispatch --now should start a new assistant thread');
+
+    const said = await h.manager.personal.command(routerThreadId, {
+      op: 'threads.say',
+      id: targetThread.id,
+      text: '汇报当前进度',
+    }) as { turnId?: string; queued?: boolean };
+    assert.ok(said.turnId || said.queued, 'threads.say should succeed during Feishu-originated humanTurn');
+
+    await h.manager.cancelTurn(routerThreadId);
+    await wait(() => h.manager.getThread(routerThreadId)?.status !== 'running', 'slow router turn cancelled');
+
+    // Image message in assistant mode also routes through PersonalRouter and delivers a reply.
+    h.deliver(event('om_meta_img', JSON.stringify({ image_key: 'img_v3_meta1' }), { message_type: 'image' }));
+    await wait(() => h.replies().some(r => to(r) === 'om_meta_img'), 'image reply from PersonalRouter');
+    const imgTurn = h.store.listEventsOfType(routerThreadId, 'turn.started').at(-1)!;
+    assert.equal(imgTurn.data.personalOrigin, 'person');
+    assert.equal(Array.isArray(imgTurn.data.images) ? imgTurn.data.images.length : 0, 1);
+  } finally {
+    await h.close();
+  }
+});
+
+test('assistant mode switches to coding threads via /new and /use and returns to PersonalRouter via /assistant', async () => {
+  const h = await setup();
+  try {
+    h.chat.putSettings({ enabled: true, agent: 'claude', cwd: h.dir, owner: 'ou_owner' });
+
+    // 1. First plain message routes to PersonalRouter.
+    h.deliver(event('om_sw_1', '先聊一下今天的目标'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_1'), 'first assistant reply');
+    const routerThreadId = h.manager.personal.router.status().threadId!;
+    assert.ok(routerThreadId);
+    assert.equal(h.chat.getActiveThreadId(), routerThreadId);
+
+    // 2. Bare /new followed by a message creates a separate coding thread (not PersonalRouter).
+    h.deliver(event('om_sw_new_bare', '/new'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_new_bare'), 'bare /new notice');
+    h.deliver(event('om_sw_code1', '修一下登录逻辑'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_code1'), 'coding thread 1 reply');
+    const codeThread1 = h.chat.getActiveThreadId()!;
+    assert.notEqual(codeThread1, routerThreadId);
+    assert.equal(h.store.listEventsOfType(codeThread1, 'turn.started')[0].data.text, '修一下登录逻辑');
+
+    // 3. Subsequent plain message stays in codeThread1.
+    h.deliver(event('om_sw_code1_next', '再补个单测'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_code1_next'), 'coding thread 1 followup');
+    assert.equal(h.chat.getActiveThreadId(), codeThread1);
+    assert.equal(h.store.listEventsOfType(codeThread1, 'turn.started').length, 2);
+
+    // 4. /new <text> opens a second coding thread.
+    h.deliver(event('om_sw_code2', '/new 排查构建失败'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_code2'), 'coding thread 2 reply');
+    const codeThread2 = h.chat.getActiveThreadId()!;
+    assert.notEqual(codeThread2, routerThreadId);
+    assert.notEqual(codeThread2, codeThread1);
+
+    // 5. /use <prefix> switches back to codeThread1.
+    h.deliver(event('om_sw_use', `/use ${codeThread1.slice(0, 8)}`));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_use'), '/use reply');
+    assert.equal(h.chat.getActiveThreadId(), codeThread1);
+
+    // 6. /assistant returns routing to PersonalRouter.
+    h.deliver(event('om_sw_asst', '/assistant'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_asst'), '/assistant notice');
+    assert.equal(h.chat.getActiveThreadId(), routerThreadId);
+    assert.match(replyText(h.replies().find(r => to(r) === 'om_sw_asst')!), /元助手/);
+
+    const routerTurnsBefore = h.store.listEventsOfType(routerThreadId, 'turn.started').length;
+    h.deliver(event('om_sw_back', '回到元助手继续安排'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_back'), 'back to assistant reply');
+    assert.equal(h.chat.getActiveThreadId(), routerThreadId);
+    assert.equal(h.store.listEventsOfType(routerThreadId, 'turn.started').length, routerTurnsBefore + 1);
+    assert.equal(h.store.listEventsOfType(routerThreadId, 'turn.started').at(-1)!.data.personalOrigin, 'person');
+
+    // 7. Switching to a coding thread and archiving it returns the next plain message to PersonalRouter.
+    h.deliver(event('om_sw_use2', `/use ${codeThread2.slice(0, 8)}`));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_use2'), '/use codeThread2');
+    await h.manager.updateThread(codeThread2, { archived: true });
+    assert.equal(h.chat.getActiveThreadId(), null);
+    h.deliver(event('om_sw_after_archive', '归档后回到元助手'));
+    await wait(() => h.replies().some(r => to(r) === 'om_sw_after_archive'), 'reply after archive back to router');
+    assert.equal(h.chat.getActiveThreadId(), routerThreadId);
+    assert.equal(h.store.listEventsOfType(routerThreadId, 'turn.started').length, routerTurnsBefore + 2);
   } finally {
     await h.close();
   }
