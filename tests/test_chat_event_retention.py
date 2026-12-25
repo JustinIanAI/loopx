@@ -558,3 +558,423 @@ def test_http_pending_reader_recovers_terminal_despite_later_diagnostics(tmp_pat
         serving.join(timeout=5)
         server.server_close()
         runtime.close()
+
+
+def _write_turn_file(root: Path, payload: dict, *, session: str = "session", turn: str = "turn") -> Path:
+    turn_path = root / "chat" / "sessions" / session / "turns" / f"{turn}.json"
+    turn_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = turn_path.with_suffix(".json.tmp")
+    tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+    tmp_path.replace(turn_path)
+    return turn_path
+
+
+def test_load_turn_status_peeks_fast_and_falls_back_beyond_1024_bytes(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    store = ChatSessionStore(tmp_path)
+    _write_turn_file(
+        tmp_path,
+        {
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+            "padding": "a" * 2048,
+        },
+    )
+    load_calls = 0
+    real_load = store.load_turn
+
+    def counted_load(session_id: str, turn_id: str):
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(session_id, turn_id)
+
+    monkeypatch.setattr(store, "load_turn", counted_load)
+    assert store.load_turn_status("session", "turn") == "running"
+    assert load_calls == 0
+
+    # Reordered JSON keys with status past 1024 bytes must fall back to load_turn.
+    _write_turn_file(
+        tmp_path,
+        {
+            "padding": "b" * 2048,
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "completed",
+        },
+    )
+    assert store.load_turn_status("session", "turn") == "completed"
+    assert load_calls == 1
+
+    # Invalid schema_version past 1024 bytes must return None.
+    _write_turn_file(
+        tmp_path,
+        {
+            "padding": "c" * 2048,
+            "schema_version": "invalid_schema_v0",
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+        },
+    )
+    assert store.load_turn_status("session", "turn") is None
+    assert load_calls == 2
+
+
+def test_sse_turn_polling_stat_gates_unchanged_ticks_and_peeks_status_changes(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from http.client import HTTPConnection
+    from types import SimpleNamespace
+    from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
+
+    store = ChatSessionStore(tmp_path)
+    writer = ChatSessionStore(tmp_path)
+    _write_turn_file(
+        tmp_path,
+        {
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+        },
+    )
+
+    load_calls = 0
+    status_calls = 0
+    revision_calls = 0
+    enough_ticks = threading.Event()
+    real_load = store.load_turn
+    real_status = store.load_turn_status
+    real_revision = store.turn_revision
+
+    def counted_load(session_id: str, turn_id: str):
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(session_id, turn_id)
+
+    def counted_status(session_id: str, turn_id: str):
+        nonlocal status_calls
+        status_calls += 1
+        return real_status(session_id, turn_id)
+
+    def counted_revision(session_id: str, turn_id: str):
+        nonlocal revision_calls
+        revision_calls += 1
+        if revision_calls >= 5:
+            enough_ticks.set()
+        return real_revision(session_id, turn_id)
+
+    monkeypatch.setattr(store, "load_turn", counted_load)
+    monkeypatch.setattr(store, "load_turn_status", counted_status)
+    monkeypatch.setattr(store, "turn_revision", counted_revision)
+
+    server = ChatHTTPServer(("127.0.0.1", 0), ChatRequestHandler)
+    server.verbose = False
+    server.chat_store = store
+    server.runtime_controller = SimpleNamespace(
+        recover_exited_turn=lambda *args: None, close=lambda: None,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+
+    def mutate_turn() -> None:
+        assert enough_ticks.wait(timeout=5)
+        assert load_calls == 1
+        assert status_calls == 0
+        _write_turn_file(
+            tmp_path,
+            {
+                "schema_version": CHAT_TURN_SCHEMA_VERSION,
+                "session_id": "session",
+                "turn_id": "turn",
+                "status": "failed",
+            },
+        )
+        writer.append_event("session", "turn", kind="turn.failed", payload={"error": "boom"})
+
+    mutator = threading.Thread(target=mutate_turn, daemon=True)
+    mutator.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    try:
+        connection.request("GET", "/api/chat/sessions/session/turns/turn/events")
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        assert response.status == 200
+        events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+        assert [event["kind"] for event in events] == ["turn.failed"]
+        assert load_calls == 1
+        assert status_calls == 1
+        assert revision_calls >= 5
+    finally:
+        mutator.join(timeout=5)
+        connection.close()
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()
+
+
+def test_sse_turn_polling_closes_cleanly_when_turn_deleted(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from http.client import HTTPConnection
+    from types import SimpleNamespace
+    from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
+
+    store = ChatSessionStore(tmp_path)
+    turn_path = _write_turn_file(
+        tmp_path,
+        {
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+        },
+    )
+
+    load_calls = 0
+    revision_calls = 0
+    polled = threading.Event()
+    real_load = store.load_turn
+    real_revision = store.turn_revision
+
+    def counted_load(session_id: str, turn_id: str):
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(session_id, turn_id)
+
+    def counted_revision(session_id: str, turn_id: str):
+        nonlocal revision_calls
+        revision_calls += 1
+        if revision_calls >= 3:
+            polled.set()
+        return real_revision(session_id, turn_id)
+
+    monkeypatch.setattr(store, "load_turn", counted_load)
+    monkeypatch.setattr(store, "turn_revision", counted_revision)
+
+    server = ChatHTTPServer(("127.0.0.1", 0), ChatRequestHandler)
+    server.verbose = False
+    server.chat_store = store
+    server.runtime_controller = SimpleNamespace(
+        recover_exited_turn=lambda *args: None, close=lambda: None,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+
+    def delete_turn() -> None:
+        assert polled.wait(timeout=5)
+        turn_path.unlink()
+
+    deleter = threading.Thread(target=delete_turn, daemon=True)
+    deleter.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    try:
+        connection.request("GET", "/api/chat/sessions/session/turns/turn/events")
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        assert response.status == 200
+        assert body == ""
+        assert load_calls == 1
+    finally:
+        deleter.join(timeout=5)
+        connection.close()
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()
+
+
+def test_sse_turn_completed_reloads_full_turn_for_feedback_projection(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from http.client import HTTPConnection
+    from types import SimpleNamespace
+    import loopx.chat.server as chat_server
+    from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
+
+    store = ChatSessionStore(tmp_path)
+    writer = ChatSessionStore(tmp_path)
+    _write_turn_file(
+        tmp_path,
+        {
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+            "response": None,
+        },
+    )
+
+    load_calls = 0
+    revision_calls = 0
+    polled = threading.Event()
+    projected_turns: list[dict] = []
+    real_load = store.load_turn
+    real_revision = store.turn_revision
+
+    def counted_load(session_id: str, turn_id: str):
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(session_id, turn_id)
+
+    def counted_revision(session_id: str, turn_id: str):
+        nonlocal revision_calls
+        revision_calls += 1
+        if revision_calls >= 3:
+            polled.set()
+        return real_revision(session_id, turn_id)
+
+    def capture_feedback(event, turn, session_id, turn_id, *, store, controller):
+        projected_turns.append(dict(turn))
+        return {**event, "payload": {**event["payload"], "projected": True}}
+
+    monkeypatch.setattr(store, "load_turn", counted_load)
+    monkeypatch.setattr(store, "turn_revision", counted_revision)
+    monkeypatch.setattr(chat_server, "project_native_terminal_feedback", capture_feedback)
+
+    server = ChatHTTPServer(("127.0.0.1", 0), ChatRequestHandler)
+    server.verbose = False
+    server.chat_store = store
+    server.runtime_controller = SimpleNamespace(
+        recover_exited_turn=lambda *args: None, close=lambda: None,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+
+    final_response = {"message": "completed reply"}
+
+    def complete_turn() -> None:
+        assert polled.wait(timeout=5)
+        assert load_calls == 1
+        _write_turn_file(
+            tmp_path,
+            {
+                "schema_version": CHAT_TURN_SCHEMA_VERSION,
+                "session_id": "session",
+                "turn_id": "turn",
+                "status": "completed",
+                "response": final_response,
+            },
+        )
+        writer.append_event("session", "turn", kind="turn.completed", payload={"response": final_response})
+
+    completer = threading.Thread(target=complete_turn, daemon=True)
+    completer.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    try:
+        connection.request("GET", "/api/chat/sessions/session/turns/turn/events")
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        assert response.status == 200
+        events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+        assert len(events) == 1
+        assert events[0]["kind"] == "turn.completed"
+        assert events[0]["payload"]["projected"] is True
+        assert len(projected_turns) == 1
+        assert projected_turns[0]["status"] == "completed"
+        assert projected_turns[0]["response"] == final_response
+        assert load_calls == 2
+    finally:
+        completer.join(timeout=5)
+        connection.close()
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()
+
+
+def test_sse_turn_reconnect_and_reordered_status_fallback_beyond_1024_bytes(
+    tmp_path: Path, monkeypatch,
+) -> None:
+    from http.client import HTTPConnection
+    from types import SimpleNamespace
+    from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
+
+    store = ChatSessionStore(tmp_path)
+    writer = ChatSessionStore(tmp_path)
+    _write_turn_file(
+        tmp_path,
+        {
+            "schema_version": CHAT_TURN_SCHEMA_VERSION,
+            "session_id": "session",
+            "turn_id": "turn",
+            "status": "running",
+            "sse_reconnect_count": 0,
+        },
+    )
+    writer.append_event("session", "turn", kind="answer.delta", payload={"text": "before"})
+
+    load_calls = 0
+    revision_calls = 0
+    polled = threading.Event()
+    real_load = store.load_turn
+    real_revision = store.turn_revision
+
+    def counted_load(session_id: str, turn_id: str):
+        nonlocal load_calls
+        load_calls += 1
+        return real_load(session_id, turn_id)
+
+    def counted_revision(session_id: str, turn_id: str):
+        nonlocal revision_calls
+        revision_calls += 1
+        if revision_calls >= 5:
+            polled.set()
+        return real_revision(session_id, turn_id)
+
+    monkeypatch.setattr(store, "load_turn", counted_load)
+    monkeypatch.setattr(store, "turn_revision", counted_revision)
+
+    server = ChatHTTPServer(("127.0.0.1", 0), ChatRequestHandler)
+    server.verbose = False
+    server.chat_store = store
+    server.runtime_controller = SimpleNamespace(
+        recover_exited_turn=lambda *args: None, close=lambda: None,
+    )
+    serving = threading.Thread(target=server.serve_forever, daemon=True)
+    serving.start()
+
+    def write_reordered_terminal() -> None:
+        assert polled.wait(timeout=5)
+        # Initial load_turn (1) + update_turn reconnect load_turn (1) = 2; no extra poll loads.
+        assert load_calls == 2
+        _write_turn_file(
+            tmp_path,
+            {
+                "padding": "z" * 2048,
+                "schema_version": CHAT_TURN_SCHEMA_VERSION,
+                "session_id": "session",
+                "turn_id": "turn",
+                "status": "interrupted",
+                "sse_reconnect_count": 1,
+            },
+        )
+        writer.append_event("session", "turn", kind="turn.interrupted", payload={})
+
+    mutator = threading.Thread(target=write_reordered_terminal, daemon=True)
+    mutator.start()
+    connection = HTTPConnection("127.0.0.1", server.server_address[1], timeout=5)
+    try:
+        connection.request(
+            "GET",
+            "/api/chat/sessions/session/turns/turn/events",
+            headers={"Last-Event-ID": "1"},
+        )
+        response = connection.getresponse()
+        body = response.read().decode("utf-8")
+        assert response.status == 200
+        events = [json.loads(line[6:]) for line in body.splitlines() if line.startswith("data: ")]
+        assert [event["kind"] for event in events] == ["turn.interrupted"]
+        # Initial load (1) + update_turn on reconnect (1) + fallback load_turn for >1024-byte status (1) = 3.
+        assert load_calls == 3
+        reloaded = writer.load_turn("session", "turn")
+        assert reloaded is not None and reloaded["sse_reconnect_count"] == 1
+    finally:
+        mutator.join(timeout=5)
+        connection.close()
+        server.shutdown()
+        serving.join(timeout=5)
+        server.server_close()
+

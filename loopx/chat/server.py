@@ -887,6 +887,7 @@ class ChatRequestHandler(
         from ..presentation.codex_activity import public_activity_event
 
         self.server.runtime_controller.recover_exited_turn(session_id, turn_id)
+        turn_revision = self.server.chat_store.turn_revision(session_id, turn_id)
         initial_turn = self.server.chat_store.load_turn(session_id, turn_id)
         if initial_turn is None:
             self._send_error("chat turn was not found", status=404)
@@ -913,11 +914,13 @@ class ChatRequestHandler(
             return
         cursor = str(last_event_id or "0")
         heartbeat_at = time.monotonic()
-        turn = initial_turn
-        recovered_terminal = initial_turn.get("status") in TERMINAL_EVENT_BY_TURN_STATE
+        turn: dict[str, Any] | None = initial_turn
+        raw_status = initial_turn.get("status")
+        turn_status: str | None = raw_status if isinstance(raw_status, str) else None
+        recovered_terminal = turn_status in TERMINAL_EVENT_BY_TURN_STATE
         try:
             while True:
-                terminal_kind = TERMINAL_EVENT_BY_TURN_STATE.get(turn.get("status"))
+                terminal_kind = TERMINAL_EVENT_BY_TURN_STATE.get(turn_status) if turn_status is not None else None
                 events = self.server.chat_store.events_after(
                     session_id, turn_id, cursor, terminal_kind=terminal_kind, awaiting_terminal=awaiting_terminal,
                 )
@@ -931,6 +934,15 @@ class ChatRequestHandler(
                     cursor = str(event["event_id"])
                     event = public_activity_event(event)
                     if event["kind"] == "turn.completed":
+                        current_revision = self.server.chat_store.turn_revision(session_id, turn_id)
+                        if turn is None or current_revision is None or current_revision != turn_revision:
+                            turn_revision = current_revision
+                            turn = self.server.chat_store.load_turn(session_id, turn_id)
+                            if turn is None:
+                                self.close_connection = True
+                                return
+                            reloaded_status = turn.get("status")
+                            turn_status = reloaded_status if isinstance(reloaded_status, str) else None
                         event = project_native_terminal_feedback(event, turn, session_id, turn_id,
                             store=self.server.chat_store, controller=self.server.runtime_controller)
                     data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
@@ -944,10 +956,17 @@ class ChatRequestHandler(
                 if terminal_kind and not events:
                     self.close_connection = True
                     break
-                turn = self.server.chat_store.load_turn(session_id, turn_id)
-                if turn is None:
+                next_revision = self.server.chat_store.turn_revision(session_id, turn_id)
+                if next_revision is None:
                     self.close_connection = True
                     break
+                if next_revision != turn_revision:
+                    turn_revision = next_revision
+                    turn = None
+                    turn_status = self.server.chat_store.load_turn_status(session_id, turn_id)
+                    if turn_status is None:
+                        self.close_connection = True
+                        break
                 if time.monotonic() - heartbeat_at >= 15.0:
                     heartbeat = json.dumps({"kind": "heartbeat", "created_at": time.time()})
                     self.wfile.write(f"event: heartbeat\ndata: {heartbeat}\n\n".encode("utf-8"))

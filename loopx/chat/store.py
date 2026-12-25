@@ -30,7 +30,13 @@ from .attachments import (
     ManagedInitialInput, consume_session_initial_input,
     persist_session_initial_input, read_unconsumed_session_initial_input, require_text_document_route,
 )
-from .event_cache import ChatEventCache, ChatEventStreamMixin, recover_completing_turns
+from .event_cache import (
+    ChatEventCache,
+    ChatEventStreamMixin,
+    EventRevision,
+    peek_turn_status,
+    recover_completing_turns,
+)
 from .journal import CachedJournalRows, decode_chat_journal
 from .ingress import (
     ChatIngressStore,
@@ -1446,6 +1452,19 @@ class ChatSessionStore(ChatEventStreamMixin, ChatIngressStore):
                 _atomic_write_json(session_path, session, preserve_mode=True)
                 return turn
             return None
+
+    def turn_revision(self, session_id: str, turn_id: str) -> EventRevision:
+        return self._event_revision(self._turn_path(session_id, turn_id))
+
+    def load_turn_status(self, session_id: str, turn_id: str) -> str | None:
+        status = peek_turn_status(self._turn_path(session_id, turn_id))
+        if status is not None:
+            return status
+        turn = self.load_turn(session_id, turn_id)
+        if turn is None:
+            return None
+        loaded_status = turn.get("status")
+        return loaded_status if isinstance(loaded_status, str) else None
 
     def load_turn(self, session_id: str, turn_id: str) -> dict[str, Any] | None:
         payload = _read_json(self._turn_path(session_id, turn_id))
