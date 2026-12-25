@@ -122,14 +122,37 @@ _STDLIB_VALIDATOR_FORMATTER_CLASSES = (
 )
 
 
+class _LoopXSubParsersAction(argparse._SubParsersAction):  # type: ignore[type-arg]
+    """Attach trailing --format to every registered subcommand parser."""
+
+    def add_parser(self, name: str, **kwargs: Any) -> Any:
+        subparser = super().add_parser(name, **kwargs)
+        add_subcommand_format(subparser, _auto=True)
+        return subparser
+
+
 class LoopXArgumentParser(argparse.ArgumentParser):
     """Require complete option names across the automation-facing CLI."""
 
-    def __init__(self, *args, **kwargs) -> None:
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
         kwargs.setdefault("allow_abbrev", False)
         super().__init__(*args, **kwargs)
 
+    def add_subparsers(self, **kwargs: Any) -> argparse._SubParsersAction[Any]:
+        kwargs.setdefault("action", _LoopXSubParsersAction)
+        return super().add_subparsers(**kwargs)
+
     def add_argument(self, *args: Any, **kwargs: Any) -> argparse.Action:
+        if "--format" in args:
+            existing = self._option_string_actions.get("--format")
+            if existing is not None and getattr(existing, "_loopx_auto_subcommand_format", False):
+                self._remove_action(existing)
+                for option_string in list(existing.option_strings):
+                    if self._option_string_actions.get(option_string) is existing:
+                        del self._option_string_actions[option_string]
+                container = getattr(existing, "container", None)
+                if container is not None and existing in container._group_actions:
+                    container._group_actions.remove(existing)
         if self.formatter_class not in _STDLIB_VALIDATOR_FORMATTER_CLASSES:
             return super().add_argument(*args, **kwargs)
         previous = self.__dict__.get("_validating_argument_metavar", False)
@@ -231,13 +254,18 @@ def print_payload(
         print(markdown_renderer(payload), flush=True)
 
 
-def add_subcommand_format(arg_parser: argparse.ArgumentParser) -> None:
-    arg_parser.add_argument(
+def add_subcommand_format(arg_parser: argparse.ArgumentParser, *, _auto: bool = False) -> None:
+    if "--format" in arg_parser._option_string_actions:
+        return
+    action = arg_parser.add_argument(
         "--format",
         dest="subcommand_format",
+        default=argparse.SUPPRESS,
         choices=["markdown", "json"],
         help="Output format for this subcommand. Equivalent to global --format before the command.",
     )
+    if _auto:
+        setattr(action, "_loopx_auto_subcommand_format", True)
 
 
 def output_format(args: argparse.Namespace, *local_dests: str) -> str:
@@ -249,6 +277,8 @@ def output_format(args: argparse.Namespace, *local_dests: str) -> str:
 
 
 def resolve_global_output_format(args: argparse.Namespace) -> str:
+    if getattr(args, "subcommand_format", None):
+        return str(args.subcommand_format)
     if getattr(args, "format", None):
         return str(args.format)
     if args.command == "manager-inbox":
@@ -291,6 +321,7 @@ def build_cli_parser(
     )
     parser.add_argument("--runtime-root", help="Override registry common_runtime_root.")
     parser.add_argument("--format", choices=["markdown", "json"])
+    parser.set_defaults(subcommand_format=None)
     from .command_invocation import validate_cli_bin
     parser.add_argument(
         "--cli-bin", dest="control_cli_bin", type=validate_cli_bin,
