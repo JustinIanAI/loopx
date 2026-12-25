@@ -618,6 +618,10 @@ export function createHttpServer(deps: HttpDeps): Server {
     const path = url.pathname;
     const method = req.method ?? 'GET';
     const browseOptions = authCtx.isLinkToken ? { includeHome: false } : undefined;
+    const isOwner = authCtx.isPermanentToken || (trusted === true && !authCtx.isLinkToken);
+    const requireOwner = (): void => {
+      if (!isOwner) throw new HttpError(403, 'Owner access required');
+    };
 
     // Local, read-only discovery works even when LoopX Core is unavailable.
     if (path === '/api/loopx/discover' || path === '/api/loopx/discover/dismiss') {
@@ -649,7 +653,7 @@ export function createHttpServer(deps: HttpDeps): Server {
 
     // Workbench-owned Goal surfaces and product loops precede the Core proxy so they also work
     // when LoopX Core is stopped. Unknown actions fail closed here and never become Core writes.
-    if (await stitchLoopRouter(req, res, url, method)) return;
+    if (await stitchLoopRouter(req, res, url, method, isOwner)) return;
 
     // App-port report preview grant: Bearer-authenticated, zero Core mutation, issues a path-scoped
     // cookie for the isolated preview origin.
@@ -1230,6 +1234,7 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (parts[1] === 'skills' && !parts[2]) {
       if (method === 'GET') return sendJson(res, 200, await manager.skills.listing(optionalInventoryCwd()));
       if (method === 'DELETE') {
+        requireOwner();
         manager.skills.remove(url.searchParams.get('name') ?? '', url.searchParams.get('path'));
         res.writeHead(204).end();
         return;
@@ -1245,6 +1250,7 @@ export function createHttpServer(deps: HttpDeps): Server {
     }
     // POST /api/skills/install { from?: { name, path }, skill?: payload, targets: [agent], overwrite? }
     if (method === 'POST' && parts[1] === 'skills' && parts[2] === 'install' && !parts[3]) {
+      requireOwner();
       return sendJson(res, 200, await manager.skills.install(await readJson(req, 24 * 1024 * 1024)));
     }
 
@@ -1254,22 +1260,28 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (method === 'GET' && parts[1] === 'mcp' && !parts[2]) return sendJson(res, 200, await manager.mcp.listing(optionalInventoryCwd()));
     // DELETE /api/mcp?agent=&name=: take one server out of one instance's config
     if (method === 'DELETE' && parts[1] === 'mcp' && !parts[2]) {
+      requireOwner();
       await manager.mcp.remove(url.searchParams.get('agent') ?? '', url.searchParams.get('name') ?? '');
       res.writeHead(204).end();
       return;
     }
     // POST /api/mcp/install { targets: [agent], name, config, overwrite? }
     if (method === 'POST' && parts[1] === 'mcp' && parts[2] === 'install' && !parts[3]) {
+      requireOwner();
       return sendJson(res, 200, await manager.mcp.install(await readJson(req, 128 * 1024)));
     }
     // Registry entries: the business line and purpose in words, plus manually registered servers.
     // They belong to the hub the page talks to; the scan above stays per machine.
     if (parts[1] === 'mcp' && parts[2] === 'entries' && !parts[3]) {
       if (method === 'GET') return sendJson(res, 200, manager.mcp.entries.list());
-      if (method === 'PUT') return sendJson(res, 200, manager.mcp.entries.save(await readJson(req, 128 * 1024)));
+      if (method === 'PUT') {
+        requireOwner();
+        return sendJson(res, 200, manager.mcp.entries.save(await readJson(req, 128 * 1024)));
+      }
     }
     // DELETE /api/mcp/entries/:name
     if (method === 'DELETE' && parts[1] === 'mcp' && parts[2] === 'entries' && parts[3] && !parts[4]) {
+      requireOwner();
       if (!manager.mcp.entries.remove(parts[3])) throw new HttpError(404, `没有名为 ${parts[3]} 的登记条目`);
       res.writeHead(204).end();
       return;
@@ -1284,6 +1296,7 @@ export function createHttpServer(deps: HttpDeps): Server {
     }
     // LoopX extensions: the built-in catalog and what is installed on this machine.
     if (parts[1] === 'extensions') {
+      if (method !== 'GET' && method !== 'HEAD') requireOwner();
       if (!extensions) throw new HttpError(501, '此 daemon 未启用扩展');
       if (method === 'GET' && !parts[2]) await voice?.refresh();
       const external = extensions.external;
@@ -1365,12 +1378,21 @@ export function createHttpServer(deps: HttpDeps): Server {
 
     // POST /api/workdirs { path }, DELETE /api/workdirs?path=: project roots added from the page
     if (path === '/api/workdirs') {
-      if (method === 'POST') return sendJson(res, 200, manager.addWorkdir((await readJson(req))?.path));
-      if (method === 'DELETE') return sendJson(res, 200, manager.removeWorkdir(url.searchParams.get('path')));
+      if (method === 'POST') {
+        requireOwner();
+        return sendJson(res, 200, manager.addWorkdir((await readJson(req))?.path));
+      }
+      if (method === 'DELETE') {
+        requireOwner();
+        return sendJson(res, 200, manager.removeWorkdir(url.searchParams.get('path')));
+      }
     }
 
     // POST /api/projects { parent, name, git }: a new project folder
-    if (method === 'POST' && path === '/api/projects') return sendJson(res, 201, await manager.createProject((await readJson(req)) ?? {}));
+    if (method === 'POST' && path === '/api/projects') {
+      requireOwner();
+      return sendJson(res, 201, await manager.createProject((await readJson(req)) ?? {}));
+    }
 
     // GET /api/directories?path=...
     if (method === 'GET' && path.startsWith('/api/directories')) {

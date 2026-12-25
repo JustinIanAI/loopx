@@ -214,6 +214,33 @@ test('both read and operator link tokens are barred from host exec/admin/proxy, 
   assert.ok(permRoots.some((r) => r.kind === 'home'));
   assert.equal((await req(`/api/threads/${thread.id}/text?path=${encodeURIComponent(homeSecretPath)}`, TOKEN)).status, 200);
   assert.equal((await req(`/api/threads/${thread.id}/text?path=${encodeURIComponent(threadNotePath)}`, TOKEN)).status, 200);
+
+  // Operator link tokens are denied host configuration, product loop, and SSH source mutations.
+  const extraWorkdir = mkdtempSync(join(tmpdir(), 'workbench-sec-extra-'));
+  try {
+    assert.equal((await req('/api/workdirs', opIssued.token, { method: 'POST', body: JSON.stringify({ path: extraWorkdir }) })).status, 403);
+    assert.equal((await req('/api/mcp/install', opIssued.token, {
+      method: 'POST',
+      body: JSON.stringify({ targets: ['local'], name: 'authz-check-mcp', config: { command: 'true' } }),
+    })).status, 403);
+    assert.equal((await req('/api/skills/install', opIssued.token, { method: 'POST', body: JSON.stringify({ targets: ['claude'] }) })).status, 403);
+    assert.equal((await req('/api/extensions/commit', opIssued.token, { method: 'POST', body: JSON.stringify({ token: 'x', granted: [] }) })).status, 403);
+    assert.equal((await req('/api/loopx/stitch-loops', opIssued.token, {
+      method: 'POST',
+      body: JSON.stringify({ goalId: 'goal-authz-check', goalTitle: 'Authz Check', template: 'security', repoPath: workdir, runInitialProbe: false, testCommand: ['true'] }),
+    })).status, 403);
+    assert.equal((await req('/api/loopx/api/ssh-source/ensure', opIssued.token, { method: 'POST', body: JSON.stringify({ host_alias: 'example-host' }) })).status, 403);
+    assert.equal((await req('/api/loopx/api/ssh-source/goal-lifecycle', opIssued.token, { method: 'POST', body: JSON.stringify({ host_alias: 'example-host' }) })).status, 403);
+    assert.ok(!manager.allowedWorkdirs.includes(realpathSync(extraWorkdir)), 'operator link must not mutate allowedWorkdirs');
+
+    // Permanent owner token can still administer workdirs.
+    const addWorkdirRes = await req('/api/workdirs', TOKEN, { method: 'POST', body: JSON.stringify({ path: extraWorkdir }) });
+    assert.equal(addWorkdirRes.status, 200);
+    const delWorkdirRes = await req(`/api/workdirs?path=${encodeURIComponent(extraWorkdir)}`, TOKEN, { method: 'DELETE' });
+    assert.equal(delWorkdirRes.status, 200);
+  } finally {
+    rmSync(extraWorkdir, { recursive: true, force: true });
+  }
 });
 
 test('SPA HTML static responses enforce strict CSP and security headers without inline scripts', async () => {
