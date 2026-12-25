@@ -22,8 +22,6 @@ OUTPUTS = (
 )
 CHANGE_KINDS = ("docs", "presentation", "backend", "mixed", "full")
 PRESENTATION_ROOTS = (
-    "apps/presentation/dashboard/src/",
-    "apps/presentation/dashboard/public/",
     "deprecated/dashboard/src/",
     "deprecated/dashboard/public/",
     "loopx/web/chat/",
@@ -46,10 +44,6 @@ FULL_EXACT_PATHS = {
     "tsconfig.control-plane.json",
     "uv.lock",
     "sonar-project.properties",
-    "apps/presentation/dashboard/package.json",
-    "apps/presentation/dashboard/package-lock.json",
-    "apps/presentation/dashboard/repo-root-anchor.mjs",
-    "apps/presentation/dashboard/vite.config.ts",
     "deprecated/dashboard/package.json",
     "deprecated/dashboard/package-lock.json",
     "deprecated/dashboard/repo-root-anchor.mjs",
@@ -97,6 +91,7 @@ LIGHT_PREFIXES = (
     "examples/",
     "packages/",
     "apps/",
+    "deprecated/dashboard/",
     "docs/",
     "skills/",
     "demo/",

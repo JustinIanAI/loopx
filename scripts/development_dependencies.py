@@ -13,21 +13,13 @@ import subprocess
 ROOT = Path(__file__).resolve().parents[1]
 NODE_PROJECTS = {
     "node": ".",
-    "dashboard": "apps/presentation/dashboard",
+    "dashboard": "deprecated/dashboard",
     "site": "apps/presentation/site",
     "desktop": "apps/desktop/loopx-control-plane",
 }
-_LEGACY_DASHBOARD_CANDIDATES = (
-    "deprecated/dashboard",
-    "apps/presentation/dashboard",
-)
 
 
 def _resolve_project_relpath(root: Path, scope: str) -> str:
-    if scope == "dashboard":
-        for candidate in _LEGACY_DASHBOARD_CANDIDATES:
-            if (root / candidate / "package.json").is_file():
-                return candidate
     return NODE_PROJECTS[scope]
 
 

@@ -7,7 +7,7 @@ import {writeDashboardBrowserCoverage} from "../../examples/dashboard-browser-co
 import {spawnSync} from "node:child_process";
 test("coverage merge preserves disjoint hits and rejects missing or duplicate acceptance", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "loopx-dashboard-coverage-"));
-  const source = "apps/presentation/dashboard/src/example.ts";
+  const source = "deprecated/dashboard/src/example.ts";
   const file = hit => ({path:source, statementMap:{0:{start:{line:1,column:0},end:{line:1,column:1}}},fnMap:{},branchMap:{},s:{0:hit},f:{},b:{}});
   const writeReceipt = async (index, id) => writeFile(resolve(root, `dashboard-coverage-${index}/acceptance-results.json`), JSON.stringify({shard:`${index}/3`,catalog_count:3,selected:[id],scenarios:{[id]:{status:"PASS"}}}));
   const run = () => spawnSync(process.execPath, [resolve("scripts/ci/merge-dashboard-coverage.mjs"),root,resolve(root,"merged")],{encoding:"utf8"});
@@ -38,10 +38,10 @@ test("browser coverage creates a fresh output directory for independent acceptan
   try {
     const outputDir = resolve(root,"coverage/dashboard");
     await writeDashboardBrowserCoverage([{url:"http://localhost/src/example.ts",source:"const a = 1;\n",functions:[{functionName:"",isBlockCoverage:true,ranges:[{startOffset:0,endOffset:13,count:1}]}]}],{
-      repoRoot:root,dashboardDir:resolve(root,"apps/presentation/dashboard"),outputDir,
+      repoRoot:root,dashboardDir:resolve(root,"deprecated/dashboard"),outputDir,
     });
     const coverage = JSON.parse(await readFile(resolve(outputDir,"browser-coverage.json"),"utf8"));
-    assert.ok(coverage["apps/presentation/dashboard/src/example.ts"]);
+    assert.ok(coverage["deprecated/dashboard/src/example.ts"]);
     assert.match(await readFile(resolve(outputDir,"browser-lcov.info"),"utf8"),/DA:1,1/);
   } finally { await rm(root,{recursive:true,force:true}); }
 });

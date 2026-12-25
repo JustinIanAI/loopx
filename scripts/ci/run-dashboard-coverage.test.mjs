@@ -10,46 +10,15 @@ import {
   resolveDashboardCoverageDir,
 } from "./run-dashboard-coverage.mjs";
 
-test("dashboard coverage steps resolve legacy apps/presentation/dashboard layout", async () => {
-  const root = await mkdtemp(resolve(tmpdir(), "loopx-cov-runner-legacy-"));
-  try {
-    const dir = resolve(root, "apps/presentation/dashboard");
-    await mkdir(dir, { recursive: true });
-    await writeFile(resolve(dir, "package.json"), "{}\n");
-
-    const steps = buildDashboardCoverageSteps(root, "");
-    assert.equal(steps.length, 3);
-    assert.equal(steps[0].cwd, root);
-    assert.ok(
-      steps[0].args.includes(
-        "apps/presentation/dashboard/src/features/personal-workspace/agent-family.ts",
-      ),
-    );
-    assert.equal(steps[1].cwd, dir);
-    assert.ok(
-      steps[2].args.includes(
-        "apps/presentation/dashboard/smoke/dashboard-coverage-runner.mjs",
-      ),
-    );
-    assert.ok(
-      steps[2].args.includes(
-        "--include=apps/presentation/dashboard/node_modules/.cache/loopx-agent-family/agent-family.js",
-      ),
-    );
-  } finally {
-    await rm(root, { recursive: true, force: true });
-  }
-});
-
-test("dashboard coverage steps prefer deprecated/dashboard once moved and honor LOOPX_DASHBOARD_DIR", async () => {
+test("dashboard coverage steps resolve deprecated/dashboard and honor LOOPX_DASHBOARD_DIR", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "loopx-cov-runner-deprecated-"));
   try {
-    const legacyDir = resolve(root, "apps/presentation/dashboard");
     const deprecatedDir = resolve(root, "deprecated/dashboard");
-    await mkdir(legacyDir, { recursive: true });
-    await writeFile(resolve(legacyDir, "package.json"), "{}\n");
+    const customDir = resolve(root, "custom/dashboard");
     await mkdir(deprecatedDir, { recursive: true });
     await writeFile(resolve(deprecatedDir, "package.json"), "{}\n");
+    await mkdir(customDir, { recursive: true });
+    await writeFile(resolve(customDir, "package.json"), "{}\n");
 
     const steps = buildDashboardCoverageSteps(root, "");
     assert.equal(steps.length, 3);
@@ -73,12 +42,12 @@ test("dashboard coverage steps prefer deprecated/dashboard once moved and honor 
 
     const explicitSteps = buildDashboardCoverageSteps(
       root,
-      "apps/presentation/dashboard",
+      "custom/dashboard",
     );
-    assert.equal(explicitSteps[1].cwd, legacyDir);
+    assert.equal(explicitSteps[1].cwd, customDir);
     assert.ok(
       explicitSteps[0].args.includes(
-        "apps/presentation/dashboard/src/features/personal-workspace/agent-family.ts",
+        "custom/dashboard/src/features/personal-workspace/agent-family.ts",
       ),
     );
 

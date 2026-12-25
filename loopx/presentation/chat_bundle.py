@@ -18,7 +18,6 @@ MANIFEST = "bundle-manifest.json"
 CHAT_BUNDLE_SCHEMA_VERSION = "loopx_chat_bundle_v1"
 LEGACY_DASHBOARD_CANDIDATES = (
     "deprecated/dashboard",
-    "apps/presentation/dashboard",
 )
 _DASHBOARD_SUBROOTS = ("src", "chat", "public")
 _DASHBOARD_FILES = (
@@ -32,14 +31,9 @@ _SHARED_CONTRACT_FILES = (
     "loopx/hosts/zcode_goal_mode/contract.ts",
     "loopx/hosts/zcode_goal_mode/contract.json",
 )
-SOURCE_ROOTS = tuple(f"apps/presentation/dashboard/{sub}" for sub in _DASHBOARD_SUBROOTS)
-SOURCE_FILES = (
-    *(f"apps/presentation/dashboard/{name}" for name in _DASHBOARD_FILES),
-    *_SHARED_CONTRACT_FILES,
-)
 BUILD_HELP = (
-    "Run npm ci and npm run build:chat in the legacy dashboard directory "
-    "(apps/presentation/dashboard or deprecated/dashboard), or reinstall a complete LoopX package."
+    "Run npm ci and npm run build:chat in deprecated/dashboard, "
+    "or reinstall a complete LoopX package."
 )
 # The OAR npm runtime is a build-owned distribution payload verified separately by
 # ``loopx.hosts.oar_distribution.validate_oar_bundle`` against its own manifest.
@@ -50,11 +44,11 @@ PACKAGED_DEPENDENCY_MANIFEST = "loopx/control_plane/oar/npm-runtime-manifest.jso
 
 
 def legacy_dashboard_relpath(root: Path) -> str:
-    """Resolve the legacy dashboard directory across its active and deprecated locations."""
+    """Resolve the legacy dashboard directory."""
     for candidate in LEGACY_DASHBOARD_CANDIDATES:
         if (root / candidate / "package.json").is_file():
             return candidate
-    return LEGACY_DASHBOARD_CANDIDATES[-1]
+    return LEGACY_DASHBOARD_CANDIDATES[0]
 
 
 def digest(path: Path) -> str:
