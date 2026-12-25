@@ -49,6 +49,29 @@ const errorOut = (error, code) => {
 };
 const validation = (message, param) => errorOut({ type: 'validation', subtype: 'invalid_argument', message, ...(param ? { param } : {}) }, 2);
 const apiFailure = (code, message, extra = {}) => errorOut({ type: 'api', subtype: 'unknown', code, message, ...extra }, 1);
+const simulatedFailure = (cfg) => {
+  if (cfg.missingBotScopes) {
+    apiFailure(99991672, 'Access denied. One of the following scopes is required: [im:message, im:chat:read] RAW_STDERR_SENTINEL_SCOPE_SECRET');
+    return true;
+  }
+  if (cfg.invalidCredentials) {
+    apiFailure(99991663, 'invalid app_id or app_secret RAW_STDERR_SENTINEL_CRED_SECRET');
+    return true;
+  }
+  if (cfg.unreachableEndpoint) {
+    fail('dial tcp open.feishu.cn:443: connect: connection refused (ECONNREFUSED) RAW_STDERR_SENTINEL_NET_SECRET');
+    return true;
+  }
+  if (cfg.rateLimited) {
+    apiFailure(99991400, 'HTTP 429 frequency limit exceeded RAW_STDERR_SENTINEL_RATE_SECRET');
+    return true;
+  }
+  if (cfg.notLoggedIn) {
+    fail('user not logged in: login required RAW_STDERR_SENTINEL_AUTH_SECRET');
+    return true;
+  }
+  return false;
+};
 
 const c = config();
 
@@ -86,6 +109,7 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   process.stdout.write('Open https://example.invalid/authorize?fixture=login to confirm your identity.\n');
   const finish = () => {
     const latest = config();
+    if (simulatedFailure(latest)) return;
     if (latest.loginExit) { fail(); process.exitCode = latest.loginExit; return; }
     const user = { userAvailable: latest.loginNoUser !== true, openId: latest.loginOpenId ?? latest.openId ?? 'ou_owner' };
     writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, ...user }));
@@ -98,6 +122,7 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   process.stdout.write('Open https://example.invalid/authorize?fixture=loopx-workbench to create the bot.\n');
   const finish = () => {
     const latest = config();
+    if (simulatedFailure(latest)) return;
     if (latest.setupExit) { fail(); return; }
     writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, configured: true }));
     output({ configured: true });

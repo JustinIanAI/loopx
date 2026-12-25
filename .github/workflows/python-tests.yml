@@ -504,6 +504,15 @@ jobs:
           test -f node_modules/@botiverse/oar/package.json
           python -m pytest -q tests/test_workbench_cli.py::test_upgraded_workbench_service_creates_one_session_on_the_shared_core
 
+      - name: Verify Feishu setup matrix and Core onboarding contracts (warn-only)
+        if: matrix.shard == 1
+        continue-on-error: true
+        run: |
+          npm ci --prefix apps/workbench --workspace @loopx/workbench-daemon --ignore-scripts
+          npm --prefix apps/workbench/packages/daemon exec -- tsx --import ./test/home-env.mjs --test test/feishu-setup-matrix.test.ts
+          python -m pytest -q tests/extensions/test_lark_app_setup.py tests/extensions/test_feishu_onboarding_contracts.py
+          node --test apps/workbench/packages/e2e/scorecard.test.mjs
+
       - name: Type-check the TypeScript Effect core
         if: matrix.shard == 1
         run: npm run typecheck:control-plane

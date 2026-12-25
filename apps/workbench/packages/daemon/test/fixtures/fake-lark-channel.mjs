@@ -10,7 +10,14 @@ const arg = name => args[args.indexOf(name) + 1];
 const optional = name => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
 await new Promise(r => setTimeout(r, (config.delays ?? {})[key] ?? config.delay ?? 0));
 if (args[0] === '--help') { console.log('Readonly Lark fixture'); process.exit(0); }
-if (key === 'auth status') { console.log(JSON.stringify({ identities: { user: { available: config.loggedIn !== false, status: 'needs_refresh', openId: config.identity ?? 'ou_self' } } })); process.exit(0); }
+if (key === 'auth status') {
+  if (config.missingBotScopes) { console.error('code=99991672 Access denied. One of the following scopes is required: [im:message] RAW_STDERR_SENTINEL_SCOPE_SECRET'); process.exit(1); }
+  if (config.invalidCredentials) { console.error('code=99991663 invalid app_id or app_secret RAW_STDERR_SENTINEL_CRED_SECRET'); process.exit(1); }
+  if (config.unreachableEndpoint) { console.error('dial tcp open.feishu.cn:443: connect: connection refused (ECONNREFUSED) RAW_STDERR_SENTINEL_NET_SECRET'); process.exit(1); }
+  if (config.rateLimited) { console.error('code=99991400 HTTP 429 frequency limit exceeded RAW_STDERR_SENTINEL_RATE_SECRET'); process.exit(1); }
+  console.log(JSON.stringify({ identities: { user: { available: config.loggedIn !== false, status: 'needs_refresh', openId: config.identity ?? 'ou_self' } } }));
+  process.exit(0);
+}
 if (key === 'event consume') {
   const mode = config.realtime ?? {};
   if (arg('--as') !== (args[2].startsWith('im.') ? 'bot' : 'user')) throw new Error('Wrong event identity');
