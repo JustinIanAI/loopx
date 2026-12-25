@@ -536,8 +536,9 @@ def _process_managed_session(
     failures: dict[str, tuple[int, str]],
     witnesses: dict[str, _WitnessRecord],
     changed: list[dict[str, object]],
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> None:
-    from .steward_managed_mode import ManagedSessionTurn
+    from .steward_managed_mode import ManagedContinuationPaused, ManagedSessionTurn
 
     session_id, managed_agent_id = str(session["session_id"]), session.get("managed_agent_id")
     key, deferred = "session." + session_id, "stagger." + session_id
@@ -598,7 +599,7 @@ def _process_managed_session(
 
         cache.pop(deferred, None)
         try:
-            accepted = advance_idle_session(service, request["actor"])
+            accepted = advance_idle_session(service, request["actor"], cancelled=cancelled)
             wctx.clear(goal_fail_key)
             if accepted is not None:
                 launching.add(launch_resource(controller.store, session))
@@ -607,6 +608,9 @@ def _process_managed_session(
                 return
             if continuation_status(controller, session)["state"] == "eligible":
                 record_check(controller, session_id, "no_new_work")
+        except ManagedContinuationPaused:
+            # Preserve the owner's pause or subsequent resume without adding a failure backoff.
+            pass
         except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
             from ...hosts.errors import CodexChatAgentError
 
@@ -729,7 +733,8 @@ def pump_managed_session_monitors(
             # Defer only its Session, before recording any admission evidence.
             with session_owner(controller, session_id):
                 _process_managed_session(controller, session, launching=launching,
-                                         cache=cache, failures=failures, witnesses=witnesses, changed=changed)
+                                         cache=cache, failures=failures, witnesses=witnesses,
+                                         changed=changed, cancelled=cancelled)
             wctx.clear(admit_fail_key)
         except ChatTurnAcceptanceUnavailableError:
             reconcile_draining_peer_inbox(

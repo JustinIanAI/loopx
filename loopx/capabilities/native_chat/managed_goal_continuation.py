@@ -1,6 +1,7 @@
 """Wake original opted-in conversations using the existing Core admission and worker."""
 from __future__ import annotations
 
+import copy
 import time
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import nullcontext
@@ -28,8 +29,10 @@ from .managed_material_review_recovery import (
     MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE as MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE,
     MAX_MATERIAL_REVIEW_RECOVERY_ATTEMPTS as MAX_MATERIAL_REVIEW_RECOVERY_ATTEMPTS,
     MaterialReviewRecoveryExhaustedError,
+    _is_journal_verified_zero_write_host_failure as _is_journal_verified_zero_write_host_failure,
     _is_non_retryable_material_review_failure as _is_non_retryable_material_review_failure,
     _is_zero_write_material_review_failure as _is_zero_write_material_review_failure,
+    _material_review_page_has_zero_side_effects,
     _material_review_recovery_notice_id as _material_review_recovery_notice_id,
     _past_material_review_recovery_cooldown,
     _record_material_review_recovery_exhausted_notice as _record_material_review_recovery_notice_impl,
@@ -89,9 +92,11 @@ _IDLE_MATERIAL_REVIEW_ACTIONS = frozenset({"terminal_no_followup", "monitor_quie
 
 def _resolve_material_review_operation_id(
     store: Any, session: str, page_ref: str, *, now: float | None = None,
+    zero_inbox_effects_fn: Callable[[], bool] | None = None,
 ) -> str | None:
     return _resolve_material_review_operation_id_impl(
         store, session, page_ref, now=now, cooldown_fn=_past_material_review_recovery_cooldown,
+        zero_inbox_effects_fn=zero_inbox_effects_fn,
     )
 
 
@@ -179,7 +184,18 @@ def _submit_idle_replan(
     if not page_ref:
         return None
     try:
-        operation = _resolve_material_review_operation_id(service.store, session, page_ref)
+        operation = _resolve_material_review_operation_id(
+            service.store,
+            session,
+            page_ref,
+            zero_inbox_effects_fn=lambda: _material_review_page_has_zero_side_effects(
+                service,
+                actor,
+                page_ref=page_ref,
+                drain_limit=drain_limit,
+                goal_source_fn=native_goal_source,
+            ),
+        )
     except MaterialReviewRecoveryExhaustedError as exc:
         notice_id = _record_material_review_recovery_exhausted_notice(
             service,
@@ -226,6 +242,9 @@ def should_wake_managed_continuation(
     return turn.get("_automatic_continuation") is True or not automatic_advancement(turn)
 
 
+_BoundDecisionSnapshotCache = dict[tuple[Path, Path, str, str], tuple[dict[str, Any], Mapping[str, Any]]]
+
+
 def _bound_continuation_decision(
     controller: Any,
     *,
@@ -236,6 +255,7 @@ def _bound_continuation_decision(
     allowed_reply_routes: Sequence[str],
     include_goal_ref: bool = False,
     host_override: str | None = None,
+    snapshot_cache: _BoundDecisionSnapshotCache | None = None,
 ) -> Mapping[str, Any] | None:
     """Build a read-only Turn-scoped native admission decision for the candidate next step."""
     if getattr(controller, "registry_path", None) is None:
@@ -259,15 +279,26 @@ def _bound_continuation_decision(
         if isinstance(raw_workspace, (str, Path)) and str(raw_workspace).strip()
         else None
     )
-    status = collect_status(
-        registry_path=registry_path,
-        runtime_root_override=str(runtime_root),
-        limit=AUTONOMOUS_REPLAN_PERIODIC_LOOKBACK,
-        goal_id=goal_id,
-        agent_lane_id=agent_id,
-        available_capabilities=None,
-        include_presentation_projections=False,
-    )
+    cache_key = (registry_path, runtime_root, goal_id, agent_id)
+    cached = snapshot_cache.get(cache_key) if snapshot_cache is not None else None
+    if cached is not None:
+        status = copy.deepcopy(cached[0])
+        admission_inputs = dict(cached[1])
+    else:
+        status = collect_status(
+            registry_path=registry_path,
+            runtime_root_override=str(runtime_root),
+            limit=AUTONOMOUS_REPLAN_PERIODIC_LOOKBACK,
+            goal_id=goal_id,
+            agent_lane_id=agent_id,
+            available_capabilities=None,
+            include_presentation_projections=False,
+        )
+        admission_inputs = live_admission_inputs(
+            registry_path=registry_path, runtime_root=runtime_root, goal_id=goal_id, agent_id=agent_id,
+        )
+        if snapshot_cache is not None:
+            snapshot_cache[cache_key] = (copy.deepcopy(status), dict(admission_inputs))
     return build_live_quota_should_run_decision(
         status,
         inline_goal_source=not include_goal_ref,
@@ -288,9 +319,7 @@ def _bound_continuation_decision(
         scheduler_execution_context=scheduler_execution_context_for_turn(
             host=host_override or managed_session_host_for_session(session), execution_mode="isolated-headless"
         ),
-        **live_admission_inputs(
-            registry_path=registry_path, runtime_root=runtime_root, goal_id=goal_id, agent_id=agent_id,
-        ),
+        **admission_inputs,
     )
 
 
@@ -439,7 +468,11 @@ def _next_advancement(
             continue
         operation = f"{base}{ADVANCEMENT_PROGRESS_STEP_PREFIX}{step}" if step else base
         cache: dict[str, Mapping[str, object] | None] = {}
-        candidate_operation = resolve_advancement_attempt_id(store, actor, operation, cache=cache, controller=controller)
+        past = index is not None and index.has_later_attempt(base, step)
+        probe = None if past else recover
+        candidate_operation = resolve_advancement_attempt_id(
+            store, actor, operation, cache=cache, controller=controller, recheck=probe if choices else None,
+        )
         if candidate_operation is not None:
             if index is not None and index.missing_attempt_is_gap(base, step, candidate_operation):
                 return None  # A previously discovered successor disappeared.
@@ -458,27 +491,24 @@ def _next_advancement(
             if index is not None and index.has_later_quota_retry(operation, latest_op):
                 return None  # The contiguous read stopped before a recorded retry.
         if latest is not None and latest is cache.get(operation):
-            if recover is not None:
-                # Re-read an existing retry even in the prefix, but never probe
-                # already advanced slots for a fresh dispatch or current failure.
-                past = index is not None and index.has_later_attempt(base, step)
-                retry, latest = retry_candidate(store, actor, operation, latest, None if past else recover)
-                if retry is not None:
-                    if index is not None and index.missing_attempt_is_gap(base, step, retry):
-                        return None
-                    candidate_operation = retry
-                    if not attempts:
-                        return retry
-                    break
-                client_id = latest.get("client_turn_id")
-                if isinstance(client_id, str) and client_id.startswith("managed."):
-                    latest_op = client_id.removeprefix("managed.")
+            # Read persisted retries even when binding a choice. Only the idle
+            # pump can offer a missing attempt, never a read-only recheck.
+            retry, latest = retry_candidate(store, actor, operation, latest, probe)
+            if retry is not None:
+                if index is not None and index.missing_attempt_is_gap(base, step, retry):
+                    return None
+                candidate_operation = retry
+                if not attempts:
+                    return retry
+                break
+            client_id = latest.get("client_turn_id")
+            if isinstance(client_id, str) and client_id.startswith("managed."):
+                latest_op = client_id.removeprefix("managed.")
             if latest_op == operation:
                 due_ms = quota_cooldown_due_ms(latest)
                 if controller is not None and due_ms is not None and due_ms > time.time_ns() // 1_000_000:
                     record_check(controller, actor["session_id"], "scheduled", next_eligible_at_ms=due_ms, **(drift_facts or {}))
-        if latest is not None and latest_op != operation and quota_recover is not None:
-            past = index is not None and index.has_later_attempt(base, step)
+        if latest is not None and quota_recover is not None and (latest_op != operation or not choices):
             quota_retry = None if past else quota_recover(operation, latest_op, latest)
             if quota_retry is not None:
                 if index is not None and index.missing_attempt_is_gap(base, step, quota_retry):
@@ -521,7 +551,7 @@ def _next_advancement(
             result = recovered_bound_repair(controller, turn)
         slot = f"{base}{ADVANCEMENT_PROGRESS_STEP_PREFIX}{slots[i]}" if slots[i] else base
         substituted = False
-        if choices and controller is not None and first is turn and (
+        if choices and controller is not None and (
             result is None or (max_turns is None and result.get("result_kind") == "repair_required")
         ):
             later = progress_after_failed_choice(controller, store, actor, choices, slot, turn, following, index=index)
@@ -601,11 +631,15 @@ def _next_advancement(
                 if (decision.get("selected_todo") or {}).get("todo_id") != final_todo:
                     from .managed_route import reviewed_after_wait
 
-                    # A settled review can nominate retained work again. It
-                    # never replaces the bound Quota check or the stop proof.
-                    if receipt is None or (receipt.result_kind == "wait" and reviewed_after_wait(
+                    # A malformed host reply is not an external dependency. Allow one
+                    # bound recheck without waiting for an unrelated review. The usual
+                    # journal, cooldown and Quota checks still decide eligibility.
+                    incomplete = (proof.get("incomplete_result") is True
+                                  and not proof.get("delivered_live_steer")
+                                  and (len(executions) == 1 or executions[-2].get("result_kind") != "wait"))
+                    if receipt is None or (receipt.result_kind == "wait" and (incomplete or reviewed_after_wait(
                         store, controller, actor, index, final_turn, final_todo,
-                    )):
+                    ))):
                         candidate = recheck(final_todo)
                         if not candidate:
                             return
@@ -743,6 +777,7 @@ def _alternative_workspace_repair(
             ))):
         return None
     rows = native_agent_todos(service.controller, actor)
+    snapshots: _BoundDecisionSnapshotCache = {}
     for candidate in _candidates(rows, actor["agent_id"], guard).values():
         if candidate["todo_id"] == selected.get("todo_id") or not peer_candidate_requires_worktree(candidate):
             continue
@@ -750,6 +785,7 @@ def _alternative_workspace_repair(
         preview = _bound_continuation_decision(
             service.controller, actor=actor, session=session, todo_id=tid,
             turn_instance_id="managed-session." + advancement_turn_id(candidate), allowed_reply_routes=routes,
+            snapshot_cache=snapshots,
         ) or {}
         eligibility = (preview.get("automation_cadence_readback") or {}).get("eligibility") or {}
         if (preview.get("effective_action") == EffectiveAction.AGENT_WORKSPACE_REPAIR.value
@@ -837,7 +873,12 @@ def check_continuation(service: Any, actor: dict[str, Any], routes: Sequence[str
     raise ValueError("workspace admission did not converge")
 
 
-def advance_idle_session(service: ManagedSessionTurn, actor: dict[str, Any]) -> dict[str, Any] | None:
+def advance_idle_session(
+    service: ManagedSessionTurn,
+    actor: dict[str, Any],
+    *,
+    cancelled: Callable[[], bool] = lambda: False,
+) -> dict[str, Any] | None:
     agent = actor["agent_id"]
     session = actor["session_id"]
     session_row = service.store.load_session(session) or {}
@@ -1004,10 +1045,13 @@ def advance_idle_session(service: ManagedSessionTurn, actor: dict[str, Any]) -> 
             **drift_facts,
         )
 
+    decision_snapshots: _BoundDecisionSnapshotCache = {}
+
     def decision_for(todo_id: str, turn_id: str) -> Mapping[str, Any] | None:
         return _bound_continuation_decision(
             service.controller, actor=actor, session=session_row,
             todo_id=todo_id, turn_instance_id=turn_id, allowed_reply_routes=effective_reply_routes,
+            snapshot_cache=decision_snapshots,
         )
 
     activity = session_row.get("last_activity_at")
@@ -1063,6 +1107,8 @@ def advance_idle_session(service: ManagedSessionTurn, actor: dict[str, Any]) -> 
     offers: dict[str, str] = {}
     select = not displaced and len(rows) > 1 and action_portfolio_requires_explicit_selection(guard)
     for row in rows:
+        if cancelled():
+            return None
         tid = str(row["todo_id"])
         candidate = _resolve_managed_advancement_operation_id(
             service.store, actor, row, revision=revisions[tid], on_wait=retained_wait,
@@ -1081,6 +1127,8 @@ def advance_idle_session(service: ManagedSessionTurn, actor: dict[str, Any]) -> 
         return idle_delegation_replan()
 
     while len(offers) > 1:
+        if cancelled():
+            return None
         choices = {tid: revisions[tid] for tid in offers}
         followup: dict[str, Any] = {}
 

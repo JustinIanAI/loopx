@@ -651,8 +651,8 @@ function unboundSelection(prior: JsonObject, request: JsonObject, basis: JsonObj
       || !Object.keys(event).every(k => ["ok", "schema_version", "mode", "effects", "effects_scope",
         "agent_selection", "error_code", "quota_reset_seconds", "selection_required", "turn_instance_id", "replayed",
         "turn_start_capability_hook_dispatch"].includes(k))
-      || !repeatableTurnStart(event,
-        completed && choice.host_invoked === false && effects.state_written === true))
+      || !(repeatableTurnStart(event, completed && choice.host_invoked === false && effects.state_written)
+        || (completed && event.error_code === "action_selection_required" && repeatableTurnStart(event, true))))
     return false;
   const unselected = event.selection_required === undefined && event.turn_instance_id === undefined;
   if (choice.host_invoked === false) {
@@ -665,6 +665,30 @@ function unboundSelection(prior: JsonObject, request: JsonObject, basis: JsonObj
         || (interrupted && event.error_code === "interrupted"))
       || event.error_code === "action_selection_required" && event.selection_required === true
         && event.turn_instance_id === request.turn_instance_id);
+}
+
+/** The same failed worker receipt and ledger must qualify for both
+ * direct retries and a new choice following a rejected selector. */
+function quotaWorkerRefusal(
+  actor: JsonObject, todoId: string, result: JsonObject, basis: JsonObject,
+): boolean {
+  const receipt = jsonObject(result.receipt), lineage = jsonObject(receipt?.lineage);
+  const eligibility = jsonObject(receipt?.commit_eligibility);
+  const inspection = jsonObject(basis.inspection), recorded = jsonObject(inspection?.recorded_effects);
+  return repeatableTurnStart(result, true) && isQuotaExhaustedHostFailure(result)
+    && result.quota_slot_spend_count === 0
+    && typeof result.resume_turn_key === "string" && ENVELOPED_SHA256_PATTERN.test(result.resume_turn_key)
+    && receipt?.turn_key === result.resume_turn_key && receipt.status === "failed"
+    && receipt.result_kind === "host_failure" && receipt.failed_phase === "host_execute"
+    && isDeepStrictEqual(receipt.completed_phases, [])
+    && eligibility?.writeback === false && eligibility.quota_spend === false && eligibility.scheduler_ack === false
+    && lineage !== null && lineage.goal_id === actor.goal_id && lineage.agent_id === actor.agent_id && lineage.todo_id === todoId
+    && basis.journal === "zero_write"
+    && inspection?.schema_version === "loopx_turn_journal_inspection_v1" && inspection.ok === true
+    && inspection.journal_consistent === true && inspection.journal_status === "failed"
+    && inspection.goal_matches === true && inspection.owner_matches === true && inspection.turn_key_matches === true
+    && isDeepStrictEqual(inspection.completed_phases, [])
+    && recorded?.state_written === false && recorded.quota_spent === false && recorded.scheduler_acknowledged === false;
 }
 
 /** Both selectors must pass their own admission checks. The remaining
@@ -680,6 +704,20 @@ function selectionRetry(session: JsonObject, request: JsonObject, prior: JsonObj
       || source.origin !== "native_loopx" || source.client_turn_id !== "managed." + instance.slice("managed-session.".length)
       || end === null || start === null || end >= start) return false;
   const original = {...request, turn_instance_id: instance};
+  if (source.response !== undefined) {
+    const result = jsonObject(jsonObject(source.response)?.native_loopx);
+    const choice = jsonObject(result?.agent_selection), effects = jsonObject(result?.effects);
+    const actor = jsonObject(request.actor), choices = jsonObject(request.advancement_choices);
+    return sameRequest && isDeepStrictEqual(source.loopx_request, original)
+      && source.automatic_advancement === true && source.delta_count === 0
+      && jsonObject(basis.selection_event)?.error_code === "action_selection_required"
+      && !!result && repeatableFailure(source, result) && result.replayed === false
+      && effects?.state_written === false && effects.host_invoked === true
+      && effects.quota_spent === false && effects.scheduler_acknowledged === false
+      && choice?.host_invoked === true && typeof choice.todo_id === "string"
+      && !!choices && Object.hasOwn(choices, choice.todo_id) && !!actor
+      && quotaWorkerRefusal(actor, choice.todo_id, result, source);
+  }
   if (sameRequest) {
     return sameWorkAfterHandoff(session, original, source, start)
       || (basis.selection_quota_recovery === true && isDeepStrictEqual(source.loopx_request, original));
@@ -957,6 +995,9 @@ function quotaRecoveryAttempt(
   const ordinal = Number(numbered?.[2] ?? 0);
   const choices = request.advancement_choices !== undefined;
   const refusedReview = review && numbered !== null && refusedReviewStart(prior, basis.journal);
+  // The ordinary precommit path handles clean primary attempts. Local hook
+  // writes need the same journal inspection as later quota retries.
+  const primary = !review && !numbered && !preliminary;
   if (review) {
     if (choices || request.material_review_page_ref !== undefined
         || basis.pre_dispatch_recovery !== true
@@ -966,14 +1007,16 @@ function quotaRecoveryAttempt(
     }
   } else {
     const task = /^advancement\.(choice\.)?[a-f0-9]{40}(?:\.progress\.[1-9][0-9]*)?$/u.exec(slot);
-    if (!task || (!numbered && !preliminary) || Boolean(task[1]) !== choices) return {retry_allowed: false};
+    if (!task || Boolean(task[1]) !== choices) return {retry_allowed: false};
+    if (primary && (choices || !sameRequest || basis.pre_dispatch_recovery === true
+        || effects?.state_written !== true)) return {retry_allowed: false};
   }
   // A review can fail on its first preparation. Tasks exhaust their short retries first.
-  const firstAttempt = review ? 1 : preliminary?.[2] === "precommit-retry.admission-retry" ? 3 : 2;
+  const firstAttempt = review || primary ? 1 : preliminary?.[2] === "precommit-retry.admission-retry" ? 3 : 2;
   const quotaAttempt = firstAttempt + ordinal;
   if (!Number.isSafeInteger(quotaAttempt)
       || (basis.quota_attempt !== undefined && basis.quota_attempt !== quotaAttempt)) return {retry_allowed: false};
-  const retryOperation = `${slot}.quota-retry.${ordinal + 1}`;
+  const retryOperation = primary ? `${slot}.precommit-retry` : `${slot}.quota-retry.${ordinal + 1}`;
   const afterDelay = (seconds: number) => {
     const dueMs = Number(completedMicros / 1000n) + seconds * 1000;
     return nowMs < dueMs
@@ -997,7 +1040,7 @@ function quotaRecoveryAttempt(
   if (prior.status !== "completed" || prior.error_code != null || prior.has_error === true
       || !result || result.ok !== false || result.schema_version !== "loopx_turn_execution_v0"
       || result.mode !== "run_once" || (result.replayed != null && result.replayed !== false)
-      || !effects || effects.state_written !== false || effects.quota_spent !== false
+      || !effects || (choices && effects.state_written !== false) || effects.quota_spent !== false
       || effects.scheduler_acknowledged !== false) {
     return {retry_allowed: false};
   }
@@ -1008,25 +1051,10 @@ function quotaRecoveryAttempt(
       && unboundSelection(prior, request, basis, false)
       && (event?.error_code === "quota_exhausted" || basis.selection_quota_exhausted === true);
   } else if (typeof request.todo_id === "string" && !!request.todo_id) {
-    const receipt = jsonObject(result.receipt), lineage = jsonObject(receipt?.lineage);
-    const eligibility = jsonObject(receipt?.commit_eligibility);
-    const inspection = jsonObject(basis.inspection), recorded = jsonObject(inspection?.recorded_effects);
-    qualified = repeatableTurnStart(result) && isQuotaExhaustedHostFailure(result)
+    qualified = result.agent_selection == null && quotaWorkerRefusal(actor, request.todo_id, result, basis)
+      && (effects.state_written === false || (effects.host_invoked === true && result.replayed === false))
       && (sameRequest || (effects.host_invoked === true && result.replayed === false
-        && boundQuotaHandoff(session, request, prior, nowMs)))
-      && result.quota_slot_spend_count === 0 && result.agent_selection == null
-      && typeof result.resume_turn_key === "string" && ENVELOPED_SHA256_PATTERN.test(result.resume_turn_key)
-      && receipt?.turn_key === result.resume_turn_key && receipt.status === "failed"
-      && receipt.result_kind === "host_failure" && receipt.failed_phase === "host_execute"
-      && isDeepStrictEqual(receipt.completed_phases, [])
-      && eligibility?.writeback === false && eligibility.quota_spend === false && eligibility.scheduler_ack === false
-      && lineage !== null && lineage.goal_id === actor.goal_id && lineage.agent_id === actor.agent_id && lineage.todo_id === request.todo_id
-      && basis.journal === "zero_write"
-      && inspection?.schema_version === "loopx_turn_journal_inspection_v1" && inspection.ok === true
-      && inspection.journal_consistent === true && inspection.journal_status === "failed"
-      && inspection.goal_matches === true && inspection.owner_matches === true && inspection.turn_key_matches === true
-      && isDeepStrictEqual(inspection.completed_phases, [])
-      && recorded?.state_written === false && recorded.quota_spent === false && recorded.scheduler_acknowledged === false;
+        && boundQuotaHandoff(session, request, prior, nowMs)));
   }
   if (!qualified) return {retry_allowed: false};
   return afterDelay(quotaCooldownSeconds(result, quotaAttempt));
