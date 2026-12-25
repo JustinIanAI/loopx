@@ -10,6 +10,7 @@ import { larkProcess } from './channels/lark.js';
 import { turnAnswer } from './coordination.js';
 import { HttpError } from './errors.js';
 import type { StoredEvent } from './events.js';
+import { classifyFeishuSetupDiagnostic } from './feishu-setup-diagnostics.js';
 import {
   approvalOptionLabel,
   buildAnswerCard,
@@ -804,7 +805,11 @@ export class FeishuChat {
       const cancelled = this.setupChild !== child;
       this.setupChild = null;
       if (cancelled || this.stopped) return;
-      if (code !== 0) { this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind }; return; }
+      if (code !== 0) {
+        const diagnostic = classifyFeishuSetupDiagnostic(text, 'cli_failed');
+        this.setup = { state: 'failed', url: null, reason: diagnostic.code, kind };
+        return;
+      }
       void this.identity().then(after => {
         if (!after.configured || kind === 'login' && !after.user) { this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind }; return; }
         // The person who approved is the one the bot should listen to; signing in again is a deliberate change of owner.
