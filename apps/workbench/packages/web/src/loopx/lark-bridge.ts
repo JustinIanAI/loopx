@@ -5,7 +5,7 @@
  * - `/api/loopx/api/chat/lark/private-conversations/managed-steward/monitor` (steward periodic monitor)
  * - `/api/loopx/api/chat/lark/private-conversations/managed-steward/report` (steward periodic report)
  * - `/api/loopx/api/chat/lark/connections` (Goal group/topic connections)
- * - `/api/loopx/api/chat/lark/apps?verify=false`, `/api/loopx/api/chat/projects`, `/api/loopx/api/chat/capabilities`
+ * - `/api/loopx/api/chat/lark/apps?verify=true` (fallback `verify=false`), `/api/loopx/api/chat/lark/app-setups`, `/api/loopx/api/chat/projects`, `/api/loopx/api/chat/capabilities`
  *
  * Every mutation confirms the outcome via Core readback and never retries a failed write automatically.
  */
@@ -213,11 +213,20 @@ export interface LarkBridgeSnapshot {
 
 export interface LarkAppOption {
   appRef: string;
+  appId?: string | null;
   label: string;
   brand: string;
   active: boolean;
   ready: boolean;
   healthErrorCode: string | null;
+}
+
+export interface LarkAppSetupSnapshot {
+  setupId: string;
+  status: 'starting' | 'waiting_for_feishu' | 'ready' | 'failed' | 'cancelled' | string;
+  appRef: string;
+  verificationUrl: string | null;
+  error: string | null;
 }
 
 export interface LarkProjectOption {
@@ -839,12 +848,44 @@ export async function fetchLarkBridgeSnapshot(
   };
 }
 
+const LARK_APPS_VERIFY_TIMEOUT_MS = 8_000;
+const LARK_APP_SETUPS_PATH = '/api/chat/lark/app-setups';
+
+async function fetchLarkAppsWithVerifyFallback(
+  token: string | undefined,
+  signal?: AbortSignal,
+  verifyTimeoutMs = LARK_APPS_VERIFY_TIMEOUT_MS,
+): Promise<unknown> {
+  const verifyController = new AbortController();
+  let timedOut = false;
+  const onParentAbort = () => verifyController.abort(signal?.reason);
+  if (signal?.aborted) {
+    verifyController.abort(signal.reason);
+  } else {
+    signal?.addEventListener('abort', onParentAbort, { once: true });
+  }
+  const timer = setTimeout(() => {
+    timedOut = true;
+    verifyController.abort(new Error('lark_apps_verify_timeout'));
+  }, verifyTimeoutMs);
+  try {
+    return await callBridge<unknown>(token, '/api/chat/lark/apps?verify=true', { signal: verifyController.signal });
+  } catch (err) {
+    if (signal?.aborted || !timedOut) throw err;
+    return await callBridge<unknown>(token, '/api/chat/lark/apps?verify=false', { signal });
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onParentAbort);
+  }
+}
+
 export async function fetchLarkBridgeOptions(
   token: string | undefined,
   signal?: AbortSignal,
+  opts?: { verifyTimeoutMs?: number },
 ): Promise<LarkBridgeOptions> {
   const [appsRes, projectsRes, capsRes] = await Promise.allSettled([
-    callBridge<unknown>(token, '/api/chat/lark/apps?verify=false', { signal }),
+    fetchLarkAppsWithVerifyFallback(token, signal, opts?.verifyTimeoutMs),
     callBridge<unknown>(token, '/api/chat/projects', { signal }),
     callBridge<unknown>(token, '/api/chat/capabilities', { signal }),
   ]);
@@ -891,6 +932,7 @@ export async function fetchLarkBridgeOptions(
       if (!appRef) return [];
       return [{
         appRef,
+        appId: str(r.app_id) ?? str(r.appId),
         label: str(r.label) ?? appRef,
         brand: str(r.brand) ?? 'lark',
         active: r.active === true,
@@ -914,6 +956,69 @@ export async function fetchLarkBridgeOptions(
     larkCliAvailable,
     larkCliErrorCode,
   };
+}
+
+function parseLarkAppSetup(raw: unknown): LarkAppSetupSnapshot {
+  const r = rec(raw);
+  return {
+    setupId: str(r.setup_id) ?? '',
+    status: str(r.status) ?? 'starting',
+    appRef: str(r.app_ref) ?? '',
+    verificationUrl: str(r.verification_url),
+    error: str(r.error),
+  };
+}
+
+export async function startLarkAppSetup(
+  token: string | undefined,
+  input: { appRef: string; brand?: 'feishu' | 'lark' },
+  signal?: AbortSignal,
+  hostId?: string | null,
+): Promise<LarkAppSetupSnapshot> {
+  const raw = await callBridge<unknown>(
+    token,
+    LARK_APP_SETUPS_PATH,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        app_ref: input.appRef,
+        brand: input.brand ?? 'feishu',
+      }),
+      signal,
+    },
+    hostId,
+  );
+  return parseLarkAppSetup(raw);
+}
+
+export async function getLarkAppSetup(
+  token: string | undefined,
+  setupId: string,
+  signal?: AbortSignal,
+  hostId?: string | null,
+): Promise<LarkAppSetupSnapshot> {
+  const raw = await callBridge<unknown>(
+    token,
+    `${LARK_APP_SETUPS_PATH}/${encodeURIComponent(setupId)}`,
+    { method: 'GET', signal },
+    hostId,
+  );
+  return parseLarkAppSetup(raw);
+}
+
+export async function cancelLarkAppSetup(
+  token: string | undefined,
+  setupId: string,
+  signal?: AbortSignal,
+  hostId?: string | null,
+): Promise<LarkAppSetupSnapshot> {
+  const raw = await callBridge<unknown>(
+    token,
+    `${LARK_APP_SETUPS_PATH}/${encodeURIComponent(setupId)}`,
+    { method: 'DELETE', signal },
+    hostId,
+  );
+  return parseLarkAppSetup(raw);
 }
 
 export async function readBridgeSettings(token: string | undefined, signal?: AbortSignal, hostId?: string | null) {

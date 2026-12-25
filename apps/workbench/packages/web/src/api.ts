@@ -1331,6 +1331,8 @@ export interface FeishuStatus {
   cli: boolean;
   /** Whether the dedicated bot (profile) exists; until then the page only offers to create it. */
   configured: boolean;
+  /** The configured Feishu app ID (`cli_*`), when known. */
+  appId?: string | null;
   botReady: boolean;
   realtime: FeishuRealtime;
   profile?: string | null;
