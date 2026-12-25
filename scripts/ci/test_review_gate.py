@@ -200,7 +200,9 @@ class GateTests(unittest.TestCase):
         self.assertEqual(cleanup["permissions"],
                          {"actions": "write", "contents": "read", "pull-requests": "read"})
         self.assertEqual(len(cleanup["steps"]), 1)
-        self.assertEqual(cleanup["steps"][0]["uses"], "actions/github-script@v8")
+        self.assertRegex(
+            cleanup["steps"][0]["uses"], r"^actions/github-script@[0-9a-f]{40}$"
+        )
         for name, job in jobs.items():
             if "always()" in job.get("if", "") and name != "merge-gate":
                 self.assertIn("needs.changes.outputs.", job["if"])

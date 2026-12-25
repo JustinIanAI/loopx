@@ -127,9 +127,13 @@ class WindowsLaneCoverageTests(unittest.TestCase):
         restore_index, restore = by_name["Restore the primary Windows Node runtime"]
         self.assertLess(setup_index, test_index)
         self.assertLess(test_index, restore_index)
-        self.assertEqual(setup["uses"], "actions/setup-node@v6")
+        self.assertRegex(
+            setup["uses"], r"^actions/setup-node@[0-9a-f]{40}$"
+        )
         self.assertEqual(setup["with"]["node-version"], "24.21.0")
-        self.assertEqual(restore["uses"], "actions/setup-node@v6")
+        self.assertRegex(
+            restore["uses"], r"^actions/setup-node@[0-9a-f]{40}$"
+        )
         self.assertEqual(restore["with"]["node-version"], "24")
         self.assertIn("--basetemp", recovery["run"])
         for test in SETTLEMENT_RECOVERY_TESTS:

@@ -57,19 +57,19 @@ jobs:
       candidate-artifact-id: ${{ steps.candidate.outputs.artifact-id }}
     steps:
       - name: Check out release source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Set up the packaged TypeScript control-plane runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
 
@@ -418,7 +418,7 @@ jobs:
 
       - name: Upload release candidate pending browser qualification
         id: candidate
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
           path: dist
@@ -442,23 +442,23 @@ jobs:
       LOOPX_PERSONAL_WORKSPACE_SHARD: ${{ matrix.shard }}
     steps:
       - name: Check out the exact candidate source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ needs.prepare.outputs.product-commit }}
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
 
       - name: Download the unchanged release candidate
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           artifact-ids: ${{ needs.prepare.outputs.candidate-artifact-id }}
           path: dist
@@ -578,7 +578,7 @@ jobs:
           PY
 
       - name: Upload successful browser qualification
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-browser-${{ steps.receipt.outputs.shard-index }}
           # A rerun replaces only that partition; the original candidate id is retained.
@@ -617,23 +617,23 @@ jobs:
           test "$BROWSER_RESULT" = success
 
       - name: Check out the exact candidate source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.product-commit }}
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
 
       - name: Download the unchanged release candidate
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           artifact-ids: ${{ needs.prepare.outputs.candidate-artifact-id }}
           path: dist
 
       - name: Download browser qualification partitions
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: release-browser-*
           path: browser-qualification
@@ -709,7 +709,7 @@ jobs:
 
       - name: Attest release packages and checksum manifest
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: |
             dist/packages/*
@@ -718,7 +718,7 @@ jobs:
             dist/runtime/*
 
       - name: Upload validated release bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: loopx-${{ needs.prepare.outputs.release-tag }}
           path: dist
@@ -740,12 +740,12 @@ jobs:
       attestations: read
     steps:
       - name: Check out release source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.build.outputs.release-tag || inputs.tag }}
 
       - name: Check out reviewed publication tooling
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: publication-tooling
@@ -764,7 +764,7 @@ jobs:
             --commit "$(git rev-parse HEAD)"
 
       - name: Download validated release bundle
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: loopx-${{ needs.build.outputs.release-tag || inputs.tag }}
           path: dist
@@ -805,7 +805,7 @@ jobs:
       url: https://pypi.org/project/loopx/
     steps:
       - name: Download validated release bundle
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: loopx-${{ github.event.release.tag_name || inputs.tag }}
           path: dist

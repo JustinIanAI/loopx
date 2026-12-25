@@ -65,7 +65,7 @@ jobs:
     steps:
       - name: Verify pull request is still open and current
         id: pr_freshness
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         with:
           script: |
             if (context.eventName !== 'pull_request') {
@@ -99,15 +99,15 @@ jobs:
               return core.setOutput('active', 'false');
             }
             core.setOutput('active', 'true');
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pr_freshness.outputs.active == 'true'
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         if: steps.pr_freshness.outputs.active == 'true'
         with:
           python-version: "3.11"
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: steps.pr_freshness.outputs.active == 'true'
         with:
           node-version: "24"
@@ -119,6 +119,9 @@ jobs:
         run: |
           python -m unittest discover -s scripts/ci -p 'test_*.py'
           node --test scripts/ci/qualification_summary.test.ts
+      - name: Validate GitHub Actions SHA pinning
+        if: steps.pr_freshness.outputs.active == 'true'
+        run: python scripts/ci/check_workflow_action_pins.py
       - name: Classify the exact pull-request change
         id: classify
         if: steps.pr_freshness.outputs.active == 'true'
@@ -167,7 +170,7 @@ jobs:
                   + ". Normal PRs run fast static/contract/TS checks; Nightly schedule, main, merge_group, CI-policy/manifest edits and ci:full run full.\n"
               )
           PY
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.pr_freshness.outputs.active == 'true'
         with:
           name: ci-impact-plan
@@ -193,8 +196,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
       - name: Resolve legacy dashboard directory
@@ -206,7 +209,7 @@ jobs:
           else
             echo "dir=apps/presentation/dashboard" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -215,7 +218,7 @@ jobs:
       - run: python scripts/chat_bundle.py verify --source
       # Publish as soon as the bundle is built and verified so consumers start
       # in parallel with browser qualification; `checks` still requires it.
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
@@ -236,12 +239,12 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
       - name: Install checkout for Python-backed browser scenarios
@@ -257,7 +260,7 @@ jobs:
           else
             echo "dir=apps/presentation/dashboard" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -300,7 +303,7 @@ jobs:
         run: npm run smoke:remote-authority-inspection
       - name: Preserve synthetic remote task inspection views
         if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: remote-authority-inspection-${{ github.sha }}
           path: output/playwright/remote-authority-inspection/
@@ -308,7 +311,7 @@ jobs:
           retention-days: 7
       - name: Preserve synthetic original-task recovery views
         if: always() && matrix.shard == 2
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: task-revalidation-${{ github.sha }}
           path: |
@@ -339,10 +342,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
@@ -380,23 +383,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Set up the TypeScript Effect runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -464,21 +467,21 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Set up the qualified SQLite runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
           cache: npm
@@ -517,7 +520,7 @@ jobs:
           NODE_V8_COVERAGE="$PWD/coverage/v8" node --no-warnings --experimental-sqlite \
             --experimental-strip-types --test "${files[@]}"
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: typescript-v8-coverage-${{ matrix.shard }}
           path: coverage/v8/
@@ -530,14 +533,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci --ignore-scripts
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: typescript-v8-coverage-*
           path: coverage/shards
@@ -556,7 +559,7 @@ jobs:
             --exclude='loopx/control_plane/**/*.generated.ts' \
             --reporter=lcov --reporter=text --reports-dir=coverage/control-plane
       - name: Upload TypeScript control-plane coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: typescript-control-plane-coverage
           path: coverage/control-plane/lcov.info
@@ -575,14 +578,14 @@ jobs:
         shard: [1, 2, 3]
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
 
@@ -602,7 +605,7 @@ jobs:
           fi
 
       - name: Set up the qualified Node.js runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
           cache: npm
@@ -643,7 +646,7 @@ jobs:
           cp "${{ github.workspace }}/output/playwright/personal-workspace/acceptance-results.json" "${{ github.workspace }}/coverage/dashboard/acceptance-results.json"
 
       - name: Upload Dashboard coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashboard-coverage-${{ matrix.shard }}
           path: |
@@ -655,7 +658,7 @@ jobs:
 
       - name: Upload text document visual evidence
         if: always() && hashFiles('output/playwright/personal-workspace/document-*.png') != ''
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text-document-evidence-${{ matrix.shard }}
           path: output/playwright/personal-workspace/document-*.png
@@ -668,19 +671,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
       - run: npm ci --ignore-scripts
       - run: node --test scripts/ci/merge-dashboard-coverage.test.mjs scripts/ci/run-dashboard-coverage.test.mjs
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: dashboard-coverage-*
           path: coverage/dashboard-shards
       - name: Require every acceptance shard and merge source coverage
         run: node scripts/ci/merge-dashboard-coverage.mjs coverage/dashboard-shards coverage/dashboard
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dashboard-coverage
           path: coverage/dashboard/*.info
@@ -695,8 +698,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
       - name: Require the planned backend and Dashboard qualification
@@ -711,8 +714,8 @@ jobs:
     # The full suite runs under this exact Node version in typescript-core.
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
           cache: npm
@@ -740,8 +743,8 @@ jobs:
     # variance without dropping cases or changing individual test deadlines.
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "26"
           cache: npm
@@ -772,9 +775,9 @@ jobs:
       # same expected value instead of merely printing its own.
       snapshot_sha256: ${{ steps.digest.outputs.sha256 }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Restore the newest measured baseline
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .test_durations
           key: python-test-durations-${{ runner.os }}-${{ github.sha }}
@@ -811,7 +814,7 @@ jobs:
         # already expired, every retried shard failed at the download step and
         # the only recovery was a full new run. Seven days matches the bundle
         # and the per-shard measurement artifacts this job feeds.
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-durations-baseline
           path: .test_durations
@@ -849,19 +852,19 @@ jobs:
     steps:
       - name: Record job start time
         run: echo "LOOPX_SHARD_JOB_START_EPOCH=$(date -u +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -871,7 +874,7 @@ jobs:
           python -m pip install --disable-pip-version-check -e ".[test]"
           npm ci --ignore-scripts
       - name: Install uv for wheel tests
-        uses: astral-sh/setup-uv@v7
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
       - name: Prepare native shell isolation
         # Ubuntu 24.04 may need an executable-scoped userns profile for bwrap.
         # Do not disable AppArmor or the system-wide unprivileged-userns guard.
@@ -897,7 +900,7 @@ jobs:
         # (a cache saved mid-run, or branch-scoped visibility), and divergent
         # weights produce different partitions: some cases run twice, others
         # never run, while every shard still exits 0.
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         # Never fall back per shard. The producer always publishes an artifact
         # (`{}` when there is no history), so a shard that cannot fetch it has
         # lost the shared input the other five used. Continuing would split that
@@ -979,7 +982,7 @@ jobs:
           --cov-report=
       - name: Upload full-shard outcomes for selection audit
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-junit-${{ matrix.shard }}
           path: junit.xml
@@ -987,7 +990,7 @@ jobs:
           retention-days: 7
       - name: Upload the measured duration subset
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-durations-shard-${{ matrix.shard }}
           path: .test_durations.shard
@@ -996,14 +999,14 @@ jobs:
           retention-days: 7
       - name: Upload shard timeout and progress diagnostics
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-diagnostics-${{ matrix.shard }}
           path: ci-shard-diagnostics.json
           if-no-files-found: warn
           retention-days: 7
       - name: Upload shard coverage
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-${{ matrix.shard }}
           path: .coverage
@@ -1028,14 +1031,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Collect every shard duration subset
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: python-durations-shard-*
           path: durations
       - name: Collect the estimate this run split from
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: python-durations-baseline
           path: baseline
@@ -1049,7 +1052,7 @@ jobs:
           --previous baseline/.test_durations
           --output .test_durations
       - name: Save the merged baseline for later runs
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: .test_durations
           key: python-test-durations-${{ runner.os }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -1068,13 +1071,13 @@ jobs:
         run: |
           test "$CHECKS_RESULT" = success
           test "$SHARDS_RESULT" = success
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
       - run: python -m pip install --disable-pip-version-check -e ".[test]"
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: python-coverage-*
           path: coverage-shards
@@ -1089,7 +1092,7 @@ jobs:
           python -m coverage combine "${shards[@]}"
           python -m coverage report --fail-under=19.6
           python -m coverage xml -o coverage.xml
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-coverage-xml
           path: coverage.xml
@@ -1119,18 +1122,18 @@ jobs:
           - {suite: mutants, shard: 0}
           - {suite: installed, shard: 0}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
           cache-dependency-path: tests/requirements-stage2c-linux-py311.txt
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -1179,7 +1182,7 @@ jobs:
         run: python examples/shared-goal-authority-e2e/installed.py --artifact dist/*.tar.gz --report-json installed-sdist.json
       - name: Retain bounded acceptance evidence
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: stage2c-correctness-evidence-${{ matrix.suite }}-${{ matrix.shard }}
           include-hidden-files: true
@@ -1210,17 +1213,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
 
       - name: Set up Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
           cache: pip
@@ -1236,7 +1239,7 @@ jobs:
           fi
 
       - name: Set up the TypeScript Effect runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -1394,7 +1397,7 @@ jobs:
           tests/control_plane/test_quota_settlement.py::test_codex_app_windows_settlement_command_substitutes_powershell_turn
 
       - name: Set up the qualified SQLite runtime for settlement recovery
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
 
@@ -1407,7 +1410,7 @@ jobs:
           tests/control_plane/test_refresh_settle_turn.py::test_composed_settlement_keeps_commit_when_private_capture_is_unsupported
 
       - name: Restore the primary Windows Node runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -1529,7 +1532,7 @@ jobs:
           tests/test_local_state_migration.py::test_new_operation_does_not_accept_unrecorded_registry_newlines
 
       - name: Set up the qualified SQLite runtime
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24.21.0"
 
@@ -1606,12 +1609,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: chat-bundle-${{ github.sha }}
           path: loopx/web/chat/
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
       - name: Verify the source-bound Dashboard artifact
@@ -1628,8 +1631,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
         with:
           python-version: "3.11"
       - name: Reject incomplete or unsuccessful qualification
@@ -1642,7 +1645,7 @@ jobs:
         # Reporting failure cannot change the preceding gate's verdict.
         continue-on-error: true
         timeout-minutes: 1
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
         env:
           NEEDS_JSON: ${{ toJSON(needs) }}
           GATE_RESULT: ${{ steps.verdict.outcome }}

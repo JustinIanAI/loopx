@@ -62,7 +62,7 @@ jobs:
             artifact-path: dist/desktop/*
     steps:
       - name: Check out release source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.release.tag_name || inputs.tag || github.sha }}
 
@@ -104,7 +104,7 @@ jobs:
           fi
 
       - name: Set up Node
-        uses: actions/setup-node@v6
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: "24"
           cache: npm
@@ -114,7 +114,7 @@ jobs:
 
       - name: Check out immutable preflight tooling
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
           path: .release-tooling
@@ -129,10 +129,12 @@ jobs:
         run: node .release-tooling/scripts/ci/desktop_release_preflight.ts capture
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: stable
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/desktop/loopx-control-plane/src-tauri -> target
           key: desktop-${{ matrix.runner }}
@@ -243,7 +245,7 @@ jobs:
       - name: Attest desktop artifacts
         id: binary-attestation
         if: github.event_name != 'pull_request'
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: ${{ matrix.artifact-path }}
 
@@ -259,7 +261,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true
         id: source-attestation
         timeout-minutes: 2
-        uses: actions/attest@v4
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
         with:
           subject-path: .desktop-preflight/source/source.json
 
@@ -274,7 +276,7 @@ jobs:
 
       - name: Upload isolated preflight source
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-source-${{ runner.os == 'macOS' && 'macos' || 'windows' }}-${{ github.run_attempt }}
           path: .desktop-preflight/source
@@ -283,7 +285,7 @@ jobs:
           retention-days: 30
 
       - name: Upload desktop artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.artifact-name }}-${{ steps.identity.outputs.release-tag }}
           path: ${{ matrix.artifact-path }}
@@ -303,7 +305,7 @@ jobs:
         id: mac-desktop
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true && runner.os == 'Windows' && steps.preflight.outputs.eligible == 'true'
         timeout-minutes: 2
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: loopx-macos-${{ steps.identity.outputs.release-tag }}
           path: dist/desktop
@@ -312,7 +314,7 @@ jobs:
         id: mac-source
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true && runner.os == 'Windows' && steps.preflight.outputs.eligible == 'true'
         timeout-minutes: 2
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           name: ${{ steps.preflight.outputs.mac-source }}
           path: .desktop-preflight/mac-source
@@ -330,7 +332,7 @@ jobs:
 
       - name: Preserve read-only preflight result
         if: always() && github.event_name == 'workflow_dispatch' && inputs.publication_probe == true && runner.os == 'Windows'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-publication-preflight-${{ github.run_attempt }}
           path: .desktop-preflight/report.json
@@ -347,10 +349,10 @@ jobs:
       contents: write
     steps:
       - name: Check out release workflow source
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download desktop artifacts
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
           pattern: loopx-*
           path: dist/desktop
@@ -424,7 +426,7 @@ jobs:
 
       - name: Preserve previous desktop release assets
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: previous-desktop-${{ steps.identity.outputs.release-tag }}-${{ github.run_id }}
           path: dist/previous-desktop
