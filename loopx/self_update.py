@@ -27,7 +27,11 @@ from .install_contract import NO_CLONE_INSTALL_URL
 from .python_install_owner import SPLIT_UPDATE_GUIDANCE, interpreter_invocation
 from .release_manifest import RUNTIME_IDENTITY_SCHEMA_VERSION, release_runtime_identity
 from .runtime_activation import restart_services_for_runtime_activation
-from .self_update_download import run_archive_installer
+from .self_update_download import (
+    is_loopback_http_test_enabled,
+    run_archive_installer,
+    validate_trusted_https_url,
+)
 
 
 UPDATE_PLAN_SCHEMA_VERSION = "loopx_update_plan_v0"
@@ -1265,8 +1269,24 @@ def execute_update_plan(
             artifact, env=env, timeout_seconds=timeout_seconds, progress=progress,
         )
     else:
+        allow_loopback_http = is_loopback_http_test_enabled(env)
+        installer_url = validate_trusted_https_url(
+            installer_url, allow_loopback_http=allow_loopback_http,
+        )
+        if env.get("LOOPX_ARCHIVE_URL"):
+            validate_trusted_https_url(
+                env["LOOPX_ARCHIVE_URL"], allow_loopback_http=allow_loopback_http,
+            )
+        expected_installer_sha256 = (
+            _nonempty_str(source.get("installer_sha256"))
+            or env.get("LOOPX_EXPECTED_INSTALLER_SHA256")
+        )
         install_result, download_observation = run_archive_installer(
-            installer_url, env=env, timeout_seconds=timeout_seconds, progress=progress,
+            installer_url,
+            env=env,
+            timeout_seconds=timeout_seconds,
+            progress=progress,
+            expected_sha256=expected_installer_sha256,
         )
     # Match install-local.sh's LOOPX_BIN_DIR override, including its empty-value
     # default. Read back the installation that this update actually replaced.

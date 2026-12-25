@@ -27,6 +27,7 @@ from http.client import HTTPException
 from ..capabilities.issue_fix.github_public import _REPO_PATTERN
 from ..desktop_installation import desktop_installation_status
 from ..self_update import UpdateAction, build_update_plan, collect_doctor
+from ..self_update_download import normalize_sha256, verify_sha256_bytes
 from .update_artifact import atomic_json, read_update_bytes
 from .workbench_build import RECEIPT, standalone_evidence, standalone_matches
 
@@ -651,24 +652,87 @@ def _sync_workbench_for_upgrade(
     repo = payload.get("source", {}).get("repo") or "loopx-project/loopx"
     if not isinstance(repo, str) or not _REPO_PATTERN.fullmatch(repo):
         repo = "loopx-project/loopx"
+    expected_installer_sha256 = (
+        payload.get("source", {}).get("workbench_installer_sha256")
+        or identity.get("workbench_installer_sha256")
+        or os.environ.get("LOOPX_EXPECTED_WORKBENCH_INSTALLER_SHA256")
+    )
+    local_verified_installer: Path | None = None
+    if release_root and (release_root / "apps/workbench/install.sh").is_file():
+        local_verified_installer = release_root / "apps/workbench/install.sh"
+    elif (
+        (home / ".git").exists()
+        and _checkout_revision(home) == revision
+        and (home / "apps/workbench/install.sh").is_file()
+    ):
+        local_verified_installer = home / "apps/workbench/install.sh"
+
     installer_url = f"https://raw.githubusercontent.com/{repo}/{revision}/apps/workbench/install.sh"
-    progress("Installing or updating LoopX Workbench for Desktop App")
-    with tempfile.TemporaryDirectory(prefix="loopx-workbench-upgrade-") as tmp:
-        installer_path = Path(tmp) / "install.sh"
-        installer_path.write_bytes(read_update_bytes(installer_url, timeout=min(timeout_seconds, 30)))
-        env = {
-            **os.environ,
-            "LOOPX_WORKBENCH_HOME": str(home),
-            "LOOPX_WORKBENCH_REPO": f"https://github.com/{repo}.git",
-            "LOOPX_WORKBENCH_REF": revision,
-            "LOOPX_WORKBENCH_RELEASE_BUILD": "1",
-        }
+    env = {
+        **os.environ,
+        "LOOPX_WORKBENCH_HOME": str(home),
+        "LOOPX_WORKBENCH_REPO": f"https://github.com/{repo}.git",
+        "LOOPX_WORKBENCH_REF": revision,
+        "LOOPX_WORKBENCH_RELEASE_BUILD": "1",
+    }
+    if expected_installer_sha256 is not None and str(expected_installer_sha256).strip():
+        try:
+            expected_digest = normalize_sha256(
+                str(expected_installer_sha256), label="apps/workbench/install.sh SHA-256",
+            )
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status": "integrity_verification_failed",
+                "revision": revision,
+                "workbench_dir": str(app_dir),
+                "changes_applied": False,
+                "reason": str(exc),
+            }
+        progress("Installing or updating LoopX Workbench for Desktop App")
+        installer_bytes = read_update_bytes(installer_url, timeout=min(timeout_seconds, 30))
+        try:
+            verify_sha256_bytes(
+                installer_bytes, expected_digest, label="apps/workbench/install.sh",
+            )
+        except ValueError as exc:
+            return {
+                "ok": False,
+                "status": "integrity_verification_failed",
+                "revision": revision,
+                "workbench_dir": str(app_dir),
+                "changes_applied": False,
+                "reason": str(exc),
+            }
+        with tempfile.TemporaryDirectory(prefix="loopx-workbench-upgrade-") as tmp:
+            installer_path = Path(tmp) / "install.sh"
+            installer_path.write_bytes(installer_bytes)
+            returncode = _run_workbench_installer(
+                ["bash", str(installer_path), "--no-service"],
+                env=env,
+                timeout_seconds=timeout_seconds,
+                progress=progress,
+            )
+    elif local_verified_installer is not None:
+        progress("Installing or updating LoopX Workbench for Desktop App")
         returncode = _run_workbench_installer(
-            ["bash", str(installer_path), "--no-service"],
+            ["bash", str(local_verified_installer), "--no-service"],
             env=env,
             timeout_seconds=timeout_seconds,
             progress=progress,
         )
+    else:
+        return {
+            "ok": False,
+            "status": "integrity_verification_failed",
+            "revision": revision,
+            "workbench_dir": str(app_dir),
+            "changes_applied": False,
+            "reason": (
+                "Missing expected SHA-256 digest for apps/workbench/install.sh "
+                "and no verified local commit installer is available"
+            ),
+        }
     if (returncode != 0 or not _workbench_ready(app_dir)
             or not (home / ".git").is_dir() or _checkout_revision(home) != revision):
         return {

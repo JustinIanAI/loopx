@@ -923,8 +923,14 @@ def test_successful_update_revalidates_enabled_extensions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    import hashlib
+
+    installer_text = "echo installed"
     payload = {
-        "source": {"installer_url": "https://example.invalid/install.sh"},
+        "source": {
+            "installer_url": "https://loopx-project.github.io/loopx/install.sh",
+            "installer_sha256": hashlib.sha256(installer_text.encode("utf-8")).hexdigest(),
+        },
         "plan": {"backup": {}},
     }
     completed = [
@@ -940,7 +946,7 @@ def test_successful_update_revalidates_enabled_extensions(
     ) -> subprocess.CompletedProcess[str]:
         calls.append(list(args))
         if args[0] == "curl":
-            Path(args[args.index("--output") + 1]).write_text("echo installed")
+            Path(args[args.index("--output") + 1]).write_text(installer_text)
         return completed[len(calls) - 1]
 
     monkeypatch.setattr(Path, "home", staticmethod(lambda: tmp_path))
@@ -963,6 +969,43 @@ def test_successful_update_revalidates_enabled_extensions(
         "--all-enabled",
         "--execute",
     ]
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="archive snapshot updates require the POSIX installer path",
+)
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://127.0.0.1:18080/installer.sh",
+        "https://evil.example/installer.sh",
+        "file:///tmp/installer.sh",
+    ],
+)
+def test_execute_update_plan_rejects_untrusted_or_plain_http_installer_url(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_url: str,
+) -> None:
+    calls: list[object] = []
+    monkeypatch.setattr(
+        "loopx.self_update.run_archive_installer",
+        lambda *args, **kwargs: calls.append((args, kwargs)),
+    )
+    payload = {
+        "plan": {"apply_supported": True, "backup": {}},
+        "install_lifecycle": {"execution_driver": "archive_snapshot"},
+        "source": {
+            "distribution": "source",
+            "installer_url": bad_url,
+            "repo": "loopx-project/loopx",
+            "ref": "main",
+        },
+        "current": {"release_id": "test-current"},
+    }
+    with pytest.raises(ValueError, match="trusted host|trusted HTTPS allowlist"):
+        execute_update_plan(payload, timeout_seconds=30)
+    assert calls == []
 
 
 @pytest.mark.skipif(os.name != "nt", reason="native Windows update boundary")

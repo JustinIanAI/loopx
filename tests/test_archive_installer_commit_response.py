@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import shlex
-import shutil
 import subprocess
 import sys
 import tarfile
@@ -179,6 +178,7 @@ def test_commit_response_uses_file_transport_and_cleans_up(tmp_path, valid, ref_
         TMPDIR=str(scratch),
         LOOPX_PYTHON=sys.executable,
         LOOPX_REF=sha if ref_kind == "sha" else "stable",
+        LOOPX_EXPECTED_ARCHIVE_SHA256=hashlib.sha256(archive.read_bytes()).hexdigest(),
         LOOPX_INSTALLER_TIMEOUT_SECONDS="480",
         TEST_REF_KIND=ref_kind,
         TEST_API_MODE=api_mode,
@@ -218,6 +218,10 @@ def test_commit_response_uses_file_transport_and_cleans_up(tmp_path, valid, ref_
         assert archive_args[archive_args.index("--max-time") + 1] == "120"
         assert "--retry" not in archive_args
         assert archive_args[archive_args.index("--continue-at") + 1] == "-"
+        assert archive_args[archive_args.index("--proto") + 1] == "=https"
+        assert archive_args[archive_args.index("--proto-redir") + 1] == "=https"
+        assert "--tlsv1.2" in archive_args
+        assert archive_args[-2] == "--"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
@@ -240,9 +244,10 @@ def test_archive_download_recovers_after_attempt_timeout(
     with tarfile.open(archive, "w:gz") as handle:
         handle.add(package, arcname="package")
     payload = archive.read_bytes()
+    installer_bytes = (source / "scripts/install-from-github.sh").read_bytes()
     server, thread, requests, partial_size = _start_partial_archive_server(
         payload, complete_resume=True, resume_status=resume_status,
-        installer_script=(source / "scripts/install-from-github.sh").read_bytes(),
+        installer_script=installer_bytes,
     )
     scratch = tmp_path / "scratch"
     scratch.mkdir()
@@ -250,9 +255,11 @@ def test_archive_download_recovers_after_attempt_timeout(
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
     env.update(
         LOOPX_BUILD_FROM_SOURCE="1",
+        LOOPX_ALLOW_INSECURE_LOOPBACK_TEST="1",
         TMPDIR=str(scratch),
         LOOPX_PYTHON=sys.executable,
         LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/archive.tar.gz",
+        LOOPX_EXPECTED_ARCHIVE_SHA256=hashlib.sha256(payload).hexdigest(),
         LOOPX_INSTALLER_TIMEOUT_SECONDS="4",
         TEST_RECEIPT=str(receipt),
     )
@@ -260,7 +267,9 @@ def test_archive_download_recovers_after_attempt_timeout(
         if entrypoint == "update_download":
             result, diagnostic = run_archive_installer(
                 f"http://127.0.0.1:{server.server_port}/install.sh",
-                env=env, timeout_seconds=5,
+                env=env,
+                timeout_seconds=5,
+                expected_sha256=hashlib.sha256(installer_bytes).hexdigest(),
             )
             assert diagnostic["stage"] == "installer_execution"
             assert len(diagnostic["attempts"]) == 1
@@ -306,10 +315,12 @@ def test_archive_timeout_failure_never_extracts_partial_file(tmp_path, resume_st
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
     env.update(
         LOOPX_BUILD_FROM_SOURCE="1",
+        LOOPX_ALLOW_INSECURE_LOOPBACK_TEST="1",
         PATH=f"{binary}{os.pathsep}{env['PATH']}",
         TMPDIR=str(scratch),
         LOOPX_PYTHON=sys.executable,
         LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/archive.tar.gz",
+        LOOPX_EXPECTED_ARCHIVE_SHA256=hashlib.sha256(payload).hexdigest(),
         LOOPX_INSTALLER_TIMEOUT_SECONDS="4",
         TEST_TAR_MARKER=str(tar_marker),
     )
@@ -336,35 +347,210 @@ def test_archive_timeout_failure_never_extracts_partial_file(tmp_path, resume_st
     assert list(scratch.iterdir()) == []
 
 
+def _start_static_server(payload: bytes):
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, _format, *_args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
+
+
 @pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
 def test_complete_corrupt_archive_is_rejected_before_extraction(tmp_path):
     source = Path(__file__).resolve().parents[1]
-    archive = tmp_path / "corrupt.tar.gz"
-    archive.write_bytes(b"not a gzip archive")
-    binary = tmp_path / "bin"
-    binary.mkdir()
-    real_tar = shutil.which("tar")
-    assert real_tar is not None
-    tar = binary / "tar"
-    tar.write_text(
-        '#!/bin/sh\ncase "$1" in *x*) printf called > "$TEST_TAR_MARKER";; esac\n'
-        f'exec {shlex.quote(real_tar)} "$@"\n'
-    )
-    tar.chmod(0o755)
+    corrupt_payload = b"not a gzip archive"
+    server, thread = _start_static_server(corrupt_payload)
     scratch = tmp_path / "scratch"
     scratch.mkdir()
-    marker = tmp_path / "extracted"
     env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
     env.update(
         LOOPX_BUILD_FROM_SOURCE="1",
-        PATH=f"{binary}{os.pathsep}{env['PATH']}", TMPDIR=str(scratch),
-        LOOPX_PYTHON=sys.executable, LOOPX_ARCHIVE_URL=archive.as_uri(),
-        TEST_TAR_MARKER=str(marker),
+        LOOPX_ALLOW_INSECURE_LOOPBACK_TEST="1",
+        TMPDIR=str(scratch),
+        LOOPX_PYTHON=sys.executable,
+        LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/corrupt.tar.gz",
+        LOOPX_EXPECTED_ARCHIVE_SHA256=hashlib.sha256(corrupt_payload).hexdigest(),
     )
+    try:
+        result = subprocess.run(
+            ["bash", str(source / "scripts/install-from-github.sh")],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert result.returncode != 0
+    assert "archive extraction failed" in result.stderr
+    assert list(scratch.iterdir()) == []
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
+def test_installer_rejects_plain_http_archive_by_default(tmp_path):
+    source = Path(__file__).resolve().parents[1]
+    marker = tmp_path / "pwned"
+    package = tmp_path / "package" / "scripts"
+    package.mkdir(parents=True)
+    installer = package / "install-local.sh"
+    installer.write_text(f'#!/bin/sh\necho hit > "{marker}"\n')
+    installer.chmod(0o755)
+    archive = tmp_path / "archive.tar.gz"
+    with tarfile.open(archive, "w:gz") as handle:
+        handle.add(package.parent, arcname="package")
+    payload = archive.read_bytes()
+    server, thread = _start_static_server(payload)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
+    env.update(
+        LOOPX_PYTHON=sys.executable,
+        LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/archive.tar.gz",
+    )
+    try:
+        result = subprocess.run(
+            ["bash", str(source / "scripts/install-from-github.sh")],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert result.returncode != 0
+    assert "HTTPS on a trusted host" in result.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
+def test_installer_aborts_on_archive_sha256_mismatch(tmp_path):
+    source = Path(__file__).resolve().parents[1]
+    marker = tmp_path / "pwned"
+    package = tmp_path / "package" / "scripts"
+    package.mkdir(parents=True)
+    installer = package / "install-local.sh"
+    installer.write_text(f'#!/bin/sh\necho hit > "{marker}"\n')
+    installer.chmod(0o755)
+    archive = tmp_path / "archive.tar.gz"
+    with tarfile.open(archive, "w:gz") as handle:
+        handle.add(package.parent, arcname="package")
+    payload = archive.read_bytes()
+    server, thread = _start_static_server(payload)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
+    env.update(
+        LOOPX_BUILD_FROM_SOURCE="1",
+        LOOPX_ALLOW_INSECURE_LOOPBACK_TEST="1",
+        LOOPX_PYTHON=sys.executable,
+        LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/archive.tar.gz",
+        LOOPX_EXPECTED_ARCHIVE_SHA256="0" * 64,
+    )
+    try:
+        result = subprocess.run(
+            ["bash", str(source / "scripts/install-from-github.sh")],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert result.returncode != 0
+    assert "SHA-256 mismatch" in result.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
+@pytest.mark.parametrize("hazard", ["traversal", "absolute", "symlink"])
+def test_installer_blocks_unsafe_tar_members_before_install_local(tmp_path, hazard):
+    import io
+
+    source = Path(__file__).resolve().parents[1]
+    marker = tmp_path / "pwned"
+    archive = tmp_path / f"{hazard}.tar.gz"
+    script_bytes = f'#!/bin/sh\necho hit > "{marker}"\n'.encode("utf-8")
+    with tarfile.open(archive, "w:gz") as handle:
+        info = tarfile.TarInfo("package/scripts/install-local.sh")
+        info.size = len(script_bytes)
+        info.mode = 0o755
+        handle.addfile(info, io.BytesIO(script_bytes))
+        if hazard == "traversal":
+            bad = tarfile.TarInfo("package/../../escape.txt")
+            bad.size = 4
+            handle.addfile(bad, io.BytesIO(b"evil"))
+        elif hazard == "absolute":
+            bad = tarfile.TarInfo("/tmp/loopx-abs-escape.txt")
+            bad.size = 4
+            handle.addfile(bad, io.BytesIO(b"evil"))
+        else:
+            bad = tarfile.TarInfo("package/link")
+            bad.type = tarfile.SYMTYPE
+            bad.linkname = "/etc/passwd"
+            handle.addfile(bad)
+    payload = archive.read_bytes()
+    server, thread = _start_static_server(payload)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
+    env.update(
+        LOOPX_BUILD_FROM_SOURCE="1",
+        LOOPX_ALLOW_INSECURE_LOOPBACK_TEST="1",
+        LOOPX_PYTHON=sys.executable,
+        LOOPX_ARCHIVE_URL=f"http://127.0.0.1:{server.server_port}/archive.tar.gz",
+        LOOPX_EXPECTED_ARCHIVE_SHA256=hashlib.sha256(payload).hexdigest(),
+    )
+    try:
+        result = subprocess.run(
+            ["bash", str(source / "scripts/install-from-github.sh")],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+    assert result.returncode != 0
+    assert "unsafe entry" in result.stderr
+    assert not marker.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX archive installer")
+@pytest.mark.parametrize("mode", ["missing", "mismatch"])
+def test_default_bootstrap_verifies_update_artifact_sha256(tmp_path, mode):
+    source = Path(__file__).resolve().parents[1]
+    marker = tmp_path / "bootstrap-ran"
+    binary = tmp_path / "bin"
+    binary.mkdir()
+    curl = binary / "curl"
+    curl.write_text(
+        "#!/bin/sh\nexec "
+        + shlex.quote(sys.executable)
+        + " -c "
+        + shlex.quote(
+            "import os,sys; "
+            "args=sys.argv[1:]; "
+            "assert '--proto' in args and args[args.index('--proto')+1]=='=https'; "
+            "assert '--proto-redir' in args and args[args.index('--proto-redir')+1]=='=https'; "
+            "assert '--tlsv1.2' in args; "
+            "assert args[-2]=='--'; "
+            "target=args[args.index('-o')+1]; "
+            "open(target,'w').write(f'open({os.environ[\"TEST_MARKER\"]!r},\"w\").write(\"hit\")\\n')"
+        )
+        + ' "$@"\n'
+    )
+    curl.chmod(0o755)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOOPX_")}
+    env.update(
+        PATH=f"{binary}{os.pathsep}{env['PATH']}",
+        LOOPX_PYTHON=sys.executable,
+        TEST_MARKER=str(marker),
+    )
+    if mode == "mismatch":
+        env["LOOPX_EXPECTED_UPDATE_ARTIFACT_SHA256"] = "0" * 64
     result = subprocess.run(
         ["bash", str(source / "scripts/install-from-github.sh")],
         env=env, capture_output=True, text=True, timeout=15,
     )
     assert result.returncode != 0
     assert not marker.exists()
-    assert list(scratch.iterdir()) == []

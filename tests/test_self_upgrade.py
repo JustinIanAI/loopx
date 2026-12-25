@@ -706,15 +706,19 @@ def test_upgrade_syncs_workbench_using_pinned_sha_and_respects_bundled_and_local
     res_bundled = upgrade_mod._sync_workbench_for_upgrade(payload, timeout_seconds=30)
     assert res_bundled["ok"] is True and res_bundled["status"] == "bundled"
 
-    # 2. Prebuilt CLI snapshot without bundled Workbench -> downloads exact pinned SHA install.sh and builds.
+    # 2. Prebuilt CLI snapshot without bundled Workbench -> downloads exact pinned SHA install.sh, verifies SHA-256, and builds.
+    import hashlib
+
+    installer_bytes = b"#!/usr/bin/env bash\nexit 0\n"
     payload["execution"]["installed_runtime_identity"]["release_id"] = "20261208T000001Z"
+    payload["source"]["workbench_installer_sha256"] = hashlib.sha256(installer_bytes).hexdigest()
     (tmp_path / "releases/20261208T000001Z").mkdir(parents=True)
     seen = {}
 
     def fake_read_update_bytes(url, *, timeout):
         seen["url"] = url
         seen["timeout"] = timeout
-        return b"#!/usr/bin/env bash\nexit 0\n"
+        return installer_bytes
 
     def fake_run(cmd, **kwargs):
         if cmd[0] == "git":
@@ -752,7 +756,82 @@ def test_upgrade_syncs_workbench_using_pinned_sha_and_respects_bundled_and_local
     assert res_explicit["ok"] is True and res_explicit["status"] == "explicit_ready"
 
 
+def test_sync_workbench_rejects_missing_or_mismatched_sha256_and_supports_verified_local_commit(
+    tmp_path, monkeypatch,
+):
+    from loopx.cli_commands import support_control_upgrade as upgrade_mod
+
+    revision = "b" * 40
+    monkeypatch.delenv("LOOPX_WORKBENCH_DIR", raising=False)
+    monkeypatch.delenv("LOOPX_EXPECTED_WORKBENCH_INSTALLER_SHA256", raising=False)
+    monkeypatch.setenv("LOOPX_RELEASES_DIR", str(tmp_path / "releases"))
+    monkeypatch.setenv("LOOPX_WORKBENCH_HOME", str(tmp_path / "wb-home"))
+    monkeypatch.setattr(upgrade_mod.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    release_dir = tmp_path / "releases/20261208T000002Z"
+    release_dir.mkdir(parents=True)
+    payload = {
+        "execution": {
+            "installed_runtime_identity": {
+                "package_version": "2.4.2",
+                "release_id": "20261208T000002Z",
+                "source_revision": revision,
+            }
+        },
+        "source": {"repo": "loopx-project/loopx"},
+    }
+    invoked = []
+    monkeypatch.setattr(upgrade_mod, "_run_workbench_installer", lambda *a, **kw: invoked.append(a) or 0)
+    monkeypatch.setattr(upgrade_mod, "read_update_bytes", lambda *a, **kw: b"#!/usr/bin/env bash\nexit 0\n")
+
+    # Missing expected SHA-256 and no local verified script -> fails closed.
+    missing = upgrade_mod._sync_workbench_for_upgrade(payload, timeout_seconds=30)
+    assert missing["ok"] is False
+    assert missing["status"] == "integrity_verification_failed"
+    assert invoked == []
+
+    # Mismatched expected SHA-256 -> fails closed without running installer.
+    bad_payload = {
+        **payload,
+        "source": {"repo": "loopx-project/loopx", "workbench_installer_sha256": "0" * 64},
+    }
+    mismatch = upgrade_mod._sync_workbench_for_upgrade(bad_payload, timeout_seconds=30)
+    assert mismatch["ok"] is False
+    assert mismatch["status"] == "integrity_verification_failed"
+    assert invoked == []
+
+    # Verified local installer in release snapshot -> runs without remote download.
+    local_script = release_dir / "apps/workbench/install.sh"
+    local_script.parent.mkdir(parents=True)
+    local_script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    monkeypatch.setattr(
+        upgrade_mod,
+        "read_update_bytes",
+        lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not download remote script")),
+    )
+    monkeypatch.setattr(
+        upgrade_mod.subprocess,
+        "run",
+        lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, revision, ""),
+    )
+
+    def run_local(cmd, *, env, timeout_seconds, progress):
+        invoked.append(cmd)
+        workbench = tmp_path / "wb-home/apps/workbench"
+        _make_built_workbench(workbench)
+        (tmp_path / "wb-home/.git").mkdir(exist_ok=True)
+        (workbench / "node_modules/.loopx-web-inputs.json").write_text("[]")
+        return 0
+
+    monkeypatch.setattr(upgrade_mod, "_run_workbench_installer", run_local)
+    res_local = upgrade_mod._sync_workbench_for_upgrade(payload, timeout_seconds=30)
+    assert res_local["ok"] is True
+    assert res_local["status"] == "updated"
+    assert invoked == [["bash", str(local_script), "--no-service"]]
+
+
 def test_a_failed_standalone_build_cannot_become_current_by_advancing_git(tmp_path, monkeypatch):
+    import hashlib
     from loopx.cli_commands import support_control_upgrade as upgrade
 
     home = tmp_path / "checkout"
@@ -783,23 +862,30 @@ def test_a_failed_standalone_build_cannot_become_current_by_advancing_git(tmp_pa
     revision = git("rev-parse", "HEAD")
     git("checkout", "--detach", "-q", old)
     attempts = []
-    def installer(url, **kwargs):
-        attempts.append(url)
-        script = """set -eu
+    base_script = """set -eu
 cd "$LOOPX_WORKBENCH_HOME"
 git checkout --detach -q "$LOOPX_WORKBENCH_REF"
 echo "$LOOPX_WORKBENCH_REF" > .git/loopx-workbench-installed-revision
 """
-        if len(attempts) == 1:
-            return (script + "exit 1\n").encode()
-        return (script + """cd apps/workbench
+    fail_script = (base_script + "exit 1\n").encode()
+    pass_script = (base_script + """cd apps/workbench
 echo '["shared.ts"]' > node_modules/.loopx-web-inputs.json
 echo module > node_modules/runtime.js
 echo web > packages/web/dist/index.html
 echo daemon > packages/daemon/dist/index.js
 """).encode()
+
+    def installer(url, **kwargs):
+        attempts.append(url)
+        if len(attempts) == 1:
+            return fail_script
+        return pass_script
+
     monkeypatch.setattr(upgrade, "read_update_bytes", installer)
-    payload = {"execution": {"installed_runtime_identity": {"source_revision": revision}}}
+    payload = {
+        "execution": {"installed_runtime_identity": {"source_revision": revision}},
+        "source": {"workbench_installer_sha256": hashlib.sha256(fail_script).hexdigest()},
+    }
 
     def sync():
         return upgrade._sync_workbench_for_upgrade(payload, timeout_seconds=15)
@@ -821,6 +907,7 @@ echo daemon > packages/daemon/dist/index.js
     assert "Workbench" in blocked["recommended_action"]
     assert len(attempts) == 1 and note.read_text() == "keep this" and web.read_text() == "old web"
     note.unlink()
+    payload["source"]["workbench_installer_sha256"] = hashlib.sha256(pass_script).hexdigest()
     assert sync()["status"] == "updated"
     assert web.read_text().strip() == "web"
     assert sync()["status"] == "current" and len(attempts) == 2

@@ -2,6 +2,7 @@
 // Build a public-safe static frontstage bundle for demos and future Pages hosting.
 
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { copyFile, cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -145,12 +146,23 @@ async function copyHomepage(siteDir, base) {
   ], { cwd: homepageDir });
   await cp(buildDir, siteDir, { force: true, recursive: true });
   await rm(buildDir, { force: true, recursive: true });
-  await copyFile(resolve(repoRoot, installerScriptPath), resolve(siteDir, "install.sh"));
   const bootstrap = run(resolveTestPython(), ["-c",
     "from loopx.cli_commands.update_artifact import standalone_source; print(standalone_source(), end='')"], {
     capture: true, cwd: repoRoot,
   });
+  const bootstrapSha256 = createHash("sha256").update(bootstrap, "utf8").digest("hex");
   await writeFile(resolve(siteDir, "update-artifact.py"), bootstrap, "utf8");
+  await writeFile(resolve(siteDir, "update-artifact.py.sha256"), `${bootstrapSha256}  update-artifact.py\n`, "utf8");
+  const installerTemplate = await readFile(resolve(repoRoot, installerScriptPath), "utf8");
+  const pinTarget = 'expected_update_artifact_sha256="${LOOPX_EXPECTED_UPDATE_ARTIFACT_SHA256:-}"';
+  if (!installerTemplate.includes(pinTarget)) {
+    throw new Error("install-from-github.sh is missing the update-artifact.py SHA-256 pin hook");
+  }
+  const installerContent = installerTemplate.replace(
+    pinTarget,
+    `expected_update_artifact_sha256="\${LOOPX_EXPECTED_UPDATE_ARTIFACT_SHA256:-${bootstrapSha256}}"`,
+  );
+  await writeFile(resolve(siteDir, "install.sh"), installerContent, "utf8");
 }
 
 async function copyPublicSiteRoutes(siteDir) {

@@ -21,7 +21,6 @@ need() {
 }
 
 need curl
-need tar
 need "$python_bin"
 
 if [[ -n "${LOOPX_RESOLVED_SOURCE_GIT_COMMIT:-}" \
@@ -48,8 +47,30 @@ trap cleanup EXIT
 if [[ "${LOOPX_BUILD_FROM_SOURCE:-0}" != "1" && -z "$archive_url_override" ]]; then
   export LOOPX_UPDATE_REF_EXPLICIT="${ref_explicit:-0}"
   export LOOPX_UPDATE_REPO_EXPLICIT="${repo_explicit:-0}"
-  curl -fsSL --connect-timeout 10 --max-time 45 --retry 2 --retry-max-time 60 \
-    https://loopx-project.github.io/loopx/update-artifact.py -o "$tmp_dir/update-artifact.py"
+  expected_update_artifact_sha256="${LOOPX_EXPECTED_UPDATE_ARTIFACT_SHA256:-}"
+  if [[ -z "$expected_update_artifact_sha256" || ! "$expected_update_artifact_sha256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+    echo "loopx installer error: missing or malformed LOOPX_EXPECTED_UPDATE_ARTIFACT_SHA256; refusing to execute unverified update-artifact.py" >&2
+    exit 2
+  fi
+  update_artifact_url="https://loopx-project.github.io/loopx/update-artifact.py"
+  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+    --connect-timeout 10 --max-time 45 --retry 2 --retry-max-time 60 \
+    -o "$tmp_dir/update-artifact.py" -- "$update_artifact_url"
+  "$python_bin" -c '
+from pathlib import Path
+import hashlib
+import hmac
+import sys
+
+expected = sys.argv[2].strip().lower()
+digest = hashlib.sha256()
+with Path(sys.argv[1]).open("rb") as handle:
+    for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        digest.update(chunk)
+actual = digest.hexdigest()
+if not hmac.compare_digest(actual, expected):
+    raise SystemExit("loopx installer error: SHA-256 mismatch for update-artifact.py")
+' "$tmp_dir/update-artifact.py" "$expected_update_artifact_sha256" </dev/null
   "$python_bin" "$tmp_dir/update-artifact.py"
   exit $?
 fi
@@ -78,10 +99,11 @@ owner, name, ref = (quote(part, safe="") for part in (owner, name, ref))
 print(f"https://api.github.com/repos/{owner}/{name}/commits/{ref}")
 ' "$repo" "$ref" </dev/null
 )"
-    if ! curl -fsSL --connect-timeout 10 --max-time 30 --retry 2 --retry-max-time 45 \
-    -H 'Accept: application/vnd.github+json' \
-    -H 'User-Agent: LoopX-installer' \
-      "$commit_api_url" -o "$tmp_dir/commit.json"; then
+    if ! curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 \
+      --connect-timeout 10 --max-time 30 --retry 2 --retry-max-time 45 \
+      -H 'Accept: application/vnd.github+json' \
+      -H 'User-Agent: LoopX-installer' \
+      -o "$tmp_dir/commit.json" -- "$commit_api_url"; then
       # Reuse an existing login when available; never request credentials or
       # fall back to a different branch. Keep both transport and capture bounded.
       echo "loopx installer: public commit lookup failed; trying existing GitHub CLI authentication" >&2
@@ -125,6 +147,61 @@ print(sha.lower())
   export LOOPX_RESOLVED_SOURCE_GIT_COMMIT="$resolved_commit"
   archive_url="https://codeload.github.com/$repo/tar.gz/$resolved_commit"
 fi
+
+archive_url_mode="$("$python_bin" -c '
+import os
+import sys
+from urllib.parse import urlsplit
+
+url = sys.argv[1]
+allow_loopback = os.environ.get("LOOPX_ALLOW_INSECURE_LOOPBACK_TEST") == "1"
+trusted_hosts = {
+    "github.com",
+    "api.github.com",
+    "codeload.github.com",
+    "raw.githubusercontent.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "loopx-project.github.io",
+}
+loopback_hosts = {"127.0.0.1", "::1", "localhost"}
+if not url or any(ch.isspace() or ord(ch) < 0x20 for ch in url):
+    raise SystemExit("loopx installer error: LOOPX_ARCHIVE_URL must be a valid HTTPS URL")
+parsed = urlsplit(url)
+host = (parsed.hostname or "").lower().rstrip(".")
+if not host or parsed.username or parsed.password or parsed.fragment:
+    raise SystemExit("loopx installer error: LOOPX_ARCHIVE_URL must not contain credentials or fragments")
+if parsed.scheme == "https":
+    if host not in trusted_hosts:
+        raise SystemExit("loopx installer error: LOOPX_ARCHIVE_URL host is not in the trusted HTTPS allowlist")
+    print("https")
+elif parsed.scheme == "http" and allow_loopback and host in loopback_hosts:
+    print("loopback_http")
+else:
+    raise SystemExit("loopx installer error: LOOPX_ARCHIVE_URL must use HTTPS on a trusted host")
+' "$archive_url" </dev/null
+)" || exit 2
+
+expected_archive_sha256="${LOOPX_EXPECTED_ARCHIVE_SHA256:-}"
+if [[ -z "$expected_archive_sha256" && -n "${LOOPX_RELEASE_MANIFEST:-}" ]]; then
+  expected_archive_sha256="$("$python_bin" -c '
+import json
+from pathlib import Path
+import sys
+
+manifest = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+digest = manifest.get("sha256") or manifest.get("archive_sha256") or ""
+if not isinstance(digest, str):
+    digest = ""
+print(digest.strip())
+' "$LOOPX_RELEASE_MANIFEST" </dev/null
+)" || exit 2
+fi
+if [[ -z "$expected_archive_sha256" || ! "$expected_archive_sha256" =~ ^[0-9a-fA-F]{64}$ ]]; then
+  echo "loopx installer error: missing or malformed LOOPX_EXPECTED_ARCHIVE_SHA256 (or release manifest sha256); refusing to install unverified archive" >&2
+  exit 2
+fi
+expected_archive_sha256="$(printf '%s' "$expected_archive_sha256" | tr '[:upper:]' '[:lower:]')"
 export LOOPX_ARCHIVE_URL="$archive_url"
 
 archive_path="$tmp_dir/loopx.tar.gz"
@@ -141,9 +218,14 @@ last_curl_code=28
 last_http_status=0
 download_source_archive() {
   local curl_pid curl_result
+  local -a proto_args=(--proto '=https' --proto-redir '=https' --tlsv1.2)
+  if [[ "$archive_url_mode" == "loopback_http" ]]; then
+    proto_args=(--proto '=http,https' --proto-redir '=http,https')
+  fi
   local -a arguments=(--silent --show-error --fail --location
+    "${proto_args[@]}"
     --connect-timeout 10 --max-time "$attempt_timeout"
-    --continue-at - --write-out '%{http_code}' "$archive_url" -o "$archive_path")
+    --continue-at - --write-out '%{http_code}' -o "$archive_path" -- "$archive_url")
   if [[ "${LOOPX_UPDATE_EVENTS:-0}" != "1" ]]; then
     curl "${arguments[@]}"
     return $?
@@ -240,19 +322,56 @@ fi
 archive_sha256="$("$python_bin" -c '
 from pathlib import Path
 import hashlib
+import hmac
 import sys
 
+expected = sys.argv[2].strip().lower()
 digest = hashlib.sha256()
 with Path(sys.argv[1]).open("rb") as handle:
     for chunk in iter(lambda: handle.read(1024 * 1024), b""):
         digest.update(chunk)
-print(digest.hexdigest())
-' "$archive_path" </dev/null
+actual = digest.hexdigest()
+if not hmac.compare_digest(actual, expected):
+    raise SystemExit("loopx installer error: downloaded archive SHA-256 mismatch")
+print(actual)
+' "$archive_path" "$expected_archive_sha256" </dev/null
 )"
 export LOOPX_ARCHIVE_SHA256="$archive_sha256"
-# Validate the complete compressed archive before extracting any members.
-tar -tzf "$archive_path" >/dev/null
-tar -xzf "$archive_path" -C "$extract_dir"
+# Safely validate and extract the compressed archive without links, traversal,
+# absolute paths, or special file types.
+"$python_bin" -c '
+from pathlib import Path, PurePosixPath
+import sys
+import tarfile
+
+archive = Path(sys.argv[1])
+destination = Path(sys.argv[2]).resolve()
+max_expanded = 1024 * 1024 * 1024
+max_members = 100_000
+
+try:
+    with tarfile.open(archive, "r:gz") as source:
+        members = source.getmembers()
+        if len(members) > max_members or sum(member.size for member in members) > max_expanded:
+            raise SystemExit("loopx installer error: archive exceeds safe extraction limits")
+        for member in members:
+            path = PurePosixPath(member.name)
+            if (
+                path.is_absolute()
+                or ".." in path.parts
+                or "\\" in member.name
+                or ":" in member.name
+                or not (member.isfile() or member.isdir())
+            ):
+                raise SystemExit(f"loopx installer error: archive contains unsafe entry: {member.name}")
+            target = (destination / Path(*path.parts)).resolve()
+            if target != destination and destination not in target.parents:
+                raise SystemExit(f"loopx installer error: archive entry escapes destination: {member.name}")
+        options = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
+        source.extractall(destination, members=members, **options)
+except (tarfile.TarError, EOFError, OSError) as exc:
+    raise SystemExit(f"loopx installer error: archive extraction failed: {exc}")
+' "$archive_path" "$extract_dir" </dev/null
 
 repo_root="$(find "$extract_dir" -mindepth 1 -maxdepth 1 -type d -print -quit)"
 if [[ -z "$repo_root" || ! -x "$repo_root/scripts/install-local.sh" ]]; then
