@@ -640,6 +640,152 @@ def test_material_review_bounded_recovery_escalates_after_exhaustion():
         continuation._resolve_material_review_operation_id(store, "s1", page_ref)
     assert exc_info.value.error_code == continuation.MATERIAL_REVIEW_RECOVERY_EXHAUSTED_ERROR_CODE
     assert exc_info.value.page_ref == page_ref
+
+
+def test_material_review_recovers_journal_verified_zero_write_host_failure_when_inbox_clean():
+    from datetime import datetime, timezone
+    import pytest
+    from loopx.control_plane.turn_driver.host_failure import build_host_failure_record
+
+    page_ref = "sha256:" + "d" * 64
+    base_op = "material-review." + hashlib.sha256(page_ref.encode()).hexdigest()[:40]
+    completed_ts = datetime(2026, 12, 24, 0, 0, 0, tzinfo=timezone.utc).timestamp()
+
+    def _make_host_failed_turn(
+        host_failure: dict[str, object] | None,
+        *,
+        completed_at: str = "2026-12-24T00:00:00Z",
+    ) -> dict[str, object]:
+        native: dict[str, object] = {
+            "status": "failed",
+            "result_kind": "host_failure",
+            "effects": {"host_invoked": True, "state_written": None, "quota_spent": False},
+            "journal_observation": {
+                "journal_consistent": True,
+                "journal_status": "failed",
+                "completed_phases": [],
+                "recorded_effects": {
+                    "host_invoked": None,
+                    "state_written": False,
+                    "quota_spent": False,
+                    "scheduler_acknowledged": False,
+                },
+            },
+        }
+        if host_failure is not None:
+            native["host_failure"] = host_failure
+        return {
+            "status": "completed",
+            "completed_at": completed_at,
+            "response": {"native_loopx": native},
+        }
+
+    transport_attempt_1 = _make_host_failed_turn(build_host_failure_record("transport_lost", attempt=1))
+    turns: dict[str, dict[str, object]] = {"managed." + base_op: transport_attempt_1}
+
+    class _Store:
+        def turn_for_client(self, _sid, cid):
+            return turns.get(cid)
+
+    store = _Store()
+    assert continuation._is_journal_verified_zero_write_host_failure(transport_attempt_1) is True
+    # Without inbox readback proof, still fails closed as unknown_effects_blocked.
+    with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as no_proof:
+        continuation._resolve_material_review_operation_id(store, "s1", page_ref, now=completed_ts + 30)
+    assert no_proof.value.error_code == continuation.MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE
+
+    # When inbox readback reports unacked side effects, fails closed with zero retries.
+    with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as dirty:
+        continuation._resolve_material_review_operation_id(
+            store, "s1", page_ref, now=completed_ts + 30, zero_inbox_effects_fn=lambda: False,
+        )
+    assert dirty.value.error_code == continuation.MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE
+
+    # With journal zero-write proof, retryable host_failure, and clean inbox, honors backoff & remaining budget.
+    probe_calls = 0
+
+    def clean_inbox() -> bool:
+        nonlocal probe_calls
+        probe_calls += 1
+        return True
+
+    # Honors transport_lost attempt 1 backoff (10s).
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 5, zero_inbox_effects_fn=clean_inbox,
+    ) is None
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 10, zero_inbox_effects_fn=clean_inbox,
+    ) == f"{base_op}.recovery"
+    assert probe_calls == 2
+    # Attempt 2 honors doubled transport_lost backoff (20s) and stops at max_attempts=3.
+    turns[f"managed.{base_op}.recovery"] = transport_attempt_1
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 15, zero_inbox_effects_fn=clean_inbox,
+    ) is None
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 20, zero_inbox_effects_fn=clean_inbox,
+    ) == f"{base_op}.recovery.2"
+    turns[f"managed.{base_op}.recovery.2"] = transport_attempt_1
+    with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as exhausted:
+        continuation._resolve_material_review_operation_id(
+            store, "s1", page_ref, now=completed_ts + 300, zero_inbox_effects_fn=clean_inbox,
+        )
+    assert exhausted.value.error_code == continuation.MATERIAL_REVIEW_RECOVERY_EXHAUSTED_ERROR_CODE
+
+    # Policy-rejected host failures (auth_failed, quota_exhausted, exhausted transport_lost, missing record)
+    # never allocate a recovery operation even when inbox readback is clean.
+    for kind, attempt, expected_code in (
+        ("auth_failed", 1, continuation.MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE),
+        ("quota_exhausted", 1, continuation.MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE),
+        ("transport_lost", 3, continuation.MATERIAL_REVIEW_RECOVERY_EXHAUSTED_ERROR_CODE),
+    ):
+        rejected_turn = _make_host_failed_turn(build_host_failure_record(kind, attempt=attempt))
+        assert continuation._is_journal_verified_zero_write_host_failure(rejected_turn) is False
+        turns = {"managed." + base_op: rejected_turn}
+        with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as rejected_exc:
+            continuation._resolve_material_review_operation_id(
+                store, "s1", page_ref, now=completed_ts + 300, zero_inbox_effects_fn=lambda: True,
+            )
+        assert rejected_exc.value.error_code == expected_code
+
+    missing_record_turn = _make_host_failed_turn(None)
+    assert continuation._is_journal_verified_zero_write_host_failure(missing_record_turn) is False
+    turns = {"managed." + base_op: missing_record_turn}
+    with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as missing_exc:
+        continuation._resolve_material_review_operation_id(
+            store, "s1", page_ref, now=completed_ts + 300, zero_inbox_effects_fn=lambda: True,
+        )
+    assert missing_exc.value.error_code == continuation.MATERIAL_REVIEW_UNKNOWN_EFFECTS_ERROR_CODE
+
+    # Original turn already at transport_lost attempt=2 leaves exactly one retry (after 20s backoff).
+    turns = {"managed." + base_op: _make_host_failed_turn(build_host_failure_record("transport_lost", attempt=2))}
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 15, zero_inbox_effects_fn=lambda: True,
+    ) is None
+    assert continuation._resolve_material_review_operation_id(
+        store, "s1", page_ref, now=completed_ts + 20, zero_inbox_effects_fn=lambda: True,
+    ) == f"{base_op}.recovery"
+    turns[f"managed.{base_op}.recovery"] = transport_attempt_1
+    with pytest.raises(continuation.MaterialReviewRecoveryExhaustedError) as partial_exhausted:
+        continuation._resolve_material_review_operation_id(
+            store, "s1", page_ref, now=completed_ts + 300, zero_inbox_effects_fn=lambda: True,
+        )
+    assert partial_exhausted.value.error_code == continuation.MATERIAL_REVIEW_RECOVERY_EXHAUSTED_ERROR_CODE
+
+    # Inconsistent journal or completed phase still fails closed even if inbox readback is clean.
+    bad_journal = {
+        **transport_attempt_1,
+        "response": {
+            "native_loopx": {
+                **transport_attempt_1["response"]["native_loopx"],
+                "journal_observation": {
+                    **transport_attempt_1["response"]["native_loopx"]["journal_observation"],
+                    "completed_phases": ["host_execute"],
+                },
+            }
+        },
+    }
+    assert continuation._is_journal_verified_zero_write_host_failure(bad_journal) is False
 def test_acquire_steward_task_lease_renews_same_agent_active_lease_and_rejects_peer(monkeypatch, tmp_path):
     import pytest
 
@@ -2405,3 +2551,155 @@ def test_submit_idle_replan_surfaces_idempotent_notice_on_unknown_effects_materi
     assert resumed == {"turn_id": "t-new"}
     assert len(submitted) == 1
     assert submitted[0]["_material_review_page_ref"] == next_page_ref
+
+
+def test_needs_settlement_journal_includes_zero_spend_validated_progress() -> None:
+    from loopx.capabilities.native_chat.managed_retry import needs_settlement_journal
+
+    assert needs_settlement_journal({"result_kind": "repair_required", "quota_slot_spend_count": 1}) is True
+    assert needs_settlement_journal({"result_kind": "replan_required", "quota_slot_spend_count": 0}) is True
+    assert needs_settlement_journal({"result_kind": "validated_progress", "quota_slot_spend_count": 0}) is True
+    assert needs_settlement_journal({"result_kind": "validated_progress", "quota_slot_spend_count": 1}) is False
+    assert needs_settlement_journal({"result_kind": "validated_completion", "quota_slot_spend_count": 0}) is False
+
+
+def test_bound_continuation_decision_reuses_per_call_snapshot_cache_without_mutation(
+    tmp_path, monkeypatch
+) -> None:
+    from types import SimpleNamespace
+    import loopx.cli_commands.quota_context as quota_context_mod
+    import loopx.control_plane.quota.live_decision as live_decision_mod
+    import loopx.status as status_mod
+
+    collect_calls = 0
+    admission_calls = 0
+    observed_status_ids: list[int] = []
+
+    def fake_collect_status(**_kwargs):
+        nonlocal collect_calls
+        collect_calls += 1
+        return {"goals": [{"id": "g1", "runs": []}]}
+
+    def fake_live_admission_inputs(**_kwargs):
+        nonlocal admission_calls
+        admission_calls += 1
+        return {"reuse_fresh_canonical_snapshot": False}
+
+    def fake_build_decision(status, **kwargs):
+        observed_status_ids.append(id(status))
+        # Mutate the passed status dict to ensure callers get an isolated copy.
+        status["goals"][0]["runs"].append(kwargs["requested_action_todo_id"])
+        return {
+            "should_run": True,
+            "requested_action_todo_id": kwargs["requested_action_todo_id"],
+            "turn_instance_id": kwargs["turn_instance_id"],
+            "seen_runs": list(status["goals"][0]["runs"]),
+        }
+
+    monkeypatch.setattr(status_mod, "collect_status", fake_collect_status)
+    monkeypatch.setattr(quota_context_mod, "live_admission_inputs", fake_live_admission_inputs)
+    monkeypatch.setattr(live_decision_mod, "build_live_quota_should_run_decision", fake_build_decision)
+    monkeypatch.setattr(
+        continuation,
+        "native_goal_source",
+        lambda _ctrl, _goal: (tmp_path / "registry.json", tmp_path),
+    )
+
+    controller = SimpleNamespace(registry_path=tmp_path / "registry.json", coordination_runtime_root=tmp_path)
+    actor = {"goal_id": "g1", "agent_id": "worker", "session_id": "s1"}
+    session = {"session_id": "s1", "agent_id": "codex", "adapter_kind": "codex_app_server"}
+    snapshots: continuation._BoundDecisionSnapshotCache = {}
+
+    first = continuation._bound_continuation_decision(
+        controller,
+        actor=actor,
+        session=session,
+        todo_id="todo-1",
+        turn_instance_id="managed-session.t1",
+        allowed_reply_routes=(),
+        snapshot_cache=snapshots,
+    )
+    second = continuation._bound_continuation_decision(
+        controller,
+        actor=actor,
+        session=session,
+        todo_id="todo-2",
+        turn_instance_id="managed-session.t2",
+        allowed_reply_routes=(),
+        snapshot_cache=snapshots,
+    )
+    assert collect_calls == 1
+    assert admission_calls == 1
+    assert first is not None and first["seen_runs"] == ["todo-1"]
+    assert second is not None and second["seen_runs"] == ["todo-2"]
+    assert observed_status_ids[0] != observed_status_ids[1]
+
+
+def test_advance_idle_session_aborts_promptly_when_cancelled(tmp_path, monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    submitted: list[dict[str, object]] = []
+    resolve_calls = 0
+
+    class _Store:
+        def load_session(self, _sid):
+            return {"session_id": "s1", "continue_goal": True}
+
+    class _Service:
+        store = _Store()
+        controller = SimpleNamespace(
+            registry_path=tmp_path / "registry.json",
+            coordination_runtime_root=tmp_path,
+            _managed_continuation_checks={},
+        )
+
+        def submit(self, session_id, **kwargs):
+            submitted.append({"session_id": session_id, **kwargs})
+            return {"turn_id": "t-new"}, True
+
+    guard = {
+        "should_run": True,
+        "effective_action": "normal_run",
+        "automation_cadence_readback": {"eligibility": {"eligible_now": True}},
+        "selected_todo": {
+            "todo_id": "todo-1",
+            "task_class": "advancement_task",
+            "claimed_by": "worker",
+        },
+    }
+    monkeypatch.setattr(continuation, "check_continuation", lambda *_a, **_kw: (actor, guard))
+    monkeypatch.setattr(continuation, "cold_writer_busy", lambda *_a, **_kw: False)
+    monkeypatch.setattr(
+        continuation,
+        "native_agent_todos",
+        lambda *_a, **_kw: [
+            {"todo_id": "todo-1", "task_class": "advancement_task", "status": "open", "claimed_by": "worker"},
+        ],
+    )
+    monkeypatch.setattr(
+        continuation,
+        "_candidates",
+        lambda rows, *_a, **_kw: {row["todo_id"]: row for row in rows},
+    )
+    monkeypatch.setattr(continuation, "recent_automatic_turns", lambda *_a, **_kw: [])
+    monkeypatch.setattr(continuation, "held_choice_ids", lambda *_a, **_kw: set())
+    monkeypatch.setattr(continuation, "settle_displaced_progress", lambda *_a, **_kw: False, raising=False)
+    monkeypatch.setattr(
+        continuation,
+        "_resolve_managed_advancement_operation_id",
+        lambda *_a, **_kw: (_ for _ in ()).throw(AssertionError("should not resolve after cancellation")),
+    )
+
+    import loopx.capabilities.native_chat.managed_history as mh
+    import loopx.capabilities.native_chat.managed_progress as mp
+    import loopx.capabilities.native_chat.managed_route as mr
+
+    monkeypatch.setattr(mh, "managed_history", lambda *_a, **_kw: SimpleNamespace(attempt_count=0))
+    monkeypatch.setattr(mp, "settle_displaced_progress", lambda *_a, **_kw: False)
+    monkeypatch.setattr(mr, "persisted_revisions", lambda _s, _c, _a, revs, **_kw: dict(revs))
+
+    actor = {"goal_id": "g1", "agent_id": "worker", "session_id": "s1"}
+    result = continuation.advance_idle_session(_Service(), actor, cancelled=lambda: True)
+    assert result is None
+    assert submitted == []
+    assert resolve_calls == 0

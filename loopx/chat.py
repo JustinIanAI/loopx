@@ -8,14 +8,6 @@ from typing import Any
 from collections.abc import Iterable, Mapping
 from urllib.parse import unquote
 
-from .control_plane.todos.mutation_api import add_goal_todo
-from .control_plane.coordination.local_authority import (
-    LocalCoordinationAuthorityUnavailable,
-)
-from .control_plane.work_items.governed_transition_proposal import (
-    STEWARD_TEAM_PLAN_PREVIEW_KIND,
-)
-
 from .presentation.local_path_redaction import (
     _local_path_pattern,
     _protected_path_replacements,
@@ -480,17 +472,18 @@ def _normalize_proposals(
     for raw in value[:5]:
         if not isinstance(raw, dict):
             continue
-        if raw.get("kind") == STEWARD_TEAM_PLAN_PREVIEW_KIND:
-            # A team plan is admitted here or not at all: without the host facts
-            # that say which Agents and action kinds exist, a preview cannot be
-            # validated, so it is never surfaced half-checked.
-            preview = _validated_team_plan_preview(raw, team_plan_context)
-            if preview is not None:
-                proposals.append(
-                    {"kind": STEWARD_TEAM_PLAN_PREVIEW_KIND, "preview": preview}
-                )
-            continue
-        if raw.get("kind") != "todo":
+        raw_kind = raw.get("kind")
+        if raw_kind != "todo":
+            from .control_plane.work_items.governed_transition_proposal import (
+                STEWARD_TEAM_PLAN_PREVIEW_KIND,
+            )
+
+            if raw_kind == STEWARD_TEAM_PLAN_PREVIEW_KIND:
+                preview = _validated_team_plan_preview(raw, team_plan_context)
+                if preview is not None:
+                    proposals.append(
+                        {"kind": STEWARD_TEAM_PLAN_PREVIEW_KIND, "preview": preview}
+                    )
             continue
         goal_id = raw.get("goal_id")
         if goal_id is not None and (
@@ -1027,7 +1020,10 @@ def _add_review_todo(
     normalized_role = role if role in {"agent", "user"} else ""
     if not normalized_role:
         raise ValueError("todo role must be one of: user, agent")
-    return add_goal_todo(
+    todo_adder = globals().get("add_goal_todo")
+    if todo_adder is None:
+        from .control_plane.todos.mutation_api import add_goal_todo as todo_adder
+    return todo_adder(
         registry_path=registry_path,
         goal_id=goal_id,
         runtime_root_arg=runtime_root_arg,
@@ -1136,7 +1132,7 @@ def _bound_todo_review_preview(
             operation_id="chat-todo:" + _todo_preview_fingerprint(payload, source_identity=source_identity),
             expected_provider_revision=_todo_revision(payload),
         )
-    except LocalCoordinationAuthorityUnavailable as exc:
+    except _local_authority_unavailable_error() as exc:
         if exc.code != "provider_revision_mismatch":
             raise
         raise TodoReviewPreviewConflict(
@@ -1242,7 +1238,7 @@ def apply_todo_review_preview(
                 else {}
             ),
         )
-    except LocalCoordinationAuthorityUnavailable as exc:
+    except _local_authority_unavailable_error() as exc:
         if exc.code not in {"provider_revision_mismatch", "authority_source_changed"}:
             raise
         # Only a conclusive owner rejection proves no write. Unknown commit
@@ -1542,3 +1538,34 @@ def _turn_prompt(
         + f"Operator user message:\n{user_message}"
         + CHAT_RESPONSE_EXAMPLE_SUFFIX
     )
+
+
+def _local_authority_unavailable_error() -> type[Exception]:
+    override = globals().get("LocalCoordinationAuthorityUnavailable")
+    if override is not None:
+        return override
+    from .control_plane.coordination.local_authority import (
+        LocalCoordinationAuthorityUnavailable,
+    )
+
+    return LocalCoordinationAuthorityUnavailable
+
+
+def __getattr__(name: str) -> Any:
+    if name == "add_goal_todo":
+        from .control_plane.todos.mutation_api import add_goal_todo
+
+        return add_goal_todo
+    if name == "LocalCoordinationAuthorityUnavailable":
+        from .control_plane.coordination.local_authority import (
+            LocalCoordinationAuthorityUnavailable,
+        )
+
+        return LocalCoordinationAuthorityUnavailable
+    if name == "STEWARD_TEAM_PLAN_PREVIEW_KIND":
+        from .control_plane.work_items.governed_transition_proposal import (
+            STEWARD_TEAM_PLAN_PREVIEW_KIND,
+        )
+
+        return STEWARD_TEAM_PLAN_PREVIEW_KIND
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
