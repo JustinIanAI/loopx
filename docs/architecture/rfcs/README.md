@@ -707,6 +707,22 @@ Paired diffs do not certify translation accuracy.
   - **Current boundary:** The RFC remains a discussion contract. Runtime work is
     held until repeated real usage demonstrates a second need without weakening
     non-blocking authority boundaries.
+- [3-Minute Workbench Onboarding & Feishu Meta-Assistant v0](workbench-onboarding-feishu-meta-assistant-v0.md)
+  ([中文版](workbench-onboarding-feishu-meta-assistant-v0.zh-CN.md))
+  - **Delivery on `main`:** Proposal only; no onboarding state machine,
+    structured Feishu error extensions, default `PersonalRouter` Feishu routing,
+    assistant registry, or scorecard suite has shipped.
+  - **Current boundary:** Synthesizes 4-stage daemon-backed onboarding
+    (`/api/onboarding/{status,state}`), structured `@loopx/lark` error
+    classification and UI remediation (`recommendedBotScopeApplyUrl`, Core
+    `/api/chat/lark/app-setups`), default Feishu routing to `PersonalRouter`
+    with versioned meta-assistant `INTRO`, scoped `loopx-context` `assistant`
+    and `loop` control plane over `LOOPX_WORKBENCH_TODO_SOCKET` (preserving
+    `sessionEnvironment()` token stripping and owner-turn 403 fencing), and
+    deterministic verification suites targeting `<= 180s` onboarding, `>= 95%`
+    first-attempt Feishu setup, and `>= 90%` meta-assistant bootstrap. Respects
+    the Card 2.0 exclusion boundary (`JustinIanAI/loopx#1` / upstream `#11574`);
+    OD-1 through OD-4 await owner sign-off before implementation PRs merge.
 
 ## Benchmark And Reliability Engineering
 
