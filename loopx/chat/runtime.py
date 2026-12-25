@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 import threading
 import time
-from typing import Any, Callable, Mapping, NoReturn, Protocol
+from typing import Any, NoReturn, Protocol
+from collections.abc import Callable, Mapping
 
 from .manager import (
     MANAGER_AGENT_GOAL_ID,

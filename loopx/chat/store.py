@@ -13,7 +13,8 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import threading
-from typing import Any, Callable, Iterator
+from typing import Any
+from collections.abc import Callable, Iterator
 import uuid
 from weakref import WeakValueDictionary
 

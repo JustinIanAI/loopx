@@ -5,7 +5,8 @@ work authority is performed while projecting research evidence.
 """
 from __future__ import annotations
 
-from typing import Any, Iterator, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
+from collections.abc import Iterator
 
 from .machine_defaults import resolve_explore_goal
 

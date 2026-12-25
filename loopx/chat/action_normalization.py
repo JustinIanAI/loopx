@@ -5,7 +5,8 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 import re
-from typing import Any, Mapping
+from typing import Any
+from collections.abc import Mapping
 
 from ..agent_registry import registered_agent_ids_for_goal
 from ..capabilities.issue_fix.github_public import _REPO_PATTERN
