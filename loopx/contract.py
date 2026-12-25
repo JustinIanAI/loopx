@@ -450,6 +450,7 @@ DEFAULT_SKIP_DIRS = {
     ".venv",
     "__pycache__",
     ".pytest_cache",
+    ".mypy_cache",
     ".ruff_cache",
     "build",
     "dist",
@@ -1729,7 +1730,7 @@ def scan_public_boundary(
         "policy": policy,
         "hits": hits,
         "blocking_hits": blocking_hits,
-        "warnings": advisory_hits + credential_reference_hits,
+        "warnings": advisory_hits,
     }
 
 
