@@ -352,6 +352,8 @@ export function Lightbox({ url = '', svg, name, images, initialIndex = 0, quoteI
           </button>
         )}
         {svg ? <div ref={drawingRef} className="lightbox-vector"
+          role="img"
+          aria-label={activeLabel || t('lightbox.diagramAlt')}
           style={{ ...(rest ? { width: rest.width, height: rest.height } : { visibility: 'hidden' }), transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})` }}
           dangerouslySetInnerHTML={{ __html: svg }} /> : <img
           ref={imgRef}
@@ -380,21 +382,21 @@ export function Lightbox({ url = '', svg, name, images, initialIndex = 0, quoteI
         )}
       </div>
       {isGallery && gallery && (
-        <div className="lightbox-filmstrip" role="list" aria-label={t('lightbox.galleryCount', gallery.length)} data-testid="lightbox-filmstrip">
+        <ul className="lightbox-filmstrip" aria-label={t('lightbox.galleryCount', gallery.length)} data-testid="lightbox-filmstrip">
           {gallery.map((item, i) => (
-            <button
-              key={`${item.url}:${i}`}
-              type="button"
-              role="listitem"
-              className={`lightbox-film-item${i === safeIndex ? ' is-active' : ''}`}
-              aria-current={i === safeIndex ? 'true' : undefined}
-              aria-label={shortLabel(item.name, item.label) || `${i + 1} / ${gallery.length}`}
-              onClick={(e) => { e.stopPropagation(); setIndex(i); }}
-            >
-              <img src={item.url} alt="" draggable={false} />
-            </button>
+            <li key={`${item.url}:${i}`} className="lightbox-film-entry">
+              <button
+                type="button"
+                className={`lightbox-film-item${i === safeIndex ? ' is-active' : ''}`}
+                aria-current={i === safeIndex ? 'true' : undefined}
+                aria-label={shortLabel(item.name, item.label) || `${i + 1} / ${gallery.length}`}
+                onClick={(e) => { e.stopPropagation(); setIndex(i); }}
+              >
+                <img src={item.url} alt="" draggable={false} />
+              </button>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
       <div className="lightbox-bar" role="toolbar" aria-label={t('lightbox.toolbar')}>
         {note && (
@@ -407,8 +409,8 @@ export function Lightbox({ url = '', svg, name, images, initialIndex = 0, quoteI
         </button>
         {svg ? <>
           <button type="button" onClick={() => setView(REST)}>{t('lightbox.fit')}</button>
-          <button type="button" aria-label={t('lightbox.actual')} onClick={() => setView({ scale: actualScale, x: 0, y: 0 })}>{t('lightbox.percent', 100)}</button>
-        </> : <button type="button" className="lightbox-scale" aria-label={t('lightbox.reset')} title={t('lightbox.resetKey')} disabled={!zoomed} onClick={() => setView(REST)}>
+          <button type="button" aria-label={`${t('lightbox.percent', 100)} — ${t('lightbox.actual')}`} onClick={() => setView({ scale: actualScale, x: 0, y: 0 })}>{t('lightbox.percent', 100)}</button>
+        </> : <button type="button" className="lightbox-scale" aria-label={`${Math.round(view.scale * 100)}% — ${t('lightbox.reset')}`} title={t('lightbox.resetKey')} disabled={!zoomed} onClick={() => setView(REST)}>
           {Math.round(view.scale * 100)}%
         </button>}
         <button type="button" aria-label={t('lightbox.zoomIn')} title={t('lightbox.zoomInKey')} disabled={view.scale >= maximum} onClick={() => zoom(STEP)}>

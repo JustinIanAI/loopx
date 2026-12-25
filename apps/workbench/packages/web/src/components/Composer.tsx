@@ -2,7 +2,7 @@ import { pastedQuote } from '../clipboard';
 import { attachedReferences, recoverNoteReferences, replaceAutomaticReference, sameReferencedMessage, referencePreview, mergeReferences, withReferences, type ContextReference, type ReferenceAction } from '../context-references';
 import { parseReferenceDraft } from '../reference-drafts';
 import { ReferenceChips, ReferencePicker, type ReferenceSource } from './ContextReferences';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { ApiError, MAX_QUEUED, type AgentMention, type ModelQueue, type OutgoingImage, type QueuedMessage, type SlashCommand } from '../api';
 import { commandDraft, searchCommands, slashQuery, type HubAction, type MenuRow } from '../commands';
@@ -518,6 +518,9 @@ export function Composer({
   reference,
   onReferenceConsumed,
 }: Props) {
+  const idPrefix = useId();
+  const commandListId = `${idPrefix}-commands`;
+  const mentionListId = `${idPrefix}-mentions`;
   const narrow = useIsNarrow();
   const [text, setText] = useState('');
   const [references, setReferences] = useState<ContextReference[]>([]);
@@ -1584,13 +1587,24 @@ export function Composer({
     void addFiles([...e.dataTransfer.files]);
   };
 
+  const activeCommandRow = selectable[active] ?? selectable[0];
+  const activeCommandIndex = activeCommandRow ? selectable.indexOf(activeCommandRow) : -1;
+  const activeMentionIndex = mentionRows[mentionActive] ? mentionActive : mentionRows.length > 0 ? 0 : -1;
+  const controlledListId = mentionOpen ? mentionListId : menuOpen && rows.length > 0 ? commandListId : undefined;
+  const activeDescendant = mentionOpen && activeMentionIndex >= 0
+    ? `${mentionListId}-opt-${activeMentionIndex}`
+    : menuOpen && activeCommandIndex >= 0
+      ? `${commandListId}-opt-${activeCommandIndex}`
+      : undefined;
+
   return (
     <div className={`composer${voiceControls ? ' voice-composer' : ''}${className ? ` ${className}` : ''}`}>
       <div className="composer-anchor">
         {menuOpen && (
           <div className={`command-menu${addOpen && catalog !== 'all' ? ' catalog-menu' : ''}`} ref={paletteRef}>
             {addOpen && <label className="pop-search command-search"><IconSearch size={16} /><input ref={searchRef} autoFocus={!isTouch} aria-label={catalog === 'all' ? t('composer.searchAll') : catalog === 'skills' ? t('skills.search') : t('composer.searchActions')} placeholder={catalog === 'all' ? t('composer.searchAllPlaceholder') : catalog === 'skills' ? t('composer.searchSkillsPlaceholder') : t('composer.searchActionsPlaceholder')} value={addQuery} onChange={e => setAddQuery(e.target.value)} onKeyDown={menuKeyDown} /></label>}
-            <div className="command-menu-list" role="listbox" aria-label={t('commands.kind.command')} ref={listRef}>
+            {rows.length > 0 ? (
+            <div className="command-menu-list" id={commandListId} role="listbox" aria-label={t('commands.kind.command')} ref={listRef}>
             {rows.map((row) => {
               if (row.type === 'heading') {
                 return (
@@ -1600,7 +1614,7 @@ export function Composer({
                 );
               }
               const index = selectable.indexOf(row);
-              const selected = index >= 0 && row === (selectable[active] ?? selectable[0]);
+              const selected = index >= 0 && row === activeCommandRow;
               const isAction = row.type === 'action';
               const plan = isAction && row.action.id === 'composer:plan';
               const writing = isAction && row.action.id === 'composer:writing';
@@ -1609,10 +1623,11 @@ export function Composer({
               return (
                 <button
                   key={isAction ? `a-${row.action.id}` : `c-${row.command.name}`}
+                  id={index >= 0 ? `${commandListId}-opt-${index}` : undefined}
                   type="button"
                   role="option"
+                  tabIndex={-1}
                   aria-selected={selected}
-                  aria-checked={checked}
                   disabled={isAction && row.action.disabled}
                   data-active={selected}
                   className={`command-item${selected ? ' active' : ''}`}
@@ -1642,8 +1657,12 @@ export function Composer({
                 </button>
               );
             })}
-            {!rows.length && <p className="pop-note">{t('composer.noMatch')}</p>}
             </div>
+            ) : (
+              <div className="command-menu-list" ref={listRef}>
+                <p className="pop-note">{t('composer.noMatch')}</p>
+              </div>
+            )}
             {addOpen && catalog === 'skills' && actions.some(a => a.id === 'skills') && <button type="button" className="composer-menu-footer" onClick={() => { setAddOpen(false); setDismissed(true); onAction('skills'); }}>{t('composer.manageSkills')}<IconChevron size={14} /></button>}
           </div>
         )}
@@ -1928,20 +1947,46 @@ export function Composer({
             </div>
           )}
 
-          {mentionOpen && <div ref={mentionListRef} className="coord-mention-menu" role="listbox" aria-label={t('collab.choose')}>
-            {(['member', 'agent'] as const).map(kind => <div key={kind}>
-              {mentionRows.some(m => m.kind === kind) && <div className="coord-caption">
-                <span>{kind === 'member' ? t('composer.thisCollab') : t('composer.newMember')}</span>
-                {kind === mentionRows[0]?.kind && <button type="button" className="icon-btn" aria-label={t('composer.noMention')} title={t('composer.noMentionHint')} onClick={() => { setMentionDismissed(true); ref.current?.focus(); }}><IconClose size={13} /></button>}
-              </div>}
-              {mentionRows.map((m, i) => m.kind === kind && (
-                <button type="button" role="option" aria-selected={i === mentionActive} className={`pop-item compact${i === mentionActive ? ' selected' : ''}`} key={`${m.kind}:${m.id}`} onClick={() => chooseMention(m)}>
-                  <span className="pop-item-icon">{mentionIcon?.(m) ? <AgentMark path={mentionIcon(m)!} size={16} /> : null}</span>
-                  <span className="pop-item-text"><span className="pop-item-label">{m.label}</span><small className="pop-item-hint">{kind === 'member' ? t('collab.appendTask') : t('composer.createMember')}</small></span>
-                </button>
-              ))}
-            </div>)}
-          </div>}
+          {mentionOpen && (
+            <div ref={mentionListRef} className="coord-mention-menu">
+              <div className="coord-caption">
+                <span>{mentionRows[0]?.kind === 'member' ? t('composer.thisCollab') : t('composer.newMember')}</span>
+                <button type="button" className="icon-btn" aria-label={t('composer.noMention')} title={t('composer.noMentionHint')} onClick={() => { setMentionDismissed(true); ref.current?.focus(); }}><IconClose size={13} /></button>
+              </div>
+              <div id={mentionListId} role="listbox" aria-label={t('collab.choose')}>
+                {(['member', 'agent'] as const).map(kind => {
+                  const kindRows = mentionRows.map((m, i) => ({ m, i })).filter(({ m }) => m.kind === kind);
+                  if (!kindRows.length) return null;
+                  const groupLabel = kind === 'member' ? t('composer.thisCollab') : t('composer.newMember');
+                  return (
+                    <div key={kind} role="group" aria-label={groupLabel}>
+                      {kind !== mentionRows[0]?.kind && (
+                        <div className="coord-caption" role="presentation">
+                          <span>{groupLabel}</span>
+                        </div>
+                      )}
+                      {kindRows.map(({ m, i }) => (
+                        <button
+                          type="button"
+                          id={`${mentionListId}-opt-${i}`}
+                          role="option"
+                          tabIndex={-1}
+                          aria-selected={i === mentionActive}
+                          className={`pop-item compact${i === mentionActive ? ' selected' : ''}`}
+                          key={`${m.kind}:${m.id}`}
+                          onMouseDown={e => e.preventDefault()}
+                          onClick={() => chooseMention(m)}
+                        >
+                          <span className="pop-item-icon">{mentionIcon?.(m) ? <AgentMark path={mentionIcon(m)!} size={16} /> : null}</span>
+                          <span className="pop-item-text"><span className="pop-item-label">{m.label}</span><small className="pop-item-hint">{kind === 'member' ? t('collab.appendTask') : t('composer.createMember')}</small></span>
+                        </button>
+                      ))}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           <textarea
             ref={ref}
             rows={1}
@@ -1955,9 +2000,12 @@ export function Composer({
             onKeyDown={onKeyDown}
             onPaste={onPaste}
             disabled={disabled || inputLocked}
+            role="combobox"
             aria-label={t('composer.message')}
             aria-expanded={menuOpen || mentionOpen}
             aria-autocomplete="list"
+            aria-controls={controlledListId}
+            aria-activedescendant={activeDescendant}
           />
 
           {/* One line per agent brought in: what is written there is for that one alone. */}
