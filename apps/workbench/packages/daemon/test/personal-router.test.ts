@@ -839,3 +839,72 @@ test('an owner can page unlinked signals and reconcile restored evidence without
     assert.equal(h.store.listTodos().length, 0);
   } finally { await h.close(); }
 });
+
+test('upgrading instructionsVersion from 2 injects the LoopX meta-assistant bootstrap template once', async () => {
+  const h = await setup(); try {
+    const { threadId } = await h.say('hello'); await wait(() => h.router.status().status === 'idle');
+    const state = h.store.hubSetting<Record<string, unknown>>('personalRouter', {});
+    assert.equal(state.instructionsVersion, 3);
+    h.store.saveHubSetting('personalRouter', { ...state, instructionsVersion: 2 });
+    for (const expected of [true, false]) {
+      await h.say('router-fixture-inspect'); await wait(() => h.router.status().status === 'idle');
+      const prompt = String(h.store.listEventsOfType(threadId, 'turn.started').at(-1)!.data.text);
+      assert.equal(prompt.includes('LoopX 元助手'), expected);
+      assert.equal(prompt.includes('/assistant'), expected);
+    }
+    assert.equal(h.store.hubSetting<Record<string, unknown>>('personalRouter', {}).instructionsVersion, 3);
+  } finally { await h.close(); }
+});
+
+test('PersonalRouter.say accepts image attachments and invokes beforeStart/onQueued while preserving personalOrigin', async () => {
+  const h = await setup(); try {
+    h.manager.personal.putSettings({ model: 'fake/think' });
+    // 1x1 transparent PNG
+    const pngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    const bound: Array<{ turnId: string; threadId: string }> = [];
+    const first = await h.router.say(
+      { text: '' },
+      {
+        images: [{ data: pngBase64 }],
+        beforeStart: (turnId, threadId) => { bound.push({ turnId, threadId }); },
+      },
+    );
+    await wait(() => h.router.status().status === 'idle');
+    assert.equal(bound.length, 1);
+    assert.equal(bound[0].threadId, first.threadId);
+    const firstEvent = h.store.listEventsOfType(first.threadId, 'turn.started')[0];
+    assert.equal(firstEvent.turnId, bound[0].turnId);
+    assert.equal(firstEvent.data.personalOrigin, 'person');
+    assert.equal(Array.isArray(firstEvent.data.images) ? firstEvent.data.images.length : 0, 1);
+    assert.match(String(firstEvent.data.text), /LoopX 元助手/);
+
+    // Queued Feishu-style turns with beforeStart stay distinct (no coalescing) and fire onQueued + beforeStart.
+    const queuedIds: string[] = [];
+    const slow = await h.router.say({ text: 'router-fixture-slow' }, {
+      beforeStart: (turnId, threadId) => { bound.push({ turnId, threadId }); },
+    });
+    await wait(() => h.router.status().status === 'running');
+    assert.equal(h.router.humanTurn(slow.threadId), bound[1].turnId);
+
+    await h.router.say({ text: 'queued-one' }, {
+      beforeStart: (turnId, threadId) => { bound.push({ turnId, threadId }); },
+      onQueued: (queuedId) => { queuedIds.push(queuedId); },
+    });
+    await h.router.say({ text: 'queued-two' }, {
+      beforeStart: (turnId, threadId) => { bound.push({ turnId, threadId }); },
+      onQueued: (queuedId) => { queuedIds.push(queuedId); },
+    });
+    assert.equal(queuedIds.length, 2);
+    assert.equal(h.manager.threadView(slow.threadId).queued.length, 2);
+
+    await h.manager.cancelTurn(slow.threadId, { keepQueue: true });
+    await wait(() => h.router.status().status === 'idle' && h.store.listEventsOfType(slow.threadId, 'turn.started').length === 4);
+    assert.equal(bound.length, 4);
+    const starts = h.store.listEventsOfType(slow.threadId, 'turn.started');
+    assert.equal(starts[2].turnId, bound[2].turnId);
+    assert.equal(starts[2].data.personalOrigin, 'person');
+    assert.equal(starts[3].turnId, bound[3].turnId);
+    assert.equal(starts[3].data.personalOrigin, 'person');
+  } finally { await h.close(); }
+});
+
