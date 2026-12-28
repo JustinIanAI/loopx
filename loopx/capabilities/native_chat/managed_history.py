@@ -16,10 +16,26 @@ from .managed_retry import (
     automatic_advancement, completed_native_execution,
 )
 from .steward_monitor_turns import (
+    ADVANCEMENT_ADMISSION_RETRY_SUFFIX,
     ADVANCEMENT_ATTEMPT_SUFFIXES,
     ADVANCEMENT_QUOTA_RETRY_PREFIX,
     is_advancement_attempt_suffix,
 )
+
+
+def latest_intake(history: Sequence[Mapping[str, Any]], digest: str, revision: str | None) -> dict[str, str] | None:
+    """Locate a committed review of the same work. Core still checks the ACK."""
+    if history:
+        latest = history[0]
+        match latest.get("loopx_request"), completed_native_execution(latest):
+            case (
+                {"idle_delegation": {"held_advancement_digest": held, "frontier_revision": str(prior)}},
+                {"result_kind": "replan_required", "receipt": {
+                    "status": "committed", "lineage": {"replan_obligation_id": str(key)},
+                }},
+            ) if key and prior and held == digest and revision in (None, prior):
+                return {"frontier_revision": prior, "obligation_id": key}
+    return None
 
 
 def _reference(path: Path, turn: Mapping[str, Any]) -> dict[str, Any]:
@@ -44,6 +60,9 @@ def _attempt_reference(path: Path, turn: Mapping[str, Any]) -> dict[str, Any]:
     if not isinstance(request, Mapping):
         return {}
     ref = {"id": path.stem, "client": client, "start": started}
+    if turn.get("origin") in ("web", "lark", "api") and turn.get("status") == "completed":
+        completed = parse_timestamp(turn.get("completed_at")) or started
+        return {**ref, "stop_superseder": completed, "owner_input": True}
     result = completed_native_execution(turn) or {}
     if turn.get("_automatic_continuation") is False:
         # This is only a locator. A selected ID cannot prove progress.
@@ -64,7 +83,13 @@ def _attempt_reference(path: Path, turn: Mapping[str, Any]) -> dict[str, Any]:
         # A later repair can commit the original journal without changing this immutable reply.
         if result.get("ok") is False and result.get("resume_turn_key") and result.get("journal_observation"):
             return ref
-        return ref if result.get("result_kind") == "replan_required" and result.get("status") == "committed" else {}
+        if result.get("result_kind") == "replan_required" and result.get("status") == "committed":
+            # A review of parked work is not an external change to that work.
+            if "held_frontier_bypass" in request or "idle_delegation" in request:
+                return ref
+            completed = parse_timestamp(turn.get("completed_at")) or started
+            return {**ref, "stop_superseder": completed}
+        return {}
     if not client.startswith("managed.advancement."):
         return {}
     if isinstance(choices, dict):
@@ -129,6 +154,7 @@ class ManagedHistory:
     bound_progress: dict[tuple[str, str], list[tuple[datetime, str]]] = field(default_factory=dict)
     explicit: dict[str, list[tuple[datetime, str]]] = field(default_factory=dict)
     replans: list[dict[str, Any]] = field(default_factory=list)
+    latest_stop_superseder: datetime | None = None
 
     def observe_attempt(self, client: str, progress: tuple[str, str, str, str, str] | None) -> None:
         self.attempt_count += 1
@@ -159,6 +185,22 @@ class ManagedHistory:
         if operation in self.last_quota_ordinal:
             return None
         return self.progress.get("managed." + operation)
+
+    def retry_progress(
+        self, operation: str, precommit: str,
+    ) -> tuple[tuple[str, str, str, str, str] | None, tuple[str, ...]]:
+        """Locate committed progress and any intervening admission that must be reread."""
+        if ("managed." + precommit not in self.progress
+                or "managed." + operation + ADVANCEMENT_ADMISSION_RETRY_SUFFIX in self.progress):
+            return None, ()
+        admission = precommit + ADVANCEMENT_ADMISSION_RETRY_SUFFIX
+        nested = admission if "managed." + admission in self.progress else None
+        quota = self.last_quota_ordinal.get(operation)
+        if nested and not quota:
+            return None, ()  # The admission supersedes the precommit result.
+        token = operation + ADVANCEMENT_QUOTA_RETRY_PREFIX + quota[1] if quota else precommit
+        parents = (operation, precommit, nested) if nested else (operation, precommit)
+        return self.progress.get("managed." + token), parents
 
     def missing_attempt_is_gap(self, base: str, step: int, candidate: str) -> bool:
         """A later slot or an existing retry rules out a fresh dispatch."""
@@ -210,20 +252,14 @@ class ManagedHistory:
                 return key
         return None
 
-    def earlier_choices(
-        self, store: Any, session: str, revisions: Mapping[str, str], window: list[dict[str, Any]],
-    ) -> list[dict[str, Any]]:
-        """Supplement retained waits only. This must never extend a recovery window."""
-        visible = {row["turn_id"] for row in window}
-        older = []
+    def earlier_choices(self, store: Any, session: str, revisions: Mapping[str, str]) -> Iterable[dict[str, Any]]:
+        """Stream the original selected Turn per current revision, independent of the Chat page."""
         for pair in revisions.items():
-            key = self.last_choice.get(pair)
-            if key and key not in visible:
+            if key := self.last_choice.get(pair):
                 prior = store.load_turn(session, key)
                 if not prior or prior.get("turn_id") != key:
                     raise ValueError("selected automatic Turn is unavailable")
-                older.append(prior)
-        return older
+                yield prior
 
 
 def managed_history(
@@ -234,6 +270,12 @@ def managed_history(
         return index
     for item in sorted(_references(store, session), key=lambda ref: (ref["start"], ref["id"])):
         if item["id"] == active:
+            continue
+        superseder = item.get("stop_superseder")
+        if isinstance(superseder, datetime):
+            if index.latest_stop_superseder is None or superseder > index.latest_stop_superseder:
+                index.latest_stop_superseder = superseder
+        if item.get("owner_input"):
             continue
         client = item["client"]
         if client.startswith("managed.advancement."):
