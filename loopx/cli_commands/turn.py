@@ -131,6 +131,7 @@ def _handle_turn_command_scoped(
     payload: dict[str, Any] = {}
     role_launch_fingerprint = None
     turn_start_hook_dispatch: dict[str, Any] = {}
+    launch_history = None
     preparation_state_written: bool | None = False
 
     def project_preparation_effects(value: dict[str, Any]) -> None:
@@ -160,6 +161,8 @@ def _handle_turn_command_scoped(
             or native_session_binding_resolver is None
         ):
             raise ValueError("an app-server Turn requires its original host connection and session resolver")
+        # An external command can validate its own output without a Todo declaration.
+        args.native_validation_scope = args.validation_command_scope if native_host_runner is not None else None
         cli_oar_runtime = args.oar_runtime if args.host == "oar" and native_host_runner is None else None
         if native_spend_confirmation_only and (native_host_runner is None or not args.execute
                                                or not getattr(args, "resume_turn_key", None)):
@@ -545,9 +548,9 @@ def _handle_turn_command_scoped(
 
             from .turn_action_selection import resolve_fresh_turn
             from .turn_decision import resolve_turn_read
-            from ..control_plane.runtime.run_index_source import turn_history_scope
+            from ..control_plane.runtime.run_index_source import TurnHistorySource, turn_history_scope
 
-            with turn_history_scope():
+            with turn_history_scope() as history:
                 decision_owner, fresh = resolve_fresh_turn(
                     args, read_owner=read_decision_owner, registry_path=registry_path,
                     runtime_root=runtime_root, goal_ref=goal_ref, native_selector=native_task_selector,
@@ -594,6 +597,10 @@ def _handle_turn_command_scoped(
                                 or (decision.get("selected_todo") or {}).get("todo_id") != prepared_todo
                                 or decision.get("normal_delivery_allowed") is not True):
                             raise ValueError(preparation_error)
+                if args.turn_command == "run-once" and args.execute and strict_goal_admission is None:
+                    # Only the raw index and its TS positions cross into the launch
+                    # check. The live guard reopens the file and reads authority anew.
+                    launch_history = TurnHistorySource(history.entry)
             if (
                 args.turn_command == "run-once"
                 and args.execute
@@ -920,6 +927,7 @@ def _handle_turn_command_scoped(
                 runtime_root_arg=runtime_root_arg,
                 goal_ref=goal_ref,
                 goal_admission=strict_goal_admission,
+                launch_history=launch_history,
                 operator_environ=operator_environ,
                 operator_inbox_urgency_projector=operator_inbox_urgency_projector,
                 turn_start_hook_dispatch=turn_start_hook_dispatch,

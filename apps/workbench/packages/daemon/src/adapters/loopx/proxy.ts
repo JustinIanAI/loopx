@@ -85,11 +85,21 @@ function isSshSource(path: string | null): boolean {
   return normalized === '/api/ssh-source' || normalized.startsWith('/api/ssh-source/');
 }
 
+function isGoalTodoSupervise(path: string | null): boolean {
+  return path !== null && /^\/api\/chat\/goals\/[^/]+\/todo-supervise\/*(?:;[^/]*)?$/.test(path);
+}
+
 /** Core strips trailing slashes and final path parameters when dispatching session actions. */
+export function ownerSessionRestriction(path: string | null) {
+  if (isGoalResults(path) || isSshSource(path)) return 'owner_required';
+  if (!path) return null;
+  if (/^\/api\/chat\/sessions\/[^/]+\/loopx\/*(?:;[^/]*)?$/.test(path)) return 'loopx_owner';
+  if (/^\/api\/chat\/(?:sessions\/[^/]+\/managed-handoff|todo\/(?:handoff|returns))\/*(?:;[^/]*)?$/.test(path)) return 'handoff_owner';
+  return null;
+}
+
 export function requiresLocalOwner(path: string | null): boolean {
-  return isGoalResults(path)
-    || isSshSource(path)
-    || (path !== null && /^\/api\/chat\/(?:sessions\/[^/]+\/managed-handoff|todo\/(?:handoff|returns))\/*(?:;[^/]*)?$/.test(path));
+  return ownerSessionRestriction(path) !== null;
 }
 
 /** Match the same session upload routes and final parameters as Core. */
@@ -254,11 +264,11 @@ export function proxyToCore(
     const canUseStewardUploads = (options?.stewardOperator ?? options?.localOwner) === true;
     const taskReturns = path === '/api/chat/todo/returns';
     const invalidReturnRoute = path.startsWith('/api/chat/todo/returns') && (!taskReturns || !localCore(core));
-    const report = isGoalResults(path);
-    const sshSource = isSshSource(path);
-    if (requiresLocalOwner(path) && (options?.localOwner !== true || invalidReturnRoute || ((report || sshSource) && !localCore(core)))) {
+    const superviseWrite = (req.method ?? '').toUpperCase() === 'POST' && isGoalTodoSupervise(path);
+    const restriction = superviseWrite ? 'owner_required' : ownerSessionRestriction(path);
+    if (restriction && (options?.localOwner !== true || invalidReturnRoute || (restriction === 'owner_required' && !localCore(core)))) {
       res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
-      res.end(JSON.stringify({ ok: false, error: 'Owner access required', code: (report || sshSource) ? 'owner_required' : 'handoff_owner' }));
+      res.end(JSON.stringify({ ok: false, error: 'Owner access required', code: restriction }));
       resolve();
       return;
     }
@@ -276,7 +286,7 @@ export function proxyToCore(
     let uploadBodyRejected = false;
     const headers = forwardable(req.headers, DROP_REQUEST);
     if ((canUseStewardUploads && attachmentRequest) ||
-        (options?.localOwner === true && (path === '/api/chat/todo/handoff' || taskReturns))) headers['x-loopx-local-owner'] = '1';
+        (options?.localOwner === true && (path === '/api/chat/todo/handoff' || taskReturns || superviseWrite))) headers['x-loopx-local-owner'] = '1';
     // Core needs an explicit length, including for raw file bytes sent chunked.
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => {
