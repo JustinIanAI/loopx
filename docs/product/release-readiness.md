@@ -695,9 +695,9 @@ out four independent qualification lanes in parallel:
    (using single-wave shard concurrency via `default_pytest_parallelism`), then
    settle with `uv run --extra test loopx canary release-qualification --manifest-json <release-qualification-manifest.json> --repo-root .`.
 
-   Prepare the Chat bundle before parallel lanes start. A full run checks
-   packaged Chat assets against the candidate source before any tests, even
-   with `--resume`. See [the retry instructions](#release-chat-assets).
+   Prepare the root Node dependencies and Chat bundle before starting the lanes.
+   A full run checks packaged Chat assets against the candidate source before
+   any tests, even with `--resume`. See [setup and retries](#release-chat-assets).
 
    On hosts with spare capacity, run the same pinned pack command with
    `--only-verify-tree` in a separate output directory alongside pytest. Omit
@@ -785,7 +785,7 @@ before it exists on `registry.npmjs.org` (`HTTP 404` catch-22):
 
 **更换候选时先核对已有结果。** 在本机发布记录中保留新旧提交、原结果摘要与时间、输入差异、复用依据和重跑范围。逐项比较测试、执行器、夹具、工具链、依赖锁、构建参数和环境。证据缺失、失败、中断、已过期或无法确认等价的部分重跑。
 
-- 同一冻结提交可保留已验证的成功回执，用 `--resume` 补齐缺少的分片和私仓包，最后重新汇总九项验收。
+- 同一冻结提交可保留已验证的成功回执，用 `--resume` 补齐缺少的分片和私仓包，最后重新汇总九项验收。pytest 分片还需匹配 Python 可执行文件路径和子进程的 `PATH`，包括 `--extra-bin-dir` 的顺序。若在原路径替换了工具或依赖，请去掉 `--resume` 重跑。
 - 换了提交，可沿用具有独立版本、源码和输入均未变化、产物摘要一致的组件及其独立测试结果。保留原始出处。例如 DSH 插件要核对已发布标签与新旧候选的目录树、包摘要和测试记录，仍需实测与本次 Core 的兼容性、按包名安装和线上分发。仅版本号相同不足以复用。
 - 九项绑定提交的验收仍须对应当前候选。禁止把旧回执换成新提交号或跨候选拼接实网模型结果。发布前重新核对线上资产、签名、更新源、发布正文和远端引用。
 
@@ -1509,6 +1509,20 @@ loopx canary release-qualification \
 
 <a id="release-chat-assets"></a>
 
+**Source checkout.** Before running the full pytest suite, install the locked
+Node dependencies at the repository root with `npm ci --ignore-scripts`.
+The Turn tests start the OAR adapter even with a simulated Codex host.
+If they report `codex_cli_oar_host_unavailable`, check
+`npm ls --depth=0 @botiverse/oar` in that checkout. Building Chat assets
+only prepares the dashboard dependencies. After replacing dependencies,
+use a fresh output directory and rerun without `--resume`.
+
+**源码检出目录。** 跑全量 pytest 前，在仓库根目录执行 `npm ci --ignore-scripts`。
+即使用模拟 Codex 宿主，Turn 测试也会启动 OAR 适配器。如果出现
+`codex_cli_oar_host_unavailable`，在同一目录执行 `npm ls --depth=0 @botiverse/oar`
+核对版本。构建 Chat 资源只准备仪表盘依赖。更换依赖后，换用新输出目录并去掉
+`--resume` 重跑。
+
 **Chat assets.** When the candidate packages `web/chat/`, the full command
 runs `scripts/chat_bundle.py verify --source` before offline packs, preflight
 or shard reuse. A missing or stale bundle stops the run without installing
@@ -1562,10 +1576,22 @@ Use `--shards` to fix the partition count across retries. For example,
 `--shards 8 --max-workers 2 --resume` keeps eight groups and runs at most
 two at once. Setting only `--shards` keeps the default concurrency limit.
 Explicitly setting both options overrides that limit. Reuse requires the
-same clean commit, tree, partition and pytest selection. Keep the input
-`--durations-path` unchanged across retries and write `--durations-out` to
+same clean commit, tree, partition, pytest selection, Python executable path
+and effective worker `PATH` (including the order of `--extra-bin-dir` entries).
+If you replace tools or dependencies in place, rerun without `--resume`.
+Keep `--durations-path` unchanged across retries and write `--durations-out` to
 a separate file. A missing or mismatched timing cache causes only that
 group to rerun when recording durations.
+
+For multi-shard runs, each worker records a digest of the collected pytest
+node IDs and the positions of completed cases in that sorted list. The combined
+run must cover each position exactly once. Older shards without this evidence
+run again. If a partition fails this check, stabilize collection across workers
+and rerun without `--resume` before using the timings or receipt.
+
+多分片运行会核对各进程收集的测试 ID 集合，并按排序后的序号检查每项是否恰好执行一次。
+缺少这份证据的旧分片会重新执行。若发现集合不一致、重复或遗漏，先排查各进程的收集差异，
+再去掉 `--resume` 重跑，通过后再使用耗时数据和回执。
 
 Use a separate output directory for each concurrent run. The runner rejects
 a second writer before touching the first run’s receipts. For full-suite
@@ -2022,27 +2048,55 @@ Evaluation Ledger under
 
 When running `loopx canary release-qualification` with `--evaluations-dir
 docs/product/releases/evaluations --prior-stable-version <prior>` (plus optional
-`--evaluation-json` and `--verify-git-tags`), the gate first verifies parity
-between `horizon.json` and `archive/rubrics/*.json` (and any embedded
-`archived_assessments` on historical snapshots), resolves the single
+`--evaluation-json`, `--verify-git-tags`, and `--diagnostic-only`), the gate
+first verifies parity between `horizon.json` and `archive/rubrics/*.json` (and
+any embedded `archived_assessments` on historical snapshots as well as
+`rolling_main_context.rubric_v1_calibration` when present), resolves the single
 authorized rubric for the evaluated `major.minor` series (`rubric_v1` across
 `v0.1.3` onward — rejecting both stale `rubric_v0` primary declarations and any
 premature future rubric declarations prior to their `effective_from_series`),
-and applies a three-tier SemVer policy:
+and applies a three-tier SemVer policy. **From `v2.5.0` onward, Major and Minor
+formal release qualification requires `--evaluations-dir` and
+`--prior-stable-version` (omitting them fails closed with
+`hold_evaluation_gate_failed`; `--diagnostic-only` allows non-release receipt
+inspection without ever returning `ready_for_release: true` for a `v2.5.0+`
+Major/Minor candidate):**
 
 1. **Major `(a)` promotion (`a' > a`)**: requires a `release_gate_qualified`
    `full_41_battlelines` artifact matching candidate `git_commit` / `git_tree`
-   and the series-authorized rubric, all arithmetic closures and `B/C/D` caps,
-   plus `major_promotion_gate` marking every `horizon.json` exit gate for the
-   prior major as `met: true` with real `evidence_ref`s and
-   `breaking_migration_contract.verified: true`.
+   and the series-authorized rubric, all arithmetic closures and `B/C/D` caps
+   (with structured verifiable `paired_evidence` for any `C > 15` on `v2.5.0+`),
+   all `v2.5.0+` non-offsettable `release_guardrails`, plus `major_promotion_gate`
+   marking every `horizon.json` exit gate for the prior major as `met: true`
+   with real `evidence_ref`s and `breaking_migration_contract.verified: true`.
 2. **Minor `(b)` feature release (`a' == a`, `b' > b`)**: requires an exact
    `release_gate_qualified` evaluation matching candidate source and `v{version}`
    metadata under the series-authorized rubric, closed `a`-Scale (`41` lines,
    `delta_from_prior` vs prior stable) and `b`-Scale (`generation_major == a`),
    enforced `B/C/D` anti-bloat caps (`B <= 16`, `C <= 15` / `12`, `D <= 12` on
-   `rubric_v1`), and non-contradictory `7.2` benchmark uplift claims
-   (`claims_net_benchmark_uplift`).
+   `rubric_v1`), verifiable `paired_evidence` for any `C > 15` on `v2.5.0+`,
+   non-contradictory `7.2` benchmark uplift claims (`claims_net_benchmark_uplift`),
+   and—effective from `v2.5.0`—the `minor_release_guardrails` contract. A missing or
+   not-yet-effective policy blocks qualification.
+   - **Default score admission floor** (target `60.0 / 70.0`, default floor
+     `59.0 / 68.0`, `D1–D6` core `>= 65.0`, `D7` core `>= 60.0`; only score
+     floors may use an owner-approved `admission_exception` with `reason`,
+     `remediation_ref`, and `expires_at_version`). The exception is invalid at
+     and after that version, using numeric major/minor/patch order.
+   - **8 non-offsettable `release_guardrails`** (zero state loss/duplicate side
+     effects, zero authority bypass/cross-session leak, zero unresolved P0 and
+     core-path P1, `v2.4.5` upgrade/rollback/abnormal/consecutive upgrade,
+     differential context correction/auth/raw recovery, real multi-agent Steward
+     closure, independent Workbench packaged verification—migrating packaged
+     user-journey coverage off `deprecated/dashboard` before deleting legacy
+     files—and same-commit 9/9 qualification + multi-surface parity). Higher
+     scores never offset an unmet guardrail or unresolved P0/core-P1 blocker.
+   - **Engineering benchmarks (recent 20 valid fixed-env runs)**: PR CI P90
+     admission `<= 12m` (target `< 8m`), Nightly CI P90 admission `<= 50m`
+     (target `< 40m`), exact `.py/.ts` control-plane twins `<= 20` with zero
+     duplicate authority (target `0`), justified & remediated
+     `module_metric_baseline.json` ceilings, and no `<5%` control-tax claim
+     without end-to-end complete-cost measurement.
 3. **Patch `(c)` maintenance release (`a' == a`, `b' == b`, `c' > c`)**:
    ordinary small hotfix patches (`< 15` merged PRs and `< 3` material
    user-visible fixes in `prev_tag..candidate_ref`) inherit and re-validate the
