@@ -15,7 +15,7 @@ if (key === 'auth status') {
   if (config.invalidCredentials) { console.error('code=99991663 invalid app_id or app_secret RAW_STDERR_SENTINEL_CRED_SECRET'); process.exit(1); }
   if (config.unreachableEndpoint) { console.error('dial tcp open.feishu.cn:443: connect: connection refused (ECONNREFUSED) RAW_STDERR_SENTINEL_NET_SECRET'); process.exit(1); }
   if (config.rateLimited) { console.error('code=99991400 HTTP 429 frequency limit exceeded RAW_STDERR_SENTINEL_RATE_SECRET'); process.exit(1); }
-  console.log(JSON.stringify({ identities: { user: { available: config.loggedIn !== false, status: 'needs_refresh', openId: config.identity ?? 'ou_self' } } }));
+  console.log(JSON.stringify({ appId: config.appId ?? 'cli_channel_fixture', identities: { user: { available: config.loggedIn !== false, status: 'needs_refresh', openId: config.identity ?? 'ou_self' } } }));
   process.exit(0);
 }
 if (key === 'event consume') {
