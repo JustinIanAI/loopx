@@ -31,7 +31,6 @@ DIRECT_LOADER_ALLOWLIST = {
     "loopx/capabilities/manager_context/roundtrip.py",
     "loopx/capabilities/issue_fix/correction_settlement.py",
     "loopx/capabilities/native_chat/project_context.py",
-    "loopx/capabilities/native_chat/steward_commands.py",
     "loopx/hosts/claude_goal_mode/scripts/connect.py",
     "loopx/cli_runtime.py",
     "loopx/cli_commands/coordination_shadow.py",
@@ -48,6 +47,7 @@ DIRECT_LOADER_ALLOWLIST = {
     "loopx/control_plane/goals/direction_runtime.py",
     "loopx/control_plane/goals/source_session_recreation.py",
     "loopx/control_plane/goals/source_session_turn_effects.py",
+    "loopx/control_plane/goals/turn_publication.py",
     "loopx/control_plane/coordination/authority_source_capture.py",
     "loopx/control_plane/coordination/shadow_goal_scope.py",
     "loopx/control_plane/projects/registry.py",
@@ -64,8 +64,7 @@ DIRECT_LOADER_ALLOWLIST = {
 # functions; another direct loader in any listed module must still fail.
 METADATA_READER_FUNCTIONS = {
     "loopx/runtime.py": {"_archive_source_goal_refs"},
-    "loopx/capabilities/native_chat/project_context.py": {"coordination_runtime_root"},
-    "loopx/capabilities/native_chat/steward_commands.py": {"native_goal_source"},
+    "loopx/capabilities/native_chat/project_context.py": {"coordination_runtime_root", "native_goal_source"},
     "loopx/control_plane/goals/source_session_recreation.py": {"_canonical_runtime_root"},
     "loopx/capabilities/issue_fix/correction_settlement.py": {"_require_origin_registry"},
     # The watchdog reads the bound route. Core quota still owns wake admission.
@@ -75,17 +74,24 @@ METADATA_READER_FUNCTIONS = {
 }
 
 
+def _calls(node: ast.AST, name: str) -> bool:
+    """Include lazy imports without counting a declaration or an unused lookup as a call."""
+    if not isinstance(node, ast.Call):
+        return False
+    fn = node.func
+    if isinstance(fn, ast.Name):
+        return fn.id == name
+    return (isinstance(fn, ast.Call) and isinstance(fn.func, ast.Name)
+            and fn.func.id in {"_lazy", "_resolve"} and len(fn.args) == 1
+            and isinstance(fn.args[0], ast.Constant) and fn.args[0].value == name)
+
+
 def _assert_direct_loader_functions(tree: ast.Module, expected: set[str]) -> None:
     loader_functions = {
         node.name
         for node in ast.walk(tree)
         if isinstance(node, ast.FunctionDef)
-        and any(
-            isinstance(call, ast.Call)
-            and isinstance(call.func, ast.Name)
-            and call.func.id == "load_project_registry"
-            for call in ast.walk(node)
-        )
+        and any(_calls(call, "load_project_registry") for call in ast.walk(node))
     }
     assert loader_functions == expected
 
@@ -122,12 +128,7 @@ def test_direct_project_registry_loaders_have_source_session_denial() -> None:
         if source.isascii() and "load_project_registry" not in source:
             continue
         tree = parse_python_cached(path)
-        if any(
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "load_project_registry"
-            for node in ast.walk(tree)
-        ):
+        if any(_calls(node, "load_project_registry") for node in ast.walk(tree)):
             callers.add(path.relative_to(REPO_ROOT).as_posix())
 
     assert callers == DIRECT_LOADER_ALLOWLIST
@@ -184,8 +185,8 @@ def test_direct_project_registry_loaders_have_source_session_denial() -> None:
         if relative == "loopx/control_plane/goals/source_session_recreation.py":
             _assert_recreation_reader_is_location_only(tree)
     for relative in callers - source_session_owners - metadata_readers.keys():
-        source = (REPO_ROOT / relative).read_text(encoding="utf-8")
-        assert "require_runtime_compatible_project_registry(" in source, relative
+        tree = parse_python_cached(REPO_ROOT / relative)
+        assert any(_calls(node, "require_runtime_compatible_project_registry") for node in ast.walk(tree)), relative
     attached_owner = (REPO_ROOT / "loopx/attached_session.py").read_text(
         encoding="utf-8"
     )
@@ -193,10 +194,11 @@ def test_direct_project_registry_loaders_have_source_session_denial() -> None:
     assert "source_session_goal_lifetime" in attached_owner
 
 
+@pytest.mark.parametrize("loader", ["load_project_registry", '_lazy("load_project_registry")', '_resolve("load_project_registry")'])
 @pytest.mark.parametrize("relative", tuple(METADATA_READER_FUNCTIONS))
-def test_metadata_exception_rejects_another_direct_loader(relative: str) -> None:
+def test_metadata_exception_rejects_another_direct_loader(relative: str, loader: str) -> None:
     source = (REPO_ROOT / relative).read_text(encoding="utf-8")
-    tree = ast.parse(source + "\n\ndef execute_goal(registry_path):\n    return load_project_registry(registry_path)\n")
+    tree = ast.parse(source + f"\n\ndef execute_goal(registry_path):\n    return {loader}(registry_path)\n")
     with pytest.raises(AssertionError):
         _assert_direct_loader_functions(tree, METADATA_READER_FUNCTIONS[relative])
 
@@ -231,6 +233,28 @@ def test_generic_registry_decoder_enforces_source_session_denial() -> None:
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
     assert "require_runtime_compatible_project_registry" in calls
+
+
+@pytest.mark.parametrize("recovering", [False, True])
+def test_legacy_publication_rechecks_registry_profile(tmp_path: Path, recovering: bool) -> None:
+    from loopx.control_plane.goals.first_party_host_admission import FirstPartyHostGoalAdmission
+    from loopx.control_plane.goals.turn_publication import check_turn_publication, turn_publication_scope
+    from loopx.control_plane.projects.registry_codec import (
+        SOURCE_SESSION_PROFILE_ID,
+        ProjectRegistryProtocolError,
+        source_session_registry_transaction,
+    )
+
+    registry = tmp_path / "registry.json"
+    admission = FirstPartyHostGoalAdmission(registry, "fixture", None, source_profile=False)
+    source = {"profile_id": SOURCE_SESSION_PROFILE_ID, "common_runtime_root": str(tmp_path / "runtime"),
+              "goals": [{"id": "fixture"}]}
+    with source_session_registry_transaction(registry, operation="test", create=lambda: source) as tx:
+        tx.commit(source)
+    with pytest.raises(ProjectRegistryProtocolError, match="lifecycle-only"):
+        with turn_publication_scope(admission, recovering=recovering):
+            assert not recovering
+            check_turn_publication("fixture")
 
 
 def test_native_steward_route_does_not_admit_lifecycle_only_todo_write(tmp_path: Path) -> None:

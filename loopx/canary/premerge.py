@@ -355,10 +355,11 @@ def _public_boundary_changed_files_run(
             unreadable_files = [str(item) for item in boundary.get("unreadable_files") or []]
             missing_roots = [str(item) for item in boundary.get("missing_scan_roots") or []]
             warnings = [str(item) for item in boundary.get("warnings") or []]
+            credential_refs = [str(item) for item in boundary.get("credential_reference_hits") or []]
             complete_ok = bool(boundary.get("ok")) and not (
                 unreadable_directories or unreadable_files or missing_roots
             )
-            label = "completed with warnings" if warnings else "clean"
+            label = "completed with warnings" if warnings or credential_refs else "clean"
             check.update(
                 {
                     "status": "passed" if complete_ok else "failed",
@@ -370,13 +371,14 @@ def _public_boundary_changed_files_run(
                         else ""
                     ),
                     "stderr_tail": "\n".join(dict.fromkeys(
-                        hits + warnings + unreadable_files + unreadable_directories + missing_roots
+                        hits + warnings + credential_refs + unreadable_files + unreadable_directories + missing_roots
                     ))[-800:],
                     "boundary": {
                         "scanned_files": boundary.get("scanned_files"),
                         "skipped_private_state_files": boundary.get("skipped_private_state_files"),
                         "allowed_hits": boundary.get("allowed_hits"),
                         "hit_count": len(hits),
+                        "credential_reference_count": len(credential_refs),
                         "unreadable_directory_count": len(unreadable_directories),
                     },
                 }
@@ -715,13 +717,17 @@ def _module_ceiling_colocation_check(
     execute: bool,
     repo_root: Path = REPO_ROOT,
 ) -> dict[str, Any] | None:
-    python_files = [
+    from loopx.canary.maintainability_ratchet import (
+        diff_scoped_module_ceiling_violations,
+        is_module_metric_ratchet_path,
+    )
+
+    ratchet_files = [
         str(path) for path in changed_files
-        if str(path).startswith("loopx/")
-        and str(path).endswith(".py")
+        if is_module_metric_ratchet_path(str(path))
         and (repo_root / str(path)).is_file()
     ]
-    if not python_files:
+    if not ratchet_files:
         return None
     base = (base_ref or "origin/main").strip() or "origin/main"
     if not execute:
@@ -733,10 +739,9 @@ def _module_ceiling_colocation_check(
             "status": "ready",
             "ok": True,
         }
-    from loopx.canary.maintainability_ratchet import diff_scoped_module_ceiling_violations
 
     violations = diff_scoped_module_ceiling_violations(
-        repo_root, python_files, base_ref=base
+        repo_root, ratchet_files, base_ref=base
     )
     ok = not violations
     check: dict[str, Any] = {
