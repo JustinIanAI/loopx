@@ -31,6 +31,8 @@ from test_native_steward_turn_host import cli, configure_native_goal_check
 
 steward = steward_fixture
 
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
+
 
 class _FakeOarClient:
     """Deterministic in-process OAR client stub exercising OarChatAdapter end-to-end."""
@@ -55,6 +57,7 @@ class _FakeOarClient:
         self.stream_events = list(stream_events or [])
         self.opens: list[dict[str, object]] = []
         self.prompts: list[dict[str, object]] = []
+        self.stream_limits: list[tuple[float | None, float | None]] = []
         self.steers: list[dict[str, object]] = []
         self.closed: list[str] = []
         self.live_sessions: set[str] = set()
@@ -87,7 +90,8 @@ class _FakeOarClient:
         params: Any,
         *,
         on_event: Any,
-        timeout: float | None = None,
+        timeout: float | None,
+        idle_timeout: float | None = None,
         launch_guard: Any = None,
     ) -> dict[str, object]:
         if launch_guard is not None:
@@ -95,6 +99,7 @@ class _FakeOarClient:
                 resolved = params() if callable(params) else dict(params)
         else:
             resolved = params() if callable(params) else dict(params)
+        self.stream_limits.append((timeout, idle_timeout))
         self.prompts.append(dict(resolved))
         session_key = str(resolved.get("sessionKey") or resolved.get("session_key") or "")
         native_id = self._native_ids.get(session_key, "native-agy-1")
@@ -296,9 +301,7 @@ def test_first_native_thread_starts_in_the_admitted_peer_checkout(
     from loopx.chat.oar_observation import managed_oar_permission
     from tests.capabilities.test_managed_delivery_worktree import prepare_peer_repository
     from tests.capabilities.test_managed_launch_readback import native_post
-    from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     _install_fake_cli(tmp_path, "agy" if executor == "agy-cli" else executor, monkeypatch)
     original_id, managed = original(steward)
     store, runtime, _, _, binding, *_ = steward
@@ -398,37 +401,20 @@ def test_first_native_thread_starts_in_the_admitted_peer_checkout(
     assert opened["cwd"] == str(checkout) and not opened.get("resume")
     assert managed_oar_permission(runtime, session)["adapter_mode"] == "unrestricted_explicit"
     # A transient discovery error cannot prove that the member has no receiver.
-    from loopx.chat import store as chat_store
     from loopx.chat.session_open import ManagedSessionConflict
 
-    read = chat_store._read_json
-    failures = []
-
-    def fail_once(path):
-        if path == store.sessions_root / sid / "session.json" and not failures:
-            failures.append(path)
-            raise OSError("unavailable receiver")
-        return read(path)
-
-    with monkeypatch.context() as fault:
-        fault.setattr(chat_store, "_read_json", fail_once)
-        with pytest.raises(ManagedSessionConflict):
-            create()
-    assert failures == [store.sessions_root / sid / "session.json"]
-    scan = os.scandir
-    failures.clear()
-
-    def fail_scan_once(path):
-        if str(path) == str(store.sessions_root) and not failures:
-            failures.append(path)
-            raise OSError("unavailable session directory")
-        return scan(path)
-
-    with monkeypatch.context() as fault:
-        fault.setattr(os, "scandir", fail_scan_once)
-        with pytest.raises(ManagedSessionConflict):
-            create()
-    assert len(failures) == 1
+    # Fault the files observed by the TypeScript store. Patching Python
+    # readers cannot exercise session.iter_metadata across the process boundary.
+    for path in (store.sessions_root / sid / "session.json", store.sessions_root):
+        saved = path.rename(path.with_name(path.name + ".saved"))
+        try:
+            path.write_bytes(b"{")
+            with pytest.raises(ManagedSessionConflict) as conflict:
+                create()
+            assert isinstance(conflict.value.__cause__, (OSError, ValueError))
+        finally:
+            path.unlink(missing_ok=True)
+            saved.rename(path)
     with pytest.raises(ManagedSessionConflict):
         create()
     assert len(client.opens) == 1 and not client.prompts
@@ -663,9 +649,17 @@ def test_pi_and_opencode_stay_fail_closed_for_ordinary_chat_but_admit_managed_un
     assert fake_client.prompts[-1]["input"] == "Run task."
 
 
+@pytest.mark.parametrize(("override", "configured", "expected"), [
+    (None, None, None), ("invalid", None, None), ("nan", None, None), ("inf", None, None),
+    ("0", None, None), ("180", None, 180.0), ("180", 90.0, 90.0),
+])
 def test_oar_chat_adapter_native_task_turn_enforces_guard_and_honest_unrestricted_disclosure(
-    tmp_path: Path,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, override, configured, expected,
 ) -> None:
+    if override is None:
+        monkeypatch.delenv("LOOPX_MANAGED_OAR_IDLE_TIMEOUT_SECONDS", raising=False)
+    else:
+        monkeypatch.setenv("LOOPX_MANAGED_OAR_IDLE_TIMEOUT_SECONDS", override)
     client = _FakeOarClient(responses=['{"result_kind": "wait", "summary": "Observed."}'])
     adapter = OarChatAdapter.start(
         runtime_id="antigravity",
@@ -674,7 +668,7 @@ def test_oar_chat_adapter_native_task_turn_enforces_guard_and_honest_unrestricte
         model="gemini-4-carbon",
         reasoning_effort="high",
         permission_mode="unrestricted_explicit",
-        oar_client=client,
+        oar_client=client, idle_timeout_sec=configured,
     )
     valid_policy = {
         "type": "unrestricted_explicit",
@@ -733,6 +727,7 @@ def test_oar_chat_adapter_native_task_turn_enforces_guard_and_honest_unrestricte
             lambda kind, payload: events.append((kind, payload)),
             valid_policy,
         )
+        assert client.stream_limits == [(None, expected)]
         assert guard_events == ["enter", "exit"]
         assert len(client.prompts) == 1
         assert client.prompts[0]["input"] == "RAW_NATIVE_PROMPT"
@@ -983,20 +978,18 @@ def test_managed_images_require_a_local_member_and_a_capable_live_session(tmp_pa
     adapter.close_session()
 
 
-@pytest.mark.parametrize("declared", [True, False])
+@pytest.mark.parametrize("declared,echo", [(True, False), (False, False), pytest.param(True, True, id="echo")])
 @pytest.mark.parametrize("provider,endpoint,runtime_id", [
     ("file", "agy-cli", "antigravity"), ("sqlite", "agy-cli", "antigravity"),
     ("sqlite", "pi", "pi"), ("sqlite", "opencode", "opencode"),
 ])
 def test_managed_session_turn_executes_and_commits_on_oar(
     steward, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str, endpoint: str, runtime_id: str,
-    declared: bool,
+    declared: bool, echo: bool,
 ) -> None:
     from loopx.configure_goal import configure_goal
     from loopx.cli_commands import turn as turn_command
-    from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     _install_fake_cli(tmp_path, "agy" if endpoint == "agy-cli" else endpoint, monkeypatch)
     sid, managed = original(steward)
     storage(steward[1], provider)
@@ -1144,6 +1137,11 @@ def test_managed_session_turn_executes_and_commits_on_oar(
     assert created
     assert finish(runtime, observed)["response"]["native_loopx"]["effects"]["host_invoked"]
 
+    if echo:
+        # A background tool finishes after the first answer. The host
+        # repeats the entire answer within the same root text stream.
+        answer = json.dumps(candidate)
+        fake_client.stream_events = [{"kind": "text_delta", "text": part} for part in (answer[:12], answer[12:])]
     accepted, created = service.submit(
         session["session_id"],
         agent_id=actor["agent_id"],
@@ -1152,7 +1150,9 @@ def test_managed_session_turn_executes_and_commits_on_oar(
     )
     assert created
     completed = finish(runtime, accepted)
+    fake_client.stream_events = []
     result = completed["response"]["native_loopx"]
+    assert result["quota_slot_spend_count"] == 1
     assert result["status"] == "committed", json.dumps(result)
     assert result["effects"]["host_invoked"] is True
     assert result["effects"]["quota_spent"] is True
@@ -1163,6 +1163,9 @@ def test_managed_session_turn_executes_and_commits_on_oar(
 
     cold, warm = [str(row["input"]) for row in fake_client.prompts[-2:]]
     assert "Turn request:" in cold and '"context_read":' in cold
+    assert "omit path_delta_mode and agent_vision_json" in cold
+    assert "omit progress_observation_json" in cold
+    assert "one JSON object with result_kind" in warm and "--select /instructions" in warm
     assert '"continuity_basis":"captured_file"' in warm
     assert len(warm.encode()) < len(cold.encode())
 
@@ -1499,9 +1502,7 @@ def test_managed_oar_agy_recovers_once_from_prestart_input_too_large(
 ) -> None:
     """Automatic OAR continuation retries a pre-start input_too_large refusal once without spending duplicate quota."""
     from loopx.capabilities.native_chat import managed_goal_continuation as continuation, managed_retry
-    from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     _install_fake_cli(tmp_path, "agy", monkeypatch)
     sid_orig, managed = original(steward)
     storage(steward[1], provider)
@@ -1679,9 +1680,6 @@ def test_managed_oar_agy_splits_overlong_evidence_and_pins_overflow_without_mask
     """Reject unsafe work evidence and retain sanitized optional checks beyond the inline budget."""
     import hashlib
 
-    from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
-
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     _install_fake_cli(tmp_path, "agy", monkeypatch)
     sid_orig, managed = original(steward)
     storage(steward[1], provider)
@@ -1745,7 +1743,7 @@ def test_managed_oar_agy_splits_overlong_evidence_and_pins_overflow_without_mask
     ]
     private_tail = "sk" + "-" + ("a" * 24)
 
-    def _reply_json(work: list[str], validation: list[str]) -> str:
+    def _reply_json(work: list[str] | str, validation: list[str] | str) -> str:
         return json.dumps(
             {
                 "result_kind": "validated_completion",
@@ -1774,10 +1772,14 @@ def test_managed_oar_agy_splits_overlong_evidence_and_pins_overflow_without_mask
         checks.extend([f"Diagnostic {private_tail}", "Final check passed"])
         expected.extend(["private diagnostic omitted", "Final check passed"])
 
+    # A host may return one paragraph instead of a list. Check the whole
+    # paragraph before splitting and keep the original overflow recoverable.
+    unsafe = [*overlong_validation, f"Diagnostic {private_tail}"]
+    paragraph = " ".join(overlong_validation)
     fake_client = _FakeOarClient(
         responses=[
-            _reply_json([*overlong_validation, f"Diagnostic {private_tail}"], []),
-            _reply_json(work_items, checks),
+            _reply_json(unsafe if redact_validation else " ".join(unsafe), []),
+            _reply_json(work_items if redact_validation else paragraph, checks if redact_validation else paragraph),
         ]
     )
     monkeypatch.setattr("loopx.chat.oar_chat_adapter.default_oar_client", lambda: fake_client)
@@ -1832,7 +1834,12 @@ def test_managed_oar_agy_splits_overlong_evidence_and_pins_overflow_without_mask
     assert len(captures) == 1
     recovered = json.loads(captures[0].read_text())
     assert recovered["turn_key"] == result["receipt"]["turn_key"]
-    assert recovered["evidence"]["validation_evidence"] == expected
+    if redact_validation:
+        assert recovered["evidence"]["validation_evidence"] == expected
+    else:
+        assert recovered["evidence"] == {"work_evidence": [paragraph], "validation_evidence": [paragraph]}
+        assert host_ev["work_evidence"][-1].endswith(f"(sha256:{digest})")
+    assert result["quota_slot_spend_count"] == 1
     assert private_tail not in json.dumps(host_ev)
     assert "private-marker" not in json.dumps(host_ev)
     assert "private-marker" not in json.dumps(recovered)
@@ -1924,7 +1931,7 @@ def test_oar_adapter_emits_structured_work_steps_and_supports_live_image_steerin
 
 def test_slow_startup_records_only_timing_on_success_and_failure(monkeypatch, caplog):
     from types import SimpleNamespace
-    from loopx.capabilities.native_chat import startup_timing
+    from loopx.control_plane.runtime import startup_timing
 
     wall = iter([0, 4_999_999_999, 0, 5_000_000_000, 0, 9_000_000_000])
     cpu = iter([0, 0, 9_000_000, 0, 4_000_000])
@@ -1940,6 +1947,6 @@ def test_slow_startup_records_only_timing_on_success_and_failure(monkeypatch, ca
         with startup_timing.slow_startup("adapter_prepare"):
             raise ValueError("private")
     assert caplog.messages == [
-        "Slow Chat startup stage=replan_history end_ms=10000 elapsed_ms=5000 thread_cpu_ms=9 returned=True",
-        "Slow Chat startup stage=adapter_prepare end_ms=10000 elapsed_ms=9000 thread_cpu_ms=4 returned=False",
+        "Slow LoopX startup stage=replan_history end_ms=10000 elapsed_ms=5000 thread_cpu_ms=9 returned=True",
+        "Slow LoopX startup stage=adapter_prepare end_ms=10000 elapsed_ms=9000 thread_cpu_ms=4 returned=False",
     ]

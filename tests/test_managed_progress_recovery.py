@@ -421,6 +421,21 @@ def test_prepared_writeback_lock_timeout_uses_released_generation_once(steward, 
     assert facts["lease"]["status"] == "released" and not facts["lease_active"]
     _assert_original_writeback_due(service, req, facts)
     assert service.admit(req, progress_settlement=facts)["resume_progress"]
+    # Transport may fail before the acknowledgement. The original prepared
+    # write and the current absence proof, never the error text, authorize repair.
+    if kind == "validated_progress":
+        for code in ("request_too_large", None):
+            lost = deepcopy(turn)
+            payload = lost["response"]["native_loopx"]
+            payload.pop("error_code")
+            if code:
+                payload["error_code"] = code
+            payload["error"] = "reply unavailable"
+            assert progress._failure(lost) == payload
+            evidence = progress._settlement_facts(service, lost, payload, root)
+            assert service.admit(req, progress_settlement=evidence)["resume_progress"]
+            evidence["observed_effects"]["recorded"] = True
+            assert not service.admit(req, progress_settlement=evidence)["resume_progress"]
     for group, field, invalid in (
         ("failure", "error_code", "runtime_error"), ("failure", "status", "failed"),
         ("writeback_attempt", "status", "aborted"), ("writeback_attempt", "effect_ref", "another"),
@@ -486,6 +501,58 @@ def test_prepared_writeback_lock_timeout_uses_released_generation_once(steward, 
 
         assert progress.recovered_progress(store, turn, controller=runtime) is None
         _expect_fresh_task(actor, turn, tid, runtime, capture, monkeypatch)
+
+
+@pytest.mark.parametrize("provider", ["file", "sqlite"])
+def test_managed_run_without_refresh_receipt_finishes_original_turn(steward, tmp_path, monkeypatch, provider):
+    from loopx.capabilities.native_chat.managed_goal_continuation import advancement_turn_id
+    from loopx.cli_commands import turn_run_once
+
+    service, sid, actor, tid, capture = _managed_progress(steward, tmp_path, monkeypatch, provider)
+    store, runtime, *_ = steward
+    _, root = commands.native_goal_source(runtime, actor["goal_id"])
+    todo = next(row for row in commands.native_agent_todos(runtime, actor) if row["todo_id"] == tid)
+    append = turn_run_once.append_turn_settlement_event
+
+    def interrupt(*args, **kwargs):
+        if kwargs["event_kind"] == "refresh_state":
+            raise OSError("receipt unavailable")
+        return append(*args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(turn_run_once, "append_turn_settlement_event", interrupt)
+        accepted, created = service.submit(
+            sid, agent_id=actor["agent_id"], operation_id=advancement_turn_id(todo), todo_id=tid, _automatic=True,
+        )
+        assert created
+        turn = runtime.wait_for_turn(session_id=sid, turn_id=accepted["turn_id"], timeout_sec=45)
+    failed, req = turn["response"]["native_loopx"], turn["loopx_request"]
+    saved = capture.read_bytes()
+    facts = progress._settlement_facts(service, turn, failed, root)
+    _assert_original_writeback_due(service, req, facts)
+    assert not facts["pending_writeback"]
+    assert service.admit(req, progress_settlement=facts)["resume_progress"]
+    for change in ({"run": None}, {"run": {"settlement_identity": {**facts["identity"], "todo_id": "another"}}},
+                   {"recorded": True}, {"phase": "settled"}, {"spend": None}):
+        invalid = {**facts, "observed_effects": {**facts["observed_effects"], **change}}
+        assert not service.admit(req, progress_settlement=invalid)["resume_progress"]
+
+    index = root / "goals" / actor["goal_id"] / "runs" / "index.jsonl"
+
+    def original_rows():
+        return [row for row in map(json.loads, index.read_text().splitlines())
+                if row.get("turn_instance_id") == req["turn_instance_id"]]
+
+    original, = original_rows()
+    pump_managed_session_monitors(runtime)
+    result = progress.recovered_progress(store, turn)
+    assert result and result["status"] == "committed" and result["resume_turn_key"] == failed["resume_turn_key"]
+    assert result["effects"]["host_invoked"] is False and result["quota_slot_spend_count"] == 1
+    assert not progress.settle_idle_progress(service, req["actor"])
+    write, spend = original_rows()
+    assert write == original and spend["effect_ref"] == facts["identity"]["effect_id"] + "#quota_spend"
+    assert capture.read_bytes() == saved
+    _check_recovered_view(store, runtime, turn)
 
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
@@ -598,6 +665,20 @@ def test_lost_spend_response_uses_original_quota_run(steward, tmp_path, monkeypa
         return [row for line in index.read_text().splitlines()
                 if (row := json.loads(line))["classification"] == "quota_slot_spent"]
 
+    # The first release can lose the same writer fence as settlement. The
+    # committed result must free its own slot before another dispatch.
+    lost_release = loss in {"reply-and-probe", "interval"}
+    native = commands.native_command
+
+    def busy_release(controller, argv, **kwargs):
+        if lost_release and argv[:2] == ["task-lease", "release"]:
+            raise OSError("writer unavailable")
+        return native(controller, argv, **kwargs)
+
+    def held():
+        return native(runtime, ["task-lease", "inspect", "--goal-id", actor["goal_id"], "--todo-id", tid])["active"]
+
+    monkeypatch.setattr(commands, "native_command", busy_release)
     monkeypatch.setattr(spend_commit, "effect_runtime_result", lose_response)
     operation = "lost-response"
     choices = sibling = None
@@ -613,15 +694,18 @@ def test_lost_spend_response_uses_original_quota_run(steward, tmp_path, monkeypa
         if loss == "interval":
             cli(runtime, "automation-cadence", "--goal-id", actor["goal_id"], "--agent-id", actor["agent_id"],
                 "--min-interval-minutes", "720", "--expected-revision", "0", "--owner-reference", "owner", "--execute")
-    elif displaced:
+    elif displaced or lost_release:
         row = next(item for item in commands.native_agent_todos(runtime, actor) if item["todo_id"] == tid)
         operation = continuation.advancement_turn_id(row)
     accepted, created = service.submit(
         sid, agent_id=actor["agent_id"], operation_id=operation, todo_id=None if loss == "implicit" or choices else tid,
-        _automatic=displaced, _advancement_choices=choices,
+        _automatic=displaced or lost_release, _advancement_choices=choices,
     )
     assert created
     turn = runtime.wait_for_turn(session_id=sid, turn_id=accepted["turn_id"], timeout_sec=45)
+    monkeypatch.setattr(commands, "native_command", native)
+    if lost_release:
+        assert held()
     original = turn["response"]["native_loopx"]
     assert attempts == verifications == ["quota.spend.commit"]
     saved = capture.read_bytes()
@@ -643,6 +727,7 @@ def test_lost_spend_response_uses_original_quota_run(steward, tmp_path, monkeypa
             recovered = progress.recovered_progress(store, turn, controller=runtime)
             assert recovered and recovered["replayed"] and not any(recovered["effects"].values())
             assert progress.settle_idle_progress(service, actor)
+            assert not held()
             assert continuation.advance_idle_session(service, actor) is None
             assert len(charges()) == 1 and index.read_bytes() == before and saved == capture.read_bytes()
             return
@@ -770,7 +855,31 @@ def test_lost_spend_response_uses_original_quota_run(steward, tmp_path, monkeypa
                 assert not progress.recovered_progress(store, turn)
             finally:
                 artifact.write_bytes(snapshot)
-        assert progress.settle_idle_progress(service, actor)
+        if lost_release:
+            with monkeypatch.context() as busy:
+                busy.setattr(commands, "native_command", busy_release)
+                assert progress.settle_idle_progress(service, actor)
+            assert held()
+            # A same-owner lease alone is not permission to displace a live
+            # executor or a later generation.
+            from loopx.control_plane.turn_driver.lane_fence import agent_lane_lock
+
+            with agent_lane_lock(runtime_root=root, goal_id=actor["goal_id"], agent_id=actor["agent_id"]) as (_, lane):
+                assert lane
+                assert not progress.release_settled_holds(service, actor, {tid})
+                assert held()
+            observed = native(runtime, ["task-lease", "inspect", "--goal-id", actor["goal_id"], "--todo-id", tid])
+            for field in ("version", "lease_epoch"):
+                successor = {**observed["lease"], field: observed["lease"][field] + 1}
+                with pytest.raises(ValueError, match="generation"):
+                    progress._committed_progress(runtime, turn, original, held=successor)
+            # A fresh scheduler pass must do this without a new execution or a debit.
+            with monkeypatch.context() as guard:
+                guard.setattr(service, "submit", lambda *a, **kw: (None, False))
+                continuation.advance_idle_session(service, actor)
+            assert not held()
+        else:
+            assert progress.settle_idle_progress(service, actor)
         result = progress.recovered_progress(store, turn)
         assert result and result["replayed"] and not any(result["effects"].values())
         assert not progress.settle_idle_progress(service, actor)
@@ -1214,6 +1323,7 @@ def test_managed_spend_recovers_stale_canonical_source_preview_without_rerunning
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_automatic_wake_keeps_attempt_until_prior_execution_lease_ends(steward, tmp_path, monkeypatch, provider):
     from loopx.capabilities.native_chat import managed_goal_continuation as continuation
+    from scripts.external_scheduler_worker import parse_tick
     from test_native_steward_private import finish
 
     service, session, owner, task, _, capture = managed_fixture(steward, tmp_path, monkeypatch, provider)
@@ -1225,6 +1335,18 @@ def test_automatic_wake_keeps_attempt_until_prior_execution_lease_ends(steward, 
     actor = service._request(sid, agent, "preview")["actor"]
     original = cli(runtime, "task-lease", "acquire", *target, "--owner", agent,
                    "--idempotency-key", "managed-session.earlier")["lease"]
+
+    def scheduler_wakes():
+        # The shell worker consumes must_attempt, while the Stop hook reads
+        # should_run. Neither supplies a Turn identity or a dry-run flag.
+        args = ("quota", "should-run", "--goal-id", owner["goal_id"], "--agent-id", agent,
+                "--scheduler-observation", "--runtime-profile")
+        shell = cli(runtime, *args, "generic_cli")
+        attached = cli(runtime, *args, "antigravity_app")
+        return parse_tick(shell).should_run, attached["should_run"]
+
+    index = Path(runtime.coordination_runtime_root) / "goals" / owner["goal_id"] / "runs" / "index.jsonl"
+    prior_runs = index.read_bytes() if index.exists() else b""
     before = capture.read_bytes()
     for wake in range(2):
         # No explicit selection or receipt links this heartbeat to the prior
@@ -1239,17 +1361,25 @@ def test_automatic_wake_keeps_attempt_until_prior_execution_lease_ends(steward, 
             assert not decision["should_run"] and not decision["normal_delivery_allowed"]
             assert not decision["interaction_contract"]["agent_channel"]["delivery_allowed"]
             assert "lease_proof" not in (decision.get("execution_preparation") or {})
+        assert scheduler_wakes() == (False, False)
         assert continuation.advance_idle_session(service, actor) is None
     assert capture.read_bytes() == before
     assert cli(runtime, "task-lease", "inspect", *target)["lease"] == original
     cli(runtime, "task-lease", "release", *target, "--owner", agent, "--expected-version", str(original["version"]),
         "--idempotency-key", original["idempotency_key"])
+    assert scheduler_wakes() == (True, True)
+    assert (index.read_bytes() if index.exists() else b"") == prior_runs
     task_turn = continuation.advance_idle_session(service, actor)
     assert task_turn and not task_turn["client_turn_id"].endswith(".precommit-retry")
     result = finish(runtime, task_turn)["response"]["native_loopx"]
     assert result["status"] == "committed" and result["quota_slot_spend_count"] == 1
     starts = [json.loads(row)["method"] for row in capture.read_bytes()[len(before):].splitlines()]
     assert starts.count("turn/start") == 1
+    effect = SettlementIdentity(owner["goal_id"], agent, task, task_turn["loopx_request"]["turn_instance_id"]).effect_id
+    runs = [json.loads(line) for line in index.read_bytes().splitlines()]
+    assert sum(row.get("effect_ref") == effect + "#quota_spend" for row in runs) == 1
+    assert sum(row["classification"] != "quota_slot_spent" and (row.get("settlement_identity") or {}).get("effect_id")
+               == effect for row in runs) == 1
 
 
 @pytest.mark.parametrize("lane", ["turn", "heartbeat"])
