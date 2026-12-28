@@ -9,7 +9,6 @@ import pytest
 from canonical_authority_fixture import (
     advance_canonical_fixture_authority,
     initialize_canonical_authority,
-    isolate_sqlite_runtime,
 )
 
 from loopx.control_plane.coordination import local_authority
@@ -29,10 +28,11 @@ from loopx.control_plane.todos import provider_projection
 
 REPO = Path(__file__).resolve().parents[2]
 
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
+
 
 @pytest.fixture(params=["file", "sqlite"])
-def wide_goal(tmp_path, monkeypatch, request):
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
+def wide_goal(tmp_path, request):
     runtime, state, registry = (
         tmp_path / "runtime",
         tmp_path / "state.md",

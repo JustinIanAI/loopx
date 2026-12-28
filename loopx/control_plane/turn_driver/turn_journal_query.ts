@@ -373,7 +373,9 @@ async function queryTurnJournals(
     .sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
   pruneDirectoryCache(dirKey, new Set(journalEntries.map(entry => entry.name)));
   const dirCache = touchDirectoryCache(dirKey);
-
+  // A scan longer than the cache otherwise evicts every next hit in directory order.
+  // Keep only references to the bounded address entries, never bytes or lookup results.
+  const prior = dirCache ? new Map(dirCache) : undefined;
   const bufferLimit = 4 * 1024 * 1024;
   let scratch: Buffer | undefined;
   for (const entry of journalEntries) {
@@ -387,7 +389,7 @@ async function queryTurnJournals(
       deleteCachedEntry(dirKey, entry.name);
       journalConflict("Turn journal history contains a non-regular snapshot; reconcile it before retrying");
     }
-    const cached = dirCache?.get(entry.name);
+    const cached = dirCache?.get(entry.name) ?? prior?.get(entry.name);
     if (cached && sameFingerprint(cached.fingerprint, fingerprintOf(statInfo)) &&
         !identities.some(item => addressedBy(cached.selectors, item))) {
       continue;

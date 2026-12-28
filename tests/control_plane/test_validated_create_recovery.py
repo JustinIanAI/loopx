@@ -13,16 +13,14 @@ from typing import Any
 
 import pytest
 
-from canonical_authority_fixture import isolate_sqlite_runtime, promoted_create_fixture
+from canonical_authority_fixture import promoted_create_fixture
 from loopx.cli import main as loopx_cli_main
 from loopx.control_plane.coordination.local_authority import (
     LocalCoordinationAuthorityUnavailable, read_canonical_todos_if_promoted,
 )
 from loopx.control_plane.effect_runtime import (
     EffectRuntimeResponseAmbiguous,
-    close_stale_cleanup_sweeps,
     effect_runtime_result,
-    restart_effect_runtime,
 )
 from loopx.control_plane.coordination.authority_source_capture import authority_registry_source
 from loopx.control_plane.todos import provider_create, provider_update
@@ -72,21 +70,12 @@ def _invoke_loopx_cli(
     assert exit_code == expected_exit, out + err
     return json.loads(out)
 
-
-def _teardown_sqlite_runtime() -> None:
-    restart_effect_runtime(wait_for_exit=True)
-    close_stale_cleanup_sweeps()
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.fixture(params=["file", "sqlite"])
-def promoted(request, tmp_path, monkeypatch):
-    if request.param == "sqlite":
-        isolate_sqlite_runtime(tmp_path, monkeypatch)
-    try:
-        yield promoted_create_fixture(tmp_path, provider=request.param)
-    finally:
-        if request.param == "sqlite":
-            _teardown_sqlite_runtime()
+def promoted(request, tmp_path):
+    yield promoted_create_fixture(tmp_path, provider=request.param)
 
 
 def read(runtime):

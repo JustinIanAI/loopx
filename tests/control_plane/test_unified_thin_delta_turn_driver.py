@@ -22,13 +22,14 @@ from loopx.control_plane.turn_driver.executor import build_loopx_turn_host_reque
 from loopx.control_plane.turn_driver.host_candidate import extract_turn_authority, render_prompt
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    isolate_sqlite_runtime,
 )
 from tests.control_plane.host_process_fixture import (
     assert_host_capture_readback,
     assert_host_task_context,
 )
 from tests.test_native_steward_private import finish, steward as steward  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _fixture_module():
@@ -293,7 +294,6 @@ def test_thin_static_prefix_and_delta_offload_on_heavy_multisource_goal(tmp_path
     """A >250KB multi-source Goal compacts to <=8KB task_context with 100% static prefix and verified context-read."""
     if os.name != "posix" or not hasattr(os, "getuid"):
         pytest.skip("private capture context-read requires POSIX")
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     fixture = _fixture_module()
     project, runtime, _workspace, registry = fixture._write_fixture(tmp_path, turn_count=2)
     state = project / ".codex/goals" / fixture.GOAL_ID / "ACTIVE_GOAL_STATE.md"
@@ -874,15 +874,15 @@ def test_advance_idle_session_wakes_for_pending_delegation_when_multi_choice_exh
     monkeypatch.setattr(mr, "persisted_revisions", lambda _s, _c, _a, revs, **_kw: dict(revs))
     monkeypatch.setattr(mgc, "held_choice_ids", lambda *_a, **_kw: {todo_ids[2]})
     monkeypatch.setattr(mgc, "action_portfolio_requires_explicit_selection", lambda _g: True)
-    monkeypatch.setattr(mgc, "_resolve_managed_advancement_operation_id", lambda *_a, **_kw: "advancement.ok")
-    monkeypatch.setattr(mgc, "_next_advancement", lambda *_a, **_kw: None)
+    monkeypatch.setattr(mgc, "_next_advancement",
+                        lambda *_a, choices=None, **_kw: None if choices else "advancement.ok")
 
     submitted: list[dict[str, object]] = []
     monkeypatch.setattr(
         mgc,
         "_submit_idle_replan",
-        lambda _svc, _act, *, observed=None, evidence=None: submitted.append(
-            {"observed": observed, "evidence": evidence}
+        lambda _svc, _act, *, observed, review, intake, cancelled: submitted.append(
+            {"observed": observed, "evidence": review}
         )
         or {"turn_id": "t_replan"},
     )
@@ -1165,7 +1165,6 @@ def test_core_turn_quota_executor_handoff_convergence_and_zero_prior_work_safety
     )
     from loopx.status import AUTONOMOUS_REPLAN_PERIODIC_LOOKBACK, collect_status
 
-    isolate_sqlite_runtime(tmp_path, monkeypatch)
     fixture = _fixture_module()
     workspace, runtime_root, _role_ws, registry_path = fixture._write_fixture(tmp_path, turn_count=1)
     goal_id = fixture.GOAL_ID
