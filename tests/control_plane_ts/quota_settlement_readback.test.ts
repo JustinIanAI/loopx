@@ -340,7 +340,7 @@ async function fixture(options: {
   noFollowup?: boolean;
   workspace?: boolean;
   monitor?: boolean;
-  writebackOutcome?: string;
+  writebackOutcome?: string | string[];
   progressObservation?: Record<string, unknown>;
   blockedRetry?: boolean | Record<string, unknown>;
   visionCheckpoint?: Record<string, unknown>;
@@ -536,6 +536,34 @@ function request(runtimeRoot: string, overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
 }
+
+test("prior Turn discovery checks explicit debit terms before accepting a settled snapshot", async () => {
+  const root = await fixture({writeback: true, spend: true});
+  try {
+    const log = join(root, "goals", goalId, "rollout-event-log.jsonl");
+    const events = (await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+    const guard = events.find(event => event.event_kind === "quota_should_run");
+    Object.assign(guard.details, {closeout_required: true, quota_spend_source: "heartbeat"});
+    const receipt = events.find(event => event.event_kind === "quota_spend");
+    const input = request(root, {pending_closeout: true, turn_instance_id: null, todo_id: null});
+    const preflight = () => preflightPriorHostTurnCloseout({
+      ...input, schema_version: PRIOR_HOST_TURN_CLOSEOUT_PREFLIGHT_REQUEST_SCHEMA,
+    });
+    for (const terms of [{}, {slots: 1, source: "heartbeat"}, {slots: 2}, {source: "visible-goal"}]) {
+      receipt.details = {settlement_effect_id: identity.effect_id, ...terms};
+      await writeFile(log, events.map(event => JSON.stringify(event)).join("\n") + "\n");
+      if (terms.slots === 2 || terms.source === "visible-goal") {
+        const conflict = /original Turn admission and quota spend receipt disagree/;
+        await assert.rejects(readQuotaSettlement({...input, include_record_bodies: false}), conflict);
+        await assert.rejects(readQuotaSettlement({...input, turn_instance_id: turnId}), conflict);
+        await assert.rejects(preflight(), conflict);
+      } else {
+        assert.equal((await readQuotaSettlement(input)).found, false);
+        assert.equal((await preflight()).status, "none");
+      }
+    }
+  } finally {await rm(root, {recursive: true, force: true});}
+});
 
 test("pending closeout survives maintenance and reads one original receipt snapshot", async t => {
   for (const entry of [
@@ -924,6 +952,8 @@ test("settlement progress requires both effects and exact receipts", async t => 
     { guard: false, state: "identity_required", next: "validation" },
     { state: "writeback_required", next: "durable_writeback" },
     { writeback: true, remove: "refresh_state", state: "writeback_receipt_required", next: "durable_writeback" },
+    { writeback: true, writebackOutcome: ["outcome_progress"], state: "writeback_required", next: "durable_writeback" },
+    { writeback: true, writebackOutcome: " outcome_progress ", state: "spend_required", next: "quota_spend" },
     { writeback: true, state: "spend_required", next: "quota_spend" },
     { writeback: true, spend: true, remove: "quota_spend", state: "spend_receipt_required", next: "quota_spend" },
     { writeback: true, spend: true, state: "settled", next: null },
@@ -937,6 +967,7 @@ test("settlement progress requires both effects and exact receipts", async t => 
         await writeFile(path, events.filter(event => event.event_kind !== entry.remove).map(event => JSON.stringify(event)).join("\n") + "\n");
       }
       const result = await readQuotaSettlement(request(root));
+      if (entry.state === "writeback_required") assert.equal(result.writeback_run, null);
       assert.deepEqual(result.progress, {
         schema_version: "quota_settlement_progress_v0", state: entry.state,
         next_step: entry.next, quota_spend_source: "heartbeat",
