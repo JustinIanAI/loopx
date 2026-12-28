@@ -62,8 +62,8 @@ export function isProgressDeliveryOutcome(value: unknown): boolean {
 }
 
 function normalizeDeliveryOutcomeValue(value: unknown): DeliveryOutcome | null {
-  if (value === null || value === undefined) return null;
-  const candidate = String(value).trim();
+  if (typeof value !== "string") return null;
+  const candidate = value.trim();
   if (!candidate) return null;
   return DELIVERY_OUTCOMES.some((item) => item === candidate)
     ? (candidate as DeliveryOutcome)
@@ -77,7 +77,7 @@ function jsonObject(value: unknown): Record<string, unknown> | null {
 }
 
 function stableIdentifier(value: unknown): string | null {
-  if (value === null || value === undefined) return null;
+  if (typeof value === "object" || value === undefined) return null;
   const candidate = String(value).trim();
   return candidate && STABLE_ID_PATTERN.test(candidate) ? candidate : null;
 }
