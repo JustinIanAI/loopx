@@ -88,7 +88,7 @@ For every actionable PR:
    then `evidence_commands` and repository-native validation.
 2. Use a private directory per repository and exact head. Copy the actionable `review_plan.result_template` to `review-draft.json` and fill evidence as you verify it. Leave missing evidence `unverified`. Never infer `verified` from metadata or CI.
    Execute repository-reuse, default-off, authority and real-path counterfactuals, not prose declarations.
-   Fill `result.reviewer` per `review_execution_contract.reviewer_declaration`; open with its `body_marker` line.
+   Fill `result.reviewer` per `review_execution_contract.reviewer_declaration`; preserve the packet’s prefilled reviewer header in order, filling self-report placeholders truthfully. Otherwise open with its `body_marker` line.
    Read `problem_context.spec_basis`'s specification before the diff, plus any `repository_experience` advice.
    In `problem_context`, state adoption, rejection or irrelevance with current-head evidence; do not inherit a case verdict or treat context delivery as semantic application or demonstrated utility.
 3. Apply `completion_gate` literally, including body floors and scope counterfactuals. Prose cannot replace missing execution.
@@ -165,10 +165,10 @@ token `APPROVE` or `REQUEST_CHANGES`, followed by the head, finding and validati
 Follow the packet's `problem_context` publication rule and body floors; verify the
 published body through the same check-result/readback loop above.
 
-For example, walkthrough or smoke-only PRs, execute the current plan's required
-`durable_smoke_value` evidence: its fields and rule own the shipped-value,
-existing-coverage, same-author batch, consolidation and repeat-offender judgment.
-Do not approve from a passing smoke or a public-safe artifact alone.
+For smoke/example-only PRs and mixed PRs adding or changing tests, execute the
+current plan's required `durable_smoke_value` evidence: its fields and rule own
+shipped-value, existing-coverage reuse, sibling-batch holding cost, consolidation,
+and smoke-only repeat-offender judgment; passing tests alone never justify approval.
 
 ## Autonomous Queue
 

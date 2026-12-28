@@ -326,6 +326,11 @@ Worker 目录之外、无需参数的单个可执行程序。Turn 绑定原验�
 
 ### 职责与安装验收
 
+普通发行包与 Core 共享运行时文件，必须使用不同环境。安装 Doctor 在两个安装顺序下
+都拒绝所有权重叠，同版本也不例外；仅含元数据的 Meta 与 Core 组合仍受支持。
+恢复时使用干净环境，因为卸载任一重叠包都可能删除共享文件。这项诊断不代表原地
+迁移通过验收，也不改变任务状态。
+
 参考领域包使用一个受支持的 Python 模块 `loopx.domain_packs.operator_runtime`。
 Core 在调用进程内检查 BYOC 隔离状态，并提供受支持的 Node 命令和算子模块 URI。
 该模块导出 `validateDomainPackManifest` 与 `runDomainPackOperator`。
@@ -757,6 +762,18 @@ R3/R4 可选。仅为真实调用方增加 provider、字段或框架，每个 P
 - 检查点已移至执行台账：[Core 发现入口检查点（2026-11-19）](ledger/monorepo-distribution-split-v0/2026-11-19-core-discovery-checkpoint.zh-CN.md)。
 - [Core Goal 来源安装检查点（2026-12-20）](ledger/monorepo-distribution-split-v0/2026-12-20-core-goal-source-pages.zh-CN.md).
 
+### 构建和测试范围（2026-12-27）
+
+- M3/R1/R2：Core 构建保持独立，仅由 Workspace 构建器选择 Chat 源码目录。
+  移除旧 Dashboard 前须复现安装后的 Chat 产物与浏览器旅程。移除内置词表前，
+  须在干净安装中验证离线计量一致性。分别比较 wheel 字节数和冷构建时间。
+  本地检查不能代替预发布验收。
+- M4/M5：重验 Material Lifecycle 和 Content Ops 的独立安装、组合激活及卸载
+  （#12516）。清理过时写入路径时单独验证历史读取（#12580）。
+- V2/V4：每种文件结尾只建一份日志，遍历读取上限。继续替换样例前，按各自契约
+  复验断尾追加、不同地区设置下的租约与扣费摘要、扣费引用缺失、恢复条件与交付结果
+  规范化。保留故障检出能力与安装后的恢复覆盖。
+
 <a id="subtraction-gate"></a>
 
 ### 减法门禁与反上下文重力规则
@@ -884,6 +901,23 @@ R3/R4 可选。仅为真实调用方增加 provider、字段或框架，每个 P
    真实 TCP／stdio 测试覆盖缺失／不支持的启动程序以及有效的替换探针：两种情况下
    运行中的服务身份与 PID 都保持不变，直到显式停止／重启，并覆盖无运行实例回读与恢复。
    这关闭 D1 的诊断缺口，不决定运行时打包，也不扩大平台资格。
+
+   **可选运行时包生产器。** 现有
+   [拆包源码准备器](../../../packages/loopx-core/prepare.py) 现在支持
+   [`loopx-node-runtime`](../../../packages/loopx-node-runtime/README.md)。
+   同版 sdist 携带构建源码，复用 Desktop owner 的官方 Node pin、哈希校验和
+   安全解包，无需导入 Core。平台 wheel 将可执行文件、完整上游许可证及载荷哈希
+   放在 `loopx_node_runtime` 内，不安装共享 `node` 命令。
+   `python -m loopx_node_runtime` 输出私有路径，供已有 `LOOPX_NODE_BIN`
+   显式选择；安装不会启用它或重启已有服务，Node 与包版本保持独立。
+   macOS arm64 的 Node 24.23.0 wheel 为 39.54 MB；sdist 重建、干净安装、
+   显式启用、包版本升级/回退和卸载通过，既有 Core 载荷及命令保留。
+   前驱包是使用相同 Node 的本地版本夹具，并非已发布的旧版本。
+   六目标合成 wheel 测试覆盖标签、文件归属及许可证缺失/重复/符号链接拒绝；
+   本轮仅 macOS arm64 有真实执行证据。wheel 标签无法表达 Node 的 13.5 下限，
+   因此 macOS wheel 保守要求 14+。裸 Core 和 Meta 依赖保持原状；
+   Core 的 `runtime` extra、候选流水线的可选包生产、其他原生平台及公开发布
+   资格仍待完成，此生产器不关闭 D1。
 
 2. **D2 — 哪些 capability 留在 core。** 负责人：内核 + capability maintainers。在目标版本上重新核对第 2 节的 import 清单。建议：只保留 Turn driver、quota 或 heartbeat prompt 在运行时需要的 capability，其余全部成包。偶然的 eager import 应经 registry 解耦，不能把其存在直接当作 core 必需性的证据。记录 minimal/standard 的精确安装/加载/激活闭包。截止：所选装配在 R1/M3 前，全量盘点在 M4 前。
    默认关闭的 context strategy 解析相同配置时不加载会话交接与结算执行代码；

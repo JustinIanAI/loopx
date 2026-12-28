@@ -1,4 +1,5 @@
 import { maskSecrets } from '../../mask-secrets.js';
+import { lastProgressLine } from '../../progress-report.js';
 import type { Store } from '../../store.js';
 import type { StewardTaskStatus } from '../../steward-dispatch.js';
 import type { LoopxBindings } from './binding.js';
@@ -56,11 +57,140 @@ export interface GoalSurfaceProgress extends GoalActivity {
   };
 }
 
+export interface DeliveryCheckLink {
+  kind: 'pr' | 'gist' | 'url';
+  label: string;
+  href: string;
+}
+
 export interface DeliveryCheck {
   id: string;
   title: string;
   source: 'core' | 'dispatch';
-  group: 'completed' | 'failed' | 'running' | 'awaitingReview' | 'other';
+  group: 'completed' | 'failed' | 'running' | 'awaitingReview' | 'deferred' | 'other';
+  role?: 'user' | 'agent';
+  priority?: string;
+  dependsOn?: string[];
+  blocks?: string[];
+  links?: DeliveryCheckLink[];
+}
+
+const MAX_DELIVERY_IDS = 8;
+const MAX_DELIVERY_LINKS = 4;
+const MAX_DELIVERY_ID_LEN = 120;
+const MAX_DELIVERY_URL_LEN = 512;
+const URL_IN_TEXT = /https:\/\/[^\s<>()[\]{}"'`*，。；：、）】」]+/giu;
+const PRIORITY_PREFIX = /^\s*\[(P[0-4])\]\s*/i;
+const TODO_DONE_PREFIX = 'todo_done:';
+
+export function isSafeHttpsUrl(raw: unknown): raw is string {
+  if (typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > MAX_DELIVERY_URL_LEN || !/^https:\/\//i.test(trimmed)) return false;
+  try {
+    const url = new URL(trimmed);
+    return url.protocol === 'https:' && Boolean(url.hostname) && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+function classifyHttpsLink(rawUrl: string): DeliveryCheckLink | null {
+  const trimmed = rawUrl.replace(/[.,;:!?)\]}*`，。；：、）】」]+$/u, '').trim();
+  if (!isSafeHttpsUrl(trimmed)) return null;
+  let url: URL;
+  try {
+    url = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (!isSafeHttpsUrl(url.href)) return null;
+  const host = url.hostname.toLowerCase();
+  if (host === 'github.com' || host === 'www.github.com') {
+    const pr = /^\/[^/]+\/[^/]+\/pull\/(\d+)(?:\/|$)/i.exec(url.pathname);
+    if (pr && pr[1].length <= 16) return { kind: 'pr', label: `#${pr[1]}`, href: url.href };
+  }
+  if (host === 'gist.github.com') {
+    return { kind: 'gist', label: 'Gist', href: url.href };
+  }
+  const shortHost = host.replace(/^www\./, '').slice(0, 28);
+  return { kind: 'url', label: shortHost || 'Link', href: url.href };
+}
+
+export function extractSafeDeliveryLinks(sources: readonly unknown[], limit = MAX_DELIVERY_LINKS): DeliveryCheckLink[] {
+  const out: DeliveryCheckLink[] = [];
+  const seen = new Set<string>();
+  const pushUrl = (raw: string) => {
+    if (out.length >= limit) return;
+    const link = classifyHttpsLink(raw);
+    if (!link || seen.has(link.href)) return;
+    seen.add(link.href);
+    out.push(link);
+  };
+  for (const source of sources) {
+    if (out.length >= limit) break;
+    if (typeof source === 'string') {
+      for (const match of source.slice(0, 2048).matchAll(URL_IN_TEXT)) {
+        pushUrl(match[0]);
+      }
+      continue;
+    }
+    if (Array.isArray(source)) {
+      for (const item of source) {
+        if (out.length >= limit) break;
+        if (typeof item === 'string') {
+          pushUrl(item);
+        } else if (item && typeof item === 'object') {
+          const href = (item as Record<string, unknown>).href;
+          if (typeof href === 'string') pushUrl(href);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export function stripDeliveryUrls(value: string): string {
+  return value
+    .replace(/(?:\*\*|__|`)\s*https:\/\/[^\s<>()[\]{}"'`*，。；：、）】」]+\s*(?:\*\*|__|`)/giu, '')
+    .replace(URL_IN_TEXT, '')
+    .replace(/\(\s*\)/g, '')
+    .replace(/（\s*）/g, '')
+    .replace(/\[\s*\]/g, '')
+    .replace(/``/g, '')
+    .replace(/\*\*/g, '')
+    .replace(/(?:[,，;；]\s*){2,}/gu, ', ')
+    .replace(/(?:\s*[·•—–-]\s*)+(?=[，。；：、）】」)]|$)/gu, '')
+    .replace(/\s+([,，;；。])/gu, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s:：·•—–,，;；-]+|[\s:：·•—–,，;；-]+$/gu, '')
+    .trim();
+}
+
+function normalizeIdList(sources: readonly unknown[], limit = MAX_DELIVERY_IDS): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (val: unknown) => {
+    if (out.length >= limit || typeof val !== 'string') return;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > MAX_DELIVERY_ID_LEN || /\/data\d+\//.test(trimmed) || seen.has(trimmed)) return;
+    seen.add(trimmed);
+    out.push(trimmed);
+  };
+  for (const source of sources) {
+    if (Array.isArray(source)) {
+      for (const item of source) push(item);
+    } else {
+      push(source);
+    }
+  }
+  return out;
+}
+
+function normalizePriority(priority: unknown, rawText: string): string | undefined {
+  if (typeof priority === 'string' && /^P[0-4]$/i.test(priority.trim())) return priority.trim().toUpperCase();
+  const match = PRIORITY_PREFIX.exec(rawText);
+  return match ? match[1].toUpperCase() : undefined;
 }
 
 export function progressText(value: unknown, limit: number): string {
@@ -69,30 +199,92 @@ export function progressText(value: unknown, limit: number): string {
     .replace(/^[#*> -]+|[\x60*]+/g, '').replace(/\s+/g, ' ').trim().slice(0, limit);
 }
 
-function excerpt(text: string) {
+function excerpt(text: string, markedAnswer: string | null) {
+  const report = markedAnswer && lastProgressLine(markedAnswer);
+  if (report) return progressText(report.note ? `${report.word}：${report.note}` : report.word, 220);
+  // Historical free-form markers and ordinary prose keep their bounded excerpts.
   const marked = text.match(/(?:^|\n)[ \t]*\[进度\][ \t]*([^\n]+)/u);
   if (marked) return progressText(marked[1], 220);
   const clean = progressText(text.replace(/<closeout\b[\s\S]*/i, ''), 220);
   return clean.split(/(?<=[。！？])|(?<=[.!?])(?=\s)/u, 2).join('').trim();
 }
 
-export function deliveryChecks(todos: { id?: unknown; todo_id?: unknown; text?: unknown; status?: unknown }[], tasks: ExecutionTask[]): DeliveryCheck[] {
+export interface DeliveryTodoInput {
+  id?: unknown;
+  todo_id?: unknown;
+  text?: unknown;
+  title?: unknown;
+  status?: unknown;
+  role?: unknown;
+  priority?: unknown;
+  depends_on?: unknown;
+  dependsOn?: unknown;
+  blocked_by?: unknown;
+  resume_when?: unknown;
+  resumeWhen?: unknown;
+  blocks?: unknown;
+  successor_todo_ids?: unknown;
+  unblocks_todo_id?: unknown;
+  note?: unknown;
+  evidence?: unknown;
+  review_materials?: unknown;
+  reviewMaterials?: unknown;
+}
+
+export function deliveryChecks(todos: DeliveryTodoInput[], tasks: ExecutionTask[]): DeliveryCheck[] {
   const checks: DeliveryCheck[] = [];
   for (const todo of todos.slice(0, 64)) {
     const id = todo.id ?? todo.todo_id;
-    const title = progressText(todo.text, 240);
+    const rawText = typeof todo.text === 'string' && todo.text.trim()
+      ? todo.text
+      : typeof todo.title === 'string' ? todo.title : '';
+    const links = extractSafeDeliveryLinks([
+      rawText,
+      todo.title,
+      todo.note,
+      todo.evidence,
+      todo.review_materials,
+      todo.reviewMaterials,
+    ]);
+    const strippedTitle = progressText(stripDeliveryUrls(rawText), 240);
+    const title = strippedTitle || (links[0]?.label ?? progressText(rawText, 240));
     if (typeof id !== 'string' || !id || !title) continue;
     const status = todo.status;
-    checks.push({ id, title, source: 'core',
-      group: ['done', 'completed', 'verified'].includes(String(status)) ? 'completed'
-        : status === 'blocked' || status === 'failed' ? 'failed'
-        : status === 'running' || status === 'in_progress' ? 'running'
-        : status === 'pending_verification' || status === 'awaiting_review' ? 'awaitingReview' : 'other' });
+    const group: DeliveryCheck['group'] = ['done', 'completed', 'verified'].includes(String(status)) ? 'completed'
+      : status === 'deferred' ? 'deferred'
+      : status === 'blocked' || status === 'failed' ? 'failed'
+      : status === 'running' || status === 'in_progress' ? 'running'
+      : status === 'pending_verification' || status === 'awaiting_review' ? 'awaitingReview' : 'other';
+    const role = todo.role === 'user' || todo.role === 'agent' ? todo.role : undefined;
+    const priority = normalizePriority(todo.priority, rawText);
+    const resume = typeof todo.resume_when === 'string' ? todo.resume_when
+      : typeof todo.resumeWhen === 'string' ? todo.resumeWhen : '';
+    const resumeDep = resume.startsWith(TODO_DONE_PREFIX) ? resume.slice(TODO_DONE_PREFIX.length).trim() : '';
+    const dependsOn = normalizeIdList([todo.depends_on, todo.dependsOn, todo.blocked_by, resumeDep]);
+    const blocks = normalizeIdList([todo.blocks, todo.successor_todo_ids, todo.unblocks_todo_id]);
+    checks.push({
+      id,
+      title,
+      source: 'core',
+      group,
+      ...(role && { role }),
+      ...(priority && { priority }),
+      ...(dependsOn.length > 0 && { dependsOn }),
+      ...(blocks.length > 0 && { blocks }),
+      ...(links.length > 0 && { links }),
+    });
   }
-  for (const { id, title, status, awaitingReview } of tasks) {
-    checks.push({ id, title, source: 'dispatch',
+  for (const { id, title, status, awaitingReview, resultSummary, errorMessage } of tasks) {
+    const links = extractSafeDeliveryLinks([title, resultSummary, errorMessage]);
+    const cleanTitle = progressText(stripDeliveryUrls(title), 240) || links[0]?.label || progressText(title, 240) || id;
+    checks.push({
+      id,
+      title: cleanTitle,
+      source: 'dispatch',
       group: awaitingReview ? 'awaitingReview'
-        : status === 'completed' || status === 'running' || status === 'failed' ? status : 'other' });
+        : status === 'completed' || status === 'running' || status === 'failed' ? status : 'other',
+      ...(links.length > 0 && { links }),
+    });
   }
   return checks;
 }
@@ -184,11 +376,14 @@ export class GoalProgressReader {
     const thread = this.threadFor(goalId);
     const progress: GoalActivity = {};
     if (thread) {
-      this.answer ??= this.store.db.prepare(`SELECT ts, substr(text,1,2048) head, substr(text,-1024) tail FROM turn_text
-        WHERE thread_id = ? AND role = 'assistant' ORDER BY ts DESC, rowid DESC LIMIT 1`);
-      const answer = this.answer.get(thread) as { ts: string; head: string; tail: string } | undefined;
+      this.answer ??= this.store.db.prepare(`SELECT coalesce((SELECT e.ts FROM events e
+        WHERE e.thread_id = tt.thread_id AND e.turn_id = tt.turn_id AND e.type IN ('message.delta', 'message.replace')
+        ORDER BY e.seq DESC LIMIT 1), tt.ts) AS ts,
+        CASE WHEN instr(tt.text, '[进度]') > 0 THEN tt.text END AS markedAnswer,
+        substr(tt.text,1,2048) head, substr(tt.text,-1024) tail FROM turn_text tt WHERE tt.thread_id = ? AND tt.role = 'assistant' ORDER BY tt.ts DESC, tt.rowid DESC LIMIT 1`);
+      const answer = this.answer.get(thread) as { ts: string; head: string; tail: string; markedAnswer: string | null } | undefined;
       if (answer) {
-        const text = excerpt(answer.tail.includes('[进度]') ? answer.tail : answer.head);
+        const text = excerpt(answer.tail.includes('[进度]') ? answer.tail : answer.head, answer.markedAnswer);
         if (text) { progress.latestProgress = text; progress.progressAt = answer.ts; }
       }
     }
