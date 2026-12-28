@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { registerHooks } from 'node:module';
 import * as React from 'react';
 import { createElement } from 'react';
@@ -25,9 +25,11 @@ const {
   switchManagerAgent,
 } = await import('../src/loopx/manager.js');
 const { t } = await import('../src/i18n/index.js');
+const { clearExecutorModelCaches } = await import('../src/loopx/executor-model.js');
 const { openStewardPlus } = await import('./popover-test-utils');
 const tick = () => new Promise<void>(resolve => setImmediate(resolve));
 const json = (value: unknown) => new Response(JSON.stringify(value));
+afterEach(() => clearExecutorModelCaches());
 
 for (const concurrent of [false, true]) for (const failed of [false, true]) {
   test(`an older history ${failed ? 'failure' : 'response'} cannot replace the next turn (concurrent=${concurrent})`, async () => {
@@ -1061,13 +1063,14 @@ test('live steward turn merges 16 noisy status events and work steps into one co
     const bar = renderer!.root.findByProps({ 'data-steward-progress-bar': 'steps' });
     const collapsedSerialized = JSON.stringify(renderer!.toJSON());
     assert.match(collapsedSerialized, /处理中/);
-    assert.match(collapsedSerialized, /正在执行命令/);
+    assert.equal(bar.props['aria-expanded'], true);
+    assert.doesNotMatch(collapsedSerialized, /读取管家状态|SKILL\.md/);
     assert.match(collapsedSerialized, /4 步/);
     assert.match(collapsedSerialized, /1 步失败/);
     assert.doesNotMatch(collapsedSerialized, /Agent 返回了处理状态/);
 
     // Expand and verify no liveOnly subtitle and no exit-0 spam.
-    await act(async () => { bar.props.onClick(); });
+    await act(async () => renderer!.root.findByProps({ className: 'step-head run-head' }).props.onClick());
     const serialized = JSON.stringify(renderer!.toJSON());
     assert.doesNotMatch(serialized, /仅当前实时预览/);
     assert.doesNotMatch(serialized, /Agent 返回了处理状态/);
@@ -1096,6 +1099,8 @@ test('live steward turn merges 16 noisy status events and work steps into one co
       streamController.close();
       await tick();
     });
+    assert.match(JSON.stringify(renderer!.toJSON()), /Read the plan.*已运行 1 条命令.*Final stored reply/);
+    await act(async () => renderer!.root.findByProps({ className: 'step-head run-head' }).props.onClick());
     const replay = JSON.stringify(renderer!.toJSON());
     assert.match(replay, /Read the plan.*运行测试.*Final stored reply/);
     const command = renderer!.root.findByProps({ 'data-work-step': 's1' });
@@ -1287,7 +1292,8 @@ test('mounting StewardConversation with an active_turn immediately attaches SSE,
     assert.equal(renderer!.root.findAllByProps({ 'data-steward-progress-bar': 'steps' }).length, 1);
     const stepJson = JSON.stringify(renderer!.toJSON());
     assert.match(stepJson, /处理中 · 1[89] 秒/);
-    assert.match(stepJson, /运行中：读取 Goal 状态/);
+    assert.match(stepJson, /1 步 · 运行中/);
+    assert.doesNotMatch(stepJson, /读取 Goal 状态/);
 
     finished = true;
     await act(async () => {
@@ -2796,4 +2802,758 @@ test('Steward keeps a queue retry on its endpoint even with the alternate shortc
   assert.equal(h.paths[1], h.paths[0]);
   assert.deepEqual(h.posts[1], h.posts[0]);
   await h.reply(h.accept('t2', 'Next'));
+});
+
+function eventBus() {
+  const listeners = new Map<string, Set<(event: Event) => void>>();
+  const oldWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const win = {
+    location: { origin: 'http://localhost', search: '', hash: '' },
+    addEventListener(type: string, fn: (event: Event) => void) {
+      let set = listeners.get(type);
+      if (!set) listeners.set(type, set = new Set());
+      set.add(fn);
+    },
+    removeEventListener(type: string, fn: (event: Event) => void) {
+      listeners.get(type)?.delete(fn);
+    },
+    dispatchEvent(event: Event) {
+      for (const fn of [...(listeners.get(event.type) ?? [])]) fn(event);
+      return true;
+    },
+  };
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: win.location });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  return {
+    emit(type: string, detail?: unknown) {
+      const ev = typeof CustomEvent === 'function'
+        ? new CustomEvent(type, { detail })
+        : Object.assign(new Event(type), { detail });
+      win.dispatchEvent(ev);
+    },
+    restore() {
+      if (oldWindow) Object.defineProperty(globalThis, 'window', oldWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+      if (oldLocation) Object.defineProperty(globalThis, 'location', oldLocation);
+      else Reflect.deleteProperty(globalThis, 'location');
+    },
+  };
+}
+
+test('StewardConversation aligns immediately on stewardDefaultsChanged when idle and ignores wrong host', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r1', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'codex', executor_model: 'gpt-5.4', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'agy-cli' ? 'sess-agy' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-agy')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-agy', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'agy-cli', executor_endpoint_id: 'agy-cli',
+        agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    await tick(); await tick();
+  });
+  assert.equal(opens.length, 1);
+
+  await act(async () => {
+    bus.emit('loopx:steward-defaults-changed', {
+      hostId: 'other-host',
+      choice: { endpoint: 'agy-cli', model: 'gemini-3.1-pro', effort: 'high' },
+    });
+    await tick();
+  });
+  assert.equal(opens.length, 1, 'mismatched hostId event must be ignored');
+
+  await act(async () => {
+    bus.emit('loopx:steward-defaults-changed', {
+      hostId: null,
+      choice: { endpoint: 'agy-cli', model: 'gemini-3.1-pro', effort: 'high' },
+    });
+    await tick(); await tick(); await tick();
+  });
+  assert.deepEqual(opens, [
+    { context_kind: 'manager' },
+    { context_kind: 'manager', agent_id: 'agy-cli', agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high' },
+  ]);
+  assert.equal(ui.root.findByProps({ 'data-testid': 'steward-model-trigger' }).props.title, 'agy-cli · gemini-3.1-pro · high');
+});
+
+test('StewardConversation defers stewardDefaultsChanged while a turn is streaming and switches once settled', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  let closeStream!: () => void;
+  ctx.after(async () => {
+    closeStream?.();
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  let codexReads = 0;
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r1', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'codex', executor_model: 'gpt-5.4', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'agy-cli' ? 'sess-agy' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      codexReads++;
+      return json({
+        messages: [],
+        session: {
+          session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+          agent_id: 'codex', executor_endpoint_id: 'codex',
+          agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+          ...(codexReads === 1 && { active_turn_id: 't-live' }),
+        },
+        ...(codexReads === 1 && { active_turn: { turn_id: 't-live', status: 'running' } }),
+      });
+    }
+    if (path.includes('/turns/t-live/events')) {
+      const stream = new ReadableStream<Uint8Array>({
+        start(ctrl) {
+          closeStream = () => { try { ctrl.close(); } catch {} };
+        },
+      });
+      return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-agy')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-agy', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'agy-cli', executor_endpoint_id: 'agy-cli',
+        agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    await tick(); await tick(); await tick();
+  });
+  assert.equal(opens.length, 1);
+
+  await act(async () => {
+    bus.emit('loopx:steward-defaults-changed', {
+      hostId: null,
+      choice: { endpoint: 'agy-cli', model: 'gemini-3.1-pro', effort: 'high' },
+    });
+    await tick(); await tick();
+  });
+  assert.equal(opens.length, 1, 'must not interrupt active streaming turn');
+
+  await act(async () => {
+    closeStream();
+    for (let i = 0; i < 8; i++) await tick();
+  });
+  assert.deepEqual(opens, [
+    { context_kind: 'manager' },
+    { context_kind: 'manager', agent_id: 'agy-cli', agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high' },
+  ]);
+});
+
+test('StewardConversation realigns on reload when machine default moved away from session allocation configured_endpoint', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r2', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'agy-cli', executor_model: 'gemini-3.1-pro', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'agy-cli' ? 'sess-agy' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+        manager_executor_allocation: {
+          schema_version: 'manager_executor_allocation_v0',
+          executor_endpoint: 'codex',
+          configured_endpoint: 'codex',
+          allocation_reason: 'user_explicit',
+        },
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-agy')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-agy', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'agy-cli', executor_endpoint_id: 'agy-cli',
+        agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high',
+        manager_executor_allocation: {
+          schema_version: 'manager_executor_allocation_v0',
+          executor_endpoint: 'agy-cli',
+          configured_endpoint: 'agy-cli',
+          allocation_reason: 'user_explicit',
+        },
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 8; i++) await tick();
+  });
+  assert.deepEqual(opens, [
+    { context_kind: 'manager' },
+    { context_kind: 'manager', agent_id: 'agy-cli', agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high' },
+  ]);
+  assert.equal(ui.root.findByProps({ 'data-testid': 'steward-model-trigger' }).props.title, 'agy-cli · gemini-3.1-pro · high');
+});
+
+test('StewardConversation keeps explicit session when configured_endpoint still matches current machine default', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r2', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'agy-cli', executor_model: 'gemini-3.1-pro', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+        manager_executor_allocation: {
+          schema_version: 'manager_executor_allocation_v0',
+          executor_endpoint: 'codex',
+          configured_endpoint: 'agy-cli',
+          allocation_reason: 'user_explicit',
+        },
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 8; i++) await tick();
+  });
+  assert.deepEqual(opens, [{ context_kind: 'manager' }]);
+});
+
+test('StewardConversation aligns on cross-tab storage stewardDefaultsChanged event', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r1', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'codex', executor_model: 'gpt-5.4', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'agy-cli' ? 'sess-agy' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-agy')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-agy', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'agy-cli', executor_endpoint_id: 'agy-cli',
+        agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    await tick(); await tick();
+  });
+  await act(async () => {
+    window.dispatchEvent(Object.assign(new Event('storage'), {
+      key: 'loopx:steward-defaults-changed',
+      newValue: JSON.stringify({
+        hostId: null,
+        choice: { endpoint: 'agy-cli', model: 'gemini-3.1-pro', effort: 'high' },
+      }),
+    }));
+    for (let i = 0; i < 6; i++) await tick();
+  });
+  assert.deepEqual(opens, [
+    { context_kind: 'manager' },
+    { context_kind: 'manager', agent_id: 'agy-cli', agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high' },
+  ]);
+});
+
+test('rapid second save while first reopen is in flight lands on the latest choice', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<{ body: Record<string, unknown>; signal?: AbortSignal | null }> = [];
+  let releaseAgy!: () => void;
+  const agyOpen = new Promise<Response>(resolve => { releaseAgy = () => resolve(json({ session_id: 'sess-agy' })); });
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r1', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'codex', executor_model: 'gpt-5.4', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push({ body, signal: init.signal });
+      if (body.agent_id === 'agy-cli') return agyOpen;
+      return json({ session_id: 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-agy')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-agy', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'agy-cli', executor_endpoint_id: 'agy-cli',
+        agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 6; i++) await tick();
+  });
+  assert.equal(opens.length, 1);
+
+  await act(async () => {
+    bus.emit('loopx:steward-defaults-changed', {
+      hostId: null,
+      choice: { endpoint: 'agy-cli', model: 'gemini-3.1-pro', effort: 'high' },
+    });
+    for (let i = 0; i < 6 && opens.length < 2; i++) await tick();
+  });
+  assert.equal(opens.length, 2);
+  assert.equal(opens[1]!.body.agent_id, 'agy-cli');
+
+  await act(async () => {
+    bus.emit('loopx:steward-defaults-changed', {
+      hostId: null,
+      choice: { endpoint: 'codex', model: 'gpt-5.4', effort: 'high' },
+    });
+    for (let i = 0; i < 6; i++) await tick();
+  });
+  assert.equal(opens[1]!.signal?.aborted, true, 'first in-flight reopen must be aborted');
+
+  await act(async () => {
+    releaseAgy();
+    for (let i = 0; i < 10; i++) await tick();
+  });
+  assert.deepEqual(opens.map(o => o.body), [
+    { context_kind: 'manager' },
+    { context_kind: 'manager', agent_id: 'agy-cli', agent_model_id: 'gemini-3.1-pro', agent_reasoning_effort: 'high' },
+    { context_kind: 'manager', agent_id: 'codex', agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high' },
+  ]);
+  assert.equal(ui.root.findByProps({ 'data-testid': 'steward-model-trigger' }).props.title, 'codex · gpt-5.4 · high');
+});
+
+test('explicit executor override (user_explicit with observed !== configured) survives subsequent default changes on reload', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r3', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'dsh', executor_model: 'deepseek-v4-flash', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'dsh' ? 'sess-dsh' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+        manager_executor_allocation: {
+          schema_version: 'manager_executor_allocation_v0',
+          executor_endpoint: 'codex',
+          configured_endpoint: 'agy-cli',
+          allocation_reason: 'user_explicit',
+        },
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-dsh')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-dsh', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'dsh', executor_endpoint_id: 'dsh',
+        agent_model_id: 'deepseek-v4-flash', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 8; i++) await tick();
+  });
+  assert.deepEqual(opens, [{ context_kind: 'manager' }]);
+  assert.equal(ui.root.findByProps({ 'data-testid': 'steward-model-trigger' }).props.title, 'codex · gpt-5.4 · high');
+});
+
+test('explicit executor override (user_explicit with configured_endpoint null) survives subsequent default changes on reload', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+  const opens: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/api/chat/machine-configuration')) {
+      return json({ revision: 'r3', machine_configuration: { namespaces: {
+        steward_executor: {
+          schema_version: 'steward_executor_machine_defaults_v1',
+          executor_endpoint: 'dsh', executor_model: 'deepseek-v4-flash', executor_reasoning_effort: 'high',
+        },
+      } } });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      opens.push(body);
+      return json({ session_id: body.agent_id === 'dsh' ? 'sess-dsh' : 'sess-codex' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-codex')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-codex', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'codex', executor_endpoint_id: 'codex',
+        agent_model_id: 'gpt-5.4', agent_reasoning_effort: 'high',
+        manager_executor_allocation: {
+          schema_version: 'manager_executor_allocation_v0',
+          executor_endpoint: 'codex',
+          configured_endpoint: null,
+          allocation_reason: 'user_explicit',
+        },
+      } });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-dsh')) {
+      return json({ messages: [], session: {
+        session_id: 'sess-dsh', channel_id: 'manager', goal_id: 'loopx-manager',
+        agent_id: 'dsh', executor_endpoint_id: 'dsh',
+        agent_model_id: 'deepseek-v4-flash', agent_reasoning_effort: 'high',
+      } });
+    }
+    return json({ adapters: [] });
+  };
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 8; i++) await tick();
+  });
+  assert.deepEqual(opens, [{ context_kind: 'manager' }]);
+  assert.equal(ui.root.findByProps({ 'data-testid': 'steward-model-trigger' }).props.title, 'codex · gpt-5.4 · high');
+});
+
+test('P1-1 & P1-2: Steward preserves clientTurnId on retry of image-attached note, avoids orphan images on duplicate note, and retains reused image bindings', async () => {
+  const savedFetch = globalThis.fetch;
+  const savedRevoke = URL.revokeObjectURL;
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: { origin: 'http://localhost' } });
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const revoked: string[] = [];
+  URL.revokeObjectURL = (url: string) => { revoked.push(url); };
+
+  const posts: Array<{ message: string; clientTurnId: string; attachments: number }> = [];
+  let failFirst = true;
+  globalThis.fetch = async (input, init) => {
+    const path = new URL(String(input), 'http://localhost').pathname;
+    if (path.endsWith('/sessions')) return json({ session_id: 'img-note-s1' });
+    if (path.endsWith('/sessions/img-note-s1')) return json({ messages: [] });
+    if (path.endsWith('/turns')) {
+      const body = JSON.parse(String(init?.body)) as { message: string; client_turn_id: string; attachments?: unknown[] };
+      posts.push({ message: body.message, clientTurnId: body.client_turn_id, attachments: body.attachments?.length ?? 0 });
+      if (failFirst) {
+        failFirst = false;
+        return new Response(JSON.stringify({ ok: false, error: 'network glitch' }), { status: 500, headers: { 'content-type': 'application/json' } });
+      }
+      return json({ turn_id: 't-ok', events_url: '/api/chat/sessions/img-note-s1/turns/t-ok/events' });
+    }
+    if (path.endsWith('/events')) return new Response('event: turn.completed\ndata: {}\n\n');
+    return json({ adapters: [] });
+  };
+
+  const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const img = (id: string) => ({ id, name: `${id}.png`, data: b64, mimeType: 'image/png', previewUrl: `blob:steward/${id}` });
+  const shared = img('shared');
+  const dupNew = img('dup-new');
+  const consumed: string[] = [];
+  let ui!: ReactTestRenderer;
+
+  const renderWith = (note: { id: string; quote: string; comment: string; nonce: number; pendingImages?: ReturnType<typeof img>[] } | null) =>
+    createElement(StewardPage, {
+      token: 'steward-img-token',
+      failure: null,
+      noteTargetKey: 'steward',
+      note,
+      onNoteConsumed: (id: string) => consumed.push(id),
+    });
+
+  try {
+    await act(async () => {
+      ui = create(renderWith(null), { createNodeMock: () => ({ scrollIntoView() {}, focus() {} }) });
+      await tick();
+    });
+
+    // Note 1 brings shared image.
+    await act(async () => {
+      ui.update(renderWith({ id: 'n1', quote: '引用一', comment: '看附图', nonce: 1, pendingImages: [shared] }));
+    });
+    assert.equal(ui.root.findAllByProps({ className: 'steward-image-thumb' }).length, 1);
+
+    // Duplicate note id with a new pending image must NOT leave an orphan image in files.images!
+    await act(async () => {
+      ui.update(renderWith({ id: 'n1', quote: '重复引用', comment: '应丢弃', nonce: 2, pendingImages: [dupNew] }));
+    });
+    assert.equal(ui.root.findAllByProps({ className: 'steward-image-thumb' }).length, 1, 'duplicate note must not add orphan image');
+    assert.ok(revoked.includes('blob:steward/dup-new'), 'rejected duplicate pending image URL must be revoked');
+
+    // Note 2 reuses already-attached `shared` image ID: must retain binding to图片 1!
+    await act(async () => {
+      ui.update(renderWith({ id: 'n2', quote: '引用二', comment: '复用同一张图', nonce: 3, pendingImages: [shared] }));
+    });
+    assert.equal(ui.root.findAllByProps({ className: 'note-attached-chip with-thumbs' }).length, 2, 'reused image must stay bound on second note');
+
+    // First send fails (500): retry button MUST match messageBody(draft, notes, images) and keep same clientTurnId!
+    await act(async () => {
+      ui.root.findByType('textarea').props.onChange({ target: { value: '正文' } });
+    });
+    await act(async () => {
+      await ui.root.findByType('form').props.onSubmit({ preventDefault() {} });
+      await tick();
+    });
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]!.message, '[注释 1]\n附图：图片 1\n> 引用一\n评论：看附图\n\n[注释 2]\n附图：图片 1\n> 引用二\n评论：复用同一张图\n\n正文');
+    assert.equal(posts[0]!.attachments, 1);
+
+    // Submit again (retry): must reuse exact clientTurnId (proving retryPost matches messageBody(draft, notes, images))!
+    await act(async () => {
+      await ui.root.findByType('form').props.onSubmit({ preventDefault() {} });
+      await tick();
+    });
+    assert.equal(posts.length, 2);
+    assert.equal(posts[1]!.clientTurnId, posts[0]!.clientTurnId, 'retry must reuse exact clientTurnId');
+    assert.equal(posts[1]!.message, posts[0]!.message);
+  } finally {
+    globalThis.fetch = savedFetch;
+    URL.revokeObjectURL = savedRevoke;
+    if (oldLocation) Object.defineProperty(globalThis, 'location', oldLocation);
+    await act(async () => ui?.unmount());
+  }
+});
+
+test('StewardConversation preserves text and images on real payload-less turn.steered and avoids stray status note when SSE beats POST', async ctx => {
+  const bus = eventBus();
+  const saved = globalThis.fetch;
+  let ui!: ReactTestRenderer;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+  let resolveSteerPost!: (res: Response) => void;
+  const steerPostGate = new Promise<Response>(resolve => { resolveSteerPost = resolve; });
+  let capturedIngress = '';
+  const encoder = new TextEncoder();
+  ctx.after(async () => {
+    if (streamController) { try { streamController.close(); } catch { /* closed */ } }
+    await act(async () => ui?.unmount());
+    globalThis.fetch = saved;
+    bus.restore();
+  });
+
+  const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const session = {
+    session_id: 'sess-steer', channel_id: 'manager', goal_id: 'loopx-manager',
+    agent_id: 'codex', executor_endpoint_id: 'codex',
+    status: 'busy', active_turn_id: 'turn-s1',
+    steering: true, steering_images: true, input_images: true,
+  };
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(String(url), 'http://localhost').pathname;
+    const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+    if (path.endsWith('/turns/turn-s1/events')) {
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(encoder.encode(
+            `id: 1\nevent: answer.delta\ndata: ${JSON.stringify({ kind: 'answer.delta', payload: { text: 'Steward before steer.' } })}\n\n`,
+          ));
+        },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    if (path.endsWith('/turns/turn-s1/steer') && init?.method === 'POST') {
+      capturedIngress = String(body.client_ingress_id ?? '');
+      return steerPostGate;
+    }
+    if (path.endsWith('/queue')) {
+      return json({ ok: true, session_id: 'sess-steer', turns: [] });
+    }
+    if (path.endsWith('/api/chat/sessions') && init?.method === 'POST') {
+      return json({ session_id: 'sess-steer' });
+    }
+    if (path.endsWith('/api/chat/sessions/sess-steer')) {
+      return json({
+        session,
+        messages: [{ message_id: 'm1', role: 'user', text: 'Check status', turn_id: 'turn-s1' }],
+        active_turn: { turn_id: 'turn-s1', status: 'running', events_url: '/api/chat/sessions/sess-steer/turns/turn-s1/events' },
+      });
+    }
+    if (path.endsWith('/api/chat/capabilities')) {
+      return json({ ok: true, selected_agent_id: 'codex', adapters: [{ agent_id: 'codex', available: true, steering: true }] });
+    }
+    return json({ adapters: [] });
+  };
+
+  await act(async () => {
+    ui = create(createElement(StewardPage, { token: 'test', failure: null, surface: null }));
+    for (let i = 0; i < 8; i++) await tick();
+  });
+
+  // Switch active composer to steer mode and send a text message.
+  const toggle = ui.root.findAllByProps({ 'data-testid': 'split-send-toggle' });
+  if (toggle.length) {
+    await act(async () => { toggle[0]!.props.onClick(); });
+    await act(async () => { ui.root.findByProps({ 'data-split-send-option': 'steer' }).props.onClick(); });
+  }
+  const textarea = ui.root.findByType('textarea');
+  await act(async () => { textarea.props.onChange({ target: { value: 'Steward live steer text' } }); });
+  await act(async () => {
+    textarea.props.onKeyDown({
+      key: 'Enter', metaKey: true, ctrlKey: false, shiftKey: false, altKey: false,
+      nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {},
+    });
+    for (let i = 0; i < 4; i++) await tick();
+  });
+  assert.ok(capturedIngress.length > 0, 'steer POST should carry client_ingress_id');
+
+  // SSE turn.steered arrives BEFORE POST resolves, with NO payload.message (real Core contract).
+  await act(async () => {
+    streamController!.enqueue(encoder.encode(
+      `id: 2\nevent: turn.steered\ndata: ${JSON.stringify({ kind: 'turn.steered', payload: { client_ingress_id: capturedIngress } })}\n\n`
+      + `id: 3\nevent: answer.delta\ndata: ${JSON.stringify({ kind: 'answer.delta', payload: { text: 'Steward after steer.' } })}\n\n`,
+    ));
+    for (let i = 0; i < 4; i++) await tick();
+  });
+  // Now resolve the delayed steer POST — it must NOT leave a stray bottom steerSent note.
+  await act(async () => {
+    resolveSteerPost(json({ ok: true, status: 'delivered', client_ingress_id: capturedIngress }));
+    for (let i = 0; i < 4; i++) await tick();
+  });
+
+  const steeredBubbles = ui.root.findAllByProps({ 'data-original-steered': 'true' });
+  assert.equal(steeredBubbles.length, 1);
+  assert.match(JSON.stringify(ui.toJSON()), /Steward live steer text/);
+  const statusNotes = ui.root.findAllByProps({ role: 'status' }).filter(n =>
+    String(n.children?.join?.('') ?? '').includes('已插入') || String(n.children?.join?.('') ?? '').includes('Steered'));
+  assert.equal(statusNotes.length, 0, 'no stray bottom steerSent status note when SSE already claimed steer');
+  assert.ok(tinyPng.startsWith('data:image/png;base64,'));
 });

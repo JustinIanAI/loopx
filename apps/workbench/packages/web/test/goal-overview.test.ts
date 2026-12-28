@@ -567,3 +567,292 @@ test('switching from thread A files link to thread B and manually opening B side
     globalThis.fetch = saved;
   }
 });
+
+test('refuting a confirmed finding without a new measurement revokes its confirmation so Best verified drops to 60', async () => {
+  const { parseExploreHistoryPage } = await import('../src/loopx/explore.js');
+  const { projectGoalEvidence } = await import('../src/loopx/goal-evidence.js');
+  const { GoalEvidenceCard } = await import('../src/components/GoalEvidenceCard.js');
+
+  const baseProfile = {
+    metric: 'score',
+    unit: 'points',
+    higher_is_better: true,
+    comparison_scope: 'validation:fixed',
+    input_revision: 'dataset-v1',
+    evaluation_ref: 'eval:v1',
+  };
+  const recentPayload = {
+    ok: true,
+    goal_id: 'metric-goal',
+    available: true,
+    partial: false,
+    total: 3,
+    next_cursor: null,
+    items: [
+      {
+        schema_version: 'loopx_explore_result_event_v0',
+        event_id: 'evt-90-confirmed',
+        goal_id: 'metric-goal',
+        event_kind: 'finding',
+        result_id: 'finding_alpha',
+        node_id: 'question_1',
+        title: 'Candidate Alpha',
+        status: 'confirmed',
+        recorded_at: '2026-12-18T01:00:00Z',
+        evidence_refs: ['artifact:alpha-run'],
+        measurements: [{ ...baseProfile, candidate_ref: 'cand:alpha', evidence_ref: 'artifact:alpha-run', value: 90 }],
+      },
+      {
+        schema_version: 'loopx_explore_result_event_v0',
+        event_id: 'evt-60-confirmed',
+        goal_id: 'metric-goal',
+        event_kind: 'finding',
+        result_id: 'finding_beta',
+        node_id: 'question_1',
+        title: 'Candidate Beta',
+        status: 'confirmed',
+        recorded_at: '2026-12-18T01:05:00Z',
+        evidence_refs: ['artifact:beta-run'],
+        measurements: [{ ...baseProfile, candidate_ref: 'cand:beta', evidence_ref: 'artifact:beta-run', value: 60 }],
+      },
+      {
+        schema_version: 'loopx_explore_result_event_v0',
+        event_id: 'evt-90-refuted',
+        goal_id: 'metric-goal',
+        event_kind: 'finding',
+        result_id: 'finding_alpha',
+        node_id: 'question_1',
+        title: 'Candidate Alpha (leakage counterexample)',
+        status: 'refuted',
+        recorded_at: '2026-12-18T01:10:00Z',
+        evidence_refs: ['artifact:alpha-counterexample'],
+      },
+    ],
+  };
+
+  const parsed = parseExploreHistoryPage(recentPayload, 'metric-goal');
+  const projected = projectGoalEvidence(parsed.items);
+  assert.deepEqual(projected.milestones.map(item => item.result_id), ['finding_beta']);
+  assert.equal(projected.series.length, 1);
+  assert.deepEqual(
+    projected.series[0]!.points.map(point => ({
+      value: point.value,
+      best: point.best,
+      rejected: point.rejected,
+    })),
+    [
+      { value: 90, best: null, rejected: true },
+      { value: 60, best: 60, rejected: false },
+    ],
+  );
+
+  // Also verify measurement-less tentative demotion and re-measured replacement on the same result_id.
+  const replaced = parseExploreHistoryPage({
+    ...recentPayload,
+    total: 4,
+    items: [
+      ...recentPayload.items.slice(0, 2),
+      {
+        ...recentPayload.items[0],
+        event_id: 'evt-alpha-tentative',
+        status: 'tentative',
+        measurements: undefined,
+      },
+      {
+        ...recentPayload.items[1],
+        event_id: 'evt-beta-remeasured',
+        measurements: [{ ...baseProfile, candidate_ref: 'cand:beta-v2', evidence_ref: 'artifact:beta-run-2', value: 65 }],
+      },
+    ],
+  }, 'metric-goal');
+  const replacedProjected = projectGoalEvidence(replaced.items);
+  assert.deepEqual(
+    replacedProjected.series[0]!.points.map(point => ({
+      value: point.value,
+      best: point.best,
+      rejected: point.rejected,
+    })),
+    [
+      { value: 90, best: null, rejected: false },
+      { value: 60, best: null, rejected: false },
+      { value: 65, best: 65, rejected: false },
+    ],
+  );
+
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(recentPayload);
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(createElement(GoalEvidenceCard, { goalId: 'metric-goal', refreshKey: 0 }));
+      await tick();
+    });
+    const pointButtons = renderer!.root.findAllByProps({ className: 'goal-evidence-point' });
+    assert.equal(pointButtons.length, 2);
+    assert.equal(pointButtons[0]!.props['data-refuted'], true);
+    assert.equal(pointButtons[1]!.props['data-refuted'], false);
+    const bestPath = renderer!.root.findByProps({ className: 'goal-evidence-best' });
+    assert.match(String(bestPath.props.d), /H100$/);
+    assert.match(JSON.stringify(renderer!.toJSON()), /60 points/);
+    assert.doesNotMatch(JSON.stringify(renderer!.toJSON()), new RegExp(t('loopx.goalEvidence.refuted')));
+    await act(async () => { pointButtons[0]!.props.onClick(); });
+    assert.match(JSON.stringify(renderer!.toJSON()), /90 points/);
+    assert.match(JSON.stringify(renderer!.toJSON()), new RegExp(t('loopx.goalEvidence.refuted')));
+  } finally {
+    await act(async () => renderer?.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test('the overview never reads metric evidence from a share, an unavailable machine or without a credential', async () => {
+  const { GoalDetails } = await import('../src/components/GoalDetails.js');
+  const savedFetch = globalThis.fetch;
+  let reads = 0;
+  globalThis.fetch = async input => {
+    if (String(input).includes('view=recent-evidence')) reads++;
+    return new Response(null, { status: 404 });
+  };
+  const options = {
+    token: 'fixture-token', goalId: 'current', goal: goal('current'), threads: [],
+    section: 'overview' as const, directReader: true, onBrowseFiles() {},
+  };
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    for (const scope of [{ readOnlySession: true }, { machineAvailable: false }, { token: undefined }]) {
+      await act(async () => { renderer = create(createElement(GoalDetails, { ...options, ...scope })); });
+      assert.equal(reads, 0);
+      await act(async () => renderer?.unmount());
+    }
+    await act(async () => { renderer = create(createElement(GoalDetails, options)); });
+    assert.equal(reads, 1);
+  } finally {
+    await act(async () => renderer?.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test('single-point GoalEvidenceCard renders compactly without empty SVG and folds raw sha256 refs into details', async () => {
+  const { GoalEvidenceCard } = await import('../src/components/GoalEvidenceCard.js');
+  const rawHash = 'sha256:48da409184805ef2cf992978d4a31e02f9d4bf7e102f879184805ef2cf992978';
+  const singlePointPayload = {
+    ok: true,
+    goal_id: 'single-metric-goal',
+    available: true,
+    partial: false,
+    total: 1,
+    next_cursor: null,
+    items: [
+      {
+        schema_version: 'loopx_explore_result_event_v0',
+        event_kind: 'finding',
+        event_id: 'ev-single-1',
+        goal_id: 'single-metric-goal',
+        node_id: 'node-1',
+        result_id: 'res-1',
+        title: 'Blocked audit probe',
+        status: 'confirmed',
+        recorded_at: '2026-12-26T12:00:00Z',
+        evidence_refs: [rawHash],
+        measurements: [
+          {
+            metric: 'blocked_misclassified_as_verified',
+            value: 0,
+            unit: '%',
+            higher_is_better: false,
+            candidate_ref: 'cand-1',
+            evidence_ref: rawHash,
+            comparison_scope: 'smoke',
+            input_revision: 'rev-1',
+            evaluation_ref: 'eval-1',
+          },
+        ],
+      },
+    ],
+  };
+
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(singlePointPayload);
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(createElement(GoalEvidenceCard, { goalId: 'single-metric-goal', refreshKey: 0 }));
+      await tick();
+    });
+    const section = renderer!.root.findByProps({ className: 'goal-evidence-card' });
+    assert.equal(section.props['data-compact'], 'true');
+    assert.equal(renderer!.root.findAllByProps({ className: 'goal-evidence-plot' }).length, 0);
+    assert.equal(renderer!.root.findAllByProps({ className: 'goal-evidence-legend' }).length, 0);
+    const single = renderer!.root.findByProps({ 'data-single-point': 'true' });
+    assert.equal(single.findAllByType('code').length, 0);
+    const details = renderer!.root.findByProps({ className: 'goal-evidence-details' });
+    const foldedCodes = details.findAllByType('code').map(node => String(node.props.children));
+    assert.ok(foldedCodes.some(code => code.includes('sha256:48da4091')));
+  } finally {
+    await act(async () => renderer?.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});
+
+test('GoalEvidenceCard keeps clickable evidence URLs inline while folding raw hashes and handles unmeasured single readings', async () => {
+  const { GoalEvidenceCard } = await import('../src/components/GoalEvidenceCard.js');
+  const payload = {
+    ok: true,
+    goal_id: 'url-metric-goal',
+    available: true,
+    partial: false,
+    total: 0,
+    next_cursor: null,
+    items: [],
+    ratchets: {
+      goal_id: 'url-metric-goal',
+      partial: false,
+      series: [
+        {
+          goal_id: 'url-metric-goal',
+          node_id: 'node-r1',
+          partial: false,
+          profile: {
+            metric: 'pass_rate',
+            unit: '%',
+            higher_is_better: true,
+            comparison_scope: 'ci',
+            input_revision: 'rev-1',
+            evaluation_ref: 'eval-1',
+          },
+          points: [
+            {
+              checkpoint_id: 'cp-1',
+              candidate_ref: 'https://example.com/evidence/1',
+              tree_oid: 'abcdef1234567890abcdef1234567890abcdef12',
+              value: null,
+              retained: null,
+              verification_passed: true,
+              restored: false,
+              fork_proposed: false,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const savedFetch = globalThis.fetch;
+  globalThis.fetch = async () => Response.json(payload);
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(createElement(GoalEvidenceCard, { goalId: 'url-metric-goal', refreshKey: 0 }));
+      await tick();
+    });
+    assert.equal(renderer!.root.findAllByProps({ className: 'goal-evidence-plot' }).length, 0);
+    const link = renderer!.root.findByType('a');
+    assert.equal(link.props.href, 'https://example.com/evidence/1');
+    assert.match(JSON.stringify(renderer!.toJSON()), new RegExp(t('loopx.goalEvidence.unmeasured')));
+    const details = renderer!.root.findByProps({ className: 'goal-evidence-details' });
+    const foldedCodes = details.findAllByType('code').map(node => String(node.props.children));
+    assert.ok(foldedCodes.some(code => code.includes('abcdef1234567890')));
+  } finally {
+    await act(async () => renderer?.unmount());
+    globalThis.fetch = savedFetch;
+  }
+});

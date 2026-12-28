@@ -8,6 +8,7 @@ import { randomUuid } from '../random-id';
 import type { JoinCoreBindingResult } from '../../../daemon/src/adapters/loopx/core';
 import type { Api, Thread } from '../api';
 import { t } from '../i18n';
+import { formatLoopxErrorMessage, type GoalPermission, type LaunchImage, type StagedLaunchUploads } from './launch';
 import { goalConversation } from './goal-navigation';
 import { loopxApiPath } from './host-url';
 
@@ -19,6 +20,15 @@ export interface JoinGoalInput {
   text?: string;
   /** If supplied, must match the Goal's registered workspace. */
   cwd?: string;
+  model?: string;
+  effort?: string;
+  permission?: GoalPermission;
+  /** Open as a Core managed_runtime conversation instead of a local Workbench join. */
+  managed?: boolean;
+  continueGoal?: boolean;
+  unrestrictedExecutor?: string;
+  images?: readonly LaunchImage[];
+  stagedUploads?: StagedLaunchUploads;
 }
 
 export interface JoinGoalResult {
@@ -28,6 +38,9 @@ export interface JoinGoalResult {
   permission: string;
   turnId?: string | null;
   coreBinding?: JoinCoreBindingResult | null;
+  managedAgentId?: string;
+  sessionId?: string;
+  delivery?: 'uncertain';
 }
 
 function readBinding(raw: unknown, threadId: string): JoinCoreBindingResult | null {
@@ -39,6 +52,54 @@ function readBinding(raw: unknown, threadId: string): JoinCoreBindingResult | nu
   return { status, hostSurface, threadId, agentId, ...(typeof reason === 'string' ? { reason } : {}) };
 }
 
+export function coreBindingNoticeMessage(binding: JoinCoreBindingResult | null | undefined): string {
+  if (!binding) return t('loopx.newChat.unavailable');
+  if (binding.status === 'agent_not_registered' || binding.reason === 'agent_not_registered') {
+    return t('loopx.newChat.notRegistered');
+  }
+  switch (binding.reason) {
+    case 'goal_not_found':
+      return t('loopx.newChat.reason.goalNotFound');
+    case 'source_registry_missing':
+    case 'source_registry_goal_missing':
+    case 'source_registry_invalid':
+      return t('loopx.newChat.reason.sourceRegistryMissing');
+    case 'global_registry_write_denied':
+    case 'registry_write_denied':
+      return t('loopx.newChat.reason.writeDenied');
+    case 'thread_agent_binding_conflict':
+      return t('loopx.newChat.reason.conflict');
+    case 'bind_timeout':
+      return t('loopx.newChat.reason.timeout');
+    default:
+      return t('loopx.newChat.unavailable');
+  }
+}
+
+export function canRetryCoreBinding(binding: JoinCoreBindingResult | null | undefined): boolean {
+  if (!binding || binding.status === 'recorded') return false;
+  return binding.reason !== 'thread_agent_binding_conflict';
+}
+
+export async function rebindGoalConversation(
+  token: string | undefined,
+  threadId: string,
+  signal?: AbortSignal,
+  host?: string | null,
+): Promise<JoinCoreBindingResult | null> {
+  const res = await fetch(loopxApiPath('/api/loopx/launch/rebind', host), {
+    method: 'POST',
+    signal,
+    headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ threadId }),
+  });
+  const json = (await res.json().catch(() => null) ?? {}) as Record<string, unknown>;
+  if (!res.ok) {
+    throw new Error(typeof json.error === 'string' && json.error.trim() ? json.error : `HTTP ${res.status}`);
+  }
+  return 'coreBinding' in json ? readBinding(json.coreBinding, threadId) : null;
+}
+
 export async function readJoinedThread(api: Pick<Api, 'thread'>, goalId: string, joined: JoinGoalResult, signal?: AbortSignal): Promise<Thread> {
   const thread = await api.thread(joined.threadId, signal);
   if (joined.goalId !== goalId || goalConversation(goalId, [thread], joined.threadId) !== thread) {
@@ -48,17 +109,27 @@ export async function readJoinedThread(api: Pick<Api, 'thread'>, goalId: string,
 }
 
 export async function joinGoalConversation(token: string | undefined, input: JoinGoalInput, signal?: AbortSignal, host?: string | null): Promise<JoinGoalResult> {
-  const res = await fetch(loopxApiPath('/api/loopx/launch/join', host), {
+  const endpoint = input.managed ? '/api/loopx/launch/join-managed' : '/api/loopx/launch/join';
+  const res = await fetch(loopxApiPath(endpoint, host), {
     method: 'POST', signal,
     headers: { Authorization: `Bearer ${token ?? ''}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       goalId: input.goalId, agent: input.agent, clientRequestId: input.clientRequestId,
+      model: input.model, effort: input.effort, permission: input.permission,
       ...(input.text ? { text: input.text } : {}), ...(input.cwd ? { cwd: input.cwd } : {}),
+      ...(input.managed ? {
+        ...(input.continueGoal === false ? { continueGoal: false } : {}),
+        ...(input.unrestrictedExecutor ? { unrestrictedExecutor: input.unrestrictedExecutor } : {}),
+        ...(input.images?.length ? { images: input.images } : {}),
+        ...(input.stagedUploads ? { stagedUploads: input.stagedUploads } : {}),
+      } : {}),
     }),
   });
   const json = (await res.json().catch(() => null) ?? {}) as Record<string, unknown>;
   if (!res.ok || typeof json.threadId !== 'string' || !json.threadId.trim()) {
-    throw new Error(typeof json.error === 'string' && json.error.trim() ? json.error : `HTTP ${res.status}`);
+    const raw = typeof json.error === 'string' && json.error.trim() ? json.error : `HTTP ${res.status}`;
+    const code = typeof json.code === 'string' ? json.code : undefined;
+    throw new Error(input.managed ? formatLoopxErrorMessage(raw, code) : raw);
   }
   // Older daemons omit goalId. An explicit mismatch must not become a saved receipt.
   if ('goalId' in json && json.goalId !== input.goalId) throw new Error(t('loopx.goal.stateUnavailable'));
@@ -66,6 +137,9 @@ export async function joinGoalConversation(token: string | undefined, input: Joi
     threadId: json.threadId, goalId: input.goalId, workspace: String(json.workspace ?? ''),
     permission: String(json.permission ?? ''), turnId: typeof json.turnId === 'string' ? json.turnId : null,
     ...('coreBinding' in json ? { coreBinding: readBinding(json.coreBinding, json.threadId) } : {}),
+    ...(typeof json.managedAgentId === 'string' && json.managedAgentId.trim() ? { managedAgentId: json.managedAgentId } : {}),
+    ...(typeof json.sessionId === 'string' && json.sessionId.trim() ? { sessionId: json.sessionId } : {}),
+    ...(json.delivery === 'uncertain' ? { delivery: 'uncertain' as const } : {}),
   };
 }
 
@@ -83,8 +157,9 @@ export function useGoalJoin(api: JoinReader | undefined, token: string | undefin
   useLayoutEffect(() => () => { if (opening.current) opening.current.navigate = false; }, [api, paused]);
 
   async function open(
-    input: { agent: string; text?: string; pickDirectory?: () => Promise<string | null> },
+    input: Omit<JoinGoalInput, 'goalId' | 'clientRequestId'> & { pickDirectory?: () => Promise<string | null> },
     onReady: (thread: Thread, receipt: JoinGoalResult) => void,
+    beforeOpen?: (thread: Thread, current: () => boolean) => Promise<void>,
   ) {
     if (!api || !goalId || paused || opening.current || (!current?.receipt && !input.agent)) return;
     const operation = { navigate: true };
@@ -96,12 +171,22 @@ export function useGoalJoin(api: JoinReader | undefined, token: string | undefin
     setState({ scope, busy: true, request, receipt });
     try {
       if (!receipt) {
-        const cwd = input.pickDirectory ? await input.pickDirectory() : undefined;
+        const cwd = input.pickDirectory ? await input.pickDirectory() : input.cwd;
         if (cwd === null || !live()) return;
-        const { agent } = input;
+        const { agent, model, effort, permission, managed, continueGoal, unrestrictedExecutor, images, stagedUploads } = input;
         const text = input.text?.trim() || undefined;
-        if (!request || request.agent !== agent || request.cwd !== cwd || request.text !== text) {
-          request = { goalId, agent, cwd, text, clientRequestId: randomUuid().replaceAll('-', '') };
+        if (!request || request.agent !== agent || request.cwd !== cwd || request.text !== text
+            || request.model !== model || request.effort !== effort || request.permission !== permission
+            || Boolean(request.managed) !== Boolean(managed)
+            || request.continueGoal !== continueGoal
+            || request.unrestrictedExecutor !== unrestrictedExecutor
+            || (request.images?.length ?? 0) !== (images?.length ?? 0)
+            || request.stagedUploads?.stagingId !== stagedUploads?.stagingId) {
+          request = {
+            goalId, agent, cwd, text, model, effort, permission,
+            ...(managed ? { managed, continueGoal, unrestrictedExecutor, images, stagedUploads } : {}),
+            clientRequestId: randomUuid().replaceAll('-', ''),
+          };
         }
         signal = AbortSignal.timeout(60_000);
         receipt = await joinGoalConversation(token, request, signal, host);
@@ -110,11 +195,14 @@ export function useGoalJoin(api: JoinReader | undefined, token: string | undefin
       }
       signal = AbortSignal.timeout(20_000);
       const thread = await readJoinedThread(api, goalId, receipt, signal);
+      signal = undefined;
+      if (live() && beforeOpen) await beforeOpen(thread, live);
       if (live()) {
         onReady(thread, receipt);
         // After navigation a mounted overview must follow its current bound conversation.
         receipt = undefined;
         request = undefined;
+        return true;
       }
     } catch (cause) {
       if (!live()) return;

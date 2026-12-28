@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
+import { taskCheckedOutputs } from "../../loopx/control_plane/collaboration/checked_output.ts";
 import type { JsonObject } from "../../loopx/control_plane/effect_program.ts";
 import { planReceiverActions, planCollaborationResult, collaborationResultDeliveryReady, collaborationResultText, resultAttachmentRefs, returnMessageId } from "../../loopx/control_plane/collaboration/result_publication.ts";
 
@@ -259,5 +260,85 @@ test("current work and explicitly named work share one link plan after settlemen
       {committed: false}, {committed: undefined}, {committed: "true"},
       {delivered: [{...row, request_revision: 1}]}, {delivered: [{...row, recorded_decision: "defer"}]},
     ]) assert.throws(() => plan(fields, {todo_id: "todo_abc", ...changes}));
+  }
+});
+
+test("a checked output belongs to one adopted peer conclusion and the named completion", () => {
+  const peer = {...request, source_id: "peer:original", source_kind: "peer", source_agent_id: "reader"};
+  const checked_output = {todo_id: "todo_export", operation_id: "complete-1", criterion_id: "order",
+    ref: "final.txt", sha256: "a".repeat(64)};
+  const report = {schema_version: "loopx_completion_result_v0", todo_id: "todo_export", producer_agent_id: "worker",
+    completion_operation_id: "complete-1", sha256: checked_output.sha256,
+    acceptance_contract_revision: 1, acceptance_contract_digest: "b".repeat(64)};
+  const todo = {todo_id: "todo_export", claimed_by: "worker", last_actor_agent_id: "worker", status: "done",
+    done: true, completion_result: report};
+  const evidence = {source_digest: "c".repeat(64), checked_at: "2026-01-01T00:00:00Z",
+    output_versions: [{ref: "final.txt", sha256: checked_output.sha256}]};
+  const verification = {operation_id: "complete-1", todo_id: null, contract_digest: report.acceptance_contract_digest,
+    contract_revision: 1, results: [{criterion_id: "order", passed: true, oracle_evidence: evidence}]};
+  const contract = {status: "accepted", digest: report.acceptance_contract_digest, revision: 1, verification,
+    criteria: [{id: "order", oracle: {state: "current"}}]};
+  const output_basis = {todo, criterion_ids: ["order"], goal_acceptance_contract: contract};
+  const args = {request: peer, phase: "conclusion", text: "Review it", decision: "adopt", results: [],
+    checked_output, output_basis};
+  const saved = planCollaborationResult(args).value as JsonObject;
+  const citation = saved.checked_output as JsonObject;
+  const basis = {todo_id: todo.todo_id, citations: [{producer: "worker", citation}], basis: output_basis};
+  const summary = {state: "current", checked_at: evidence.checked_at, ref: "final.txt", sha256: "a".repeat(64), criterion_id: "order"};
+  assert.deepEqual(taskCheckedOutputs(basis), {items: [summary]});
+  assert.throws(() => taskCheckedOutputs({...basis, todo_id: "todo_other"}));
+  for (const state of ["stale", "unavailable", "recorded"]) {
+    const observed = {...contract, criteria: [{id: "order", oracle: {state}}]};
+    assert.deepEqual(taskCheckedOutputs({...basis, basis: {...output_basis, goal_acceptance_contract: observed}}),
+      {items: [{...summary, state: state === "stale" ? "stale" : "unavailable"}]});
+  }
+  for (const patch of [{basis: null}, {citations: [{producer: "other", citation}]},
+    {basis: {...output_basis, criterion_ids: []}},
+    {citations: [{producer: "worker", citation: {...citation, source_digest: "f".repeat(64)}}]},
+    {basis: {...output_basis, goal_acceptance_contract: {...contract, verification: {...verification, operation_id: "new"}}}}]) {
+    assert.deepEqual(taskCheckedOutputs({...basis, ...patch}), {items: [{...summary, state: "unavailable"}]});
+  }
+  const replay = {...args, results: [observation("conclusion", saved)], output_basis: undefined};
+  assert.deepEqual(planCollaborationResult(replay).value, saved);
+  for (const patch of [{operation_id: "complete-2"}, {todo_id: "todo_other"}, {ref: "other.txt"},
+    {criterion_id: "missing"}, {sha256: "0".repeat(64)}]) {
+    for (const trial of [args, replay]) {
+      assert.throws(() => planCollaborationResult({...trial, checked_output: {...checked_output, ...patch}}));
+    }
+  }
+  for (const override of [{request}, {decision: "reject"}, {phase: "decision"}, {output_basis: undefined},
+    {remaining_work: {summary: "Draft", resume_when: "Later"}},
+    {output_basis: {...output_basis, criterion_ids: ["other"]}},
+    {output_basis: {...output_basis, todo: {...todo, claimed_by: "other"}}},
+    {output_basis: {...output_basis, todo: {...todo, completion_result: {...report, sha256: "f".repeat(64)}}}},
+    ...[{status: "stale"}, {revision: 2}, {verification: {...verification, operation_id: "other"}},
+      {criteria: [{id: "order", oracle: {state: "unavailable"}}]}].map(change => ({
+      output_basis: {...output_basis, goal_acceptance_contract: {...contract, ...change}},
+    }))]) assert.throws(() => planCollaborationResult({...args, ...override}));
+  const updated = planCollaborationResult({...replay, output_basis, update_id: "second"}).value as JsonObject;
+  assert.notDeepEqual(updated.checked_output, saved.checked_output);
+  for (const patch of [{checked_output: updated.checked_output}, {text: "Different"},
+    {checked_output: {...saved.checked_output as JsonObject, extra: "private"}}]) {
+    assert.throws(() => planCollaborationResult({...replay, results: [observation("conclusion", {...saved, ...patch})]}));
+  }
+});
+
+test("planReceiverActions reports static public-safe diagnostic codes without leaking private text", () => {
+  const rid = request.request_id;
+  const pendingRow = {request_id: rid, inbox_state: "pending", recorded_decision: null};
+  const adoptedRow = {request_id: rid, inbox_state: "awaiting_conclusion", recorded_decision: "adopt"};
+  const secretToken = "PRIVATE_DO_NOT_LEAK_TOKEN";
+
+  const reply = {request_id: rid, phase: "conclusion", reply_text: "ok"};
+  const cases: [JsonObject, JsonObject[], string][] = [
+    [adoptedRow, [{...reply, reply_text: secretToken + "x".repeat(2000)}], "reply_text_exceeds_max_chars"],
+    [pendingRow, [{request_id: rid, decision: "adopt", reason: secretToken + "y".repeat(2000)}], "reason_exceeds_max_chars"],
+    [adoptedRow, [{...reply, decision: "adopt", reason: secretToken}], "unexpected_decision_for_assessed_request"],
+    [adoptedRow, [{...reply, unexpected_key: secretToken}], "unknown_action_field"],
+    [adoptedRow, Array(5).fill(reply), "too_many_actions"],
+    [adoptedRow, [{...reply, remaining_work: {summary: secretToken}}], "invalid_remaining_work"],
+  ];
+  for (const [row, actions, code] of cases) {
+    assert.throws(() => planReceiverActions({delivered: [row], actions}), {code, message: `invalid receiver action: ${code}`});
   }
 });

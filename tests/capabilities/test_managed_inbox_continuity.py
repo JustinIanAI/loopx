@@ -332,17 +332,17 @@ def test_stateless_inbox_uses_full_current_capture_on_presentation_failure(tmp_p
     assert attempted == ["managed_inbox"]
 
 
-def test_stateless_inbox_checks_storage_before_pruning_or_writing(tmp_path):
+def test_stateless_inbox_checks_storage_before_retaining_or_writing(tmp_path):
     root = tmp_path / "context-delivery"
     root.mkdir()
     root.chmod(0o755)
-    pruned = []
+    retained = []
     assert managed_session_inbox_delivery(
         _large_inbox(), 5000, root=root, host="codex", native_session="thread", session_id="session",
         identity={"agent_id": "member", "goal_id": "goal"}, policy={}, capture_id="opening", epoch="v1",
-        goal_instance_id="original", delta_enabled=False, prune_root=pruned.append,
+        goal_instance_id="original", delta_enabled=False, retain_capture=retained.append,
     ) is None
-    assert not pruned and not list(root.iterdir())
+    assert not retained and not list(root.iterdir())
 
 
 def _check_opening(view, source):
@@ -461,3 +461,52 @@ def test_managed_reader_uses_retained_output_budget_only_for_followup_pages(tmp_
     check(False, 5000)
     check(None, 64000)
     check(True, 64000)
+
+
+@pytest.mark.parametrize("selection", [False, True])
+def test_managed_opening_does_not_wait_for_retention(steward, tmp_path, monkeypatch, selection):
+    import threading
+    from loopx.cli_commands import context_delivery_retention as retention
+
+    service, session, actor, todo, _, capture = managed_fixture(
+        steward, tmp_path, monkeypatch, provider="file", validator=False,
+        candidate={"result_kind": "wait", "classification": "observation",
+                   "summary": "Recorded one observation.", "next_action": "Continue observing."})
+    runtime = steward[1]
+    _deliver(runtime, actor)
+    if selection:
+        from loopx.control_plane.turn_driver import native_context_profile
+        from test_managed_displaced_progress import _add_sibling, _select_task
+
+        _add_sibling(runtime, actor)
+        _select_task(monkeypatch, todo)
+        monkeypatch.delenv("LOOPX_CONTEXT_DELIVERY", raising=False)
+        monkeypatch.setattr(native_context_profile, "NATIVE_CONTEXT_LARGE_OUTPUT_BYTES", 1)
+    entered, release, expired = threading.Event(), threading.Event(), threading.Event()
+    calls = []
+
+    def slow(root, **kwargs):
+        calls.append((root, kwargs["protected_names"]()))
+        entered.set()
+        if not release.wait(30):
+            expired.set()
+
+    monkeypatch.setattr(retention, "maybe_prune_context_delivery_root", slow)
+    offset = capture.stat().st_size
+    try:
+        turn, created = service.submit(session["session_id"], agent_id=actor["agent_id"],
+                                       operation_id="slow-sweep", todo_id=None if selection else todo)
+        assert created and entered.wait(30)
+        result = finish(runtime, turn)["response"]["native_loopx"]
+        assert result["effects"]["host_invoked"]
+        if selection:
+            assert result["agent_selection"]["todo_id"] == todo
+            root, protected = calls[0]
+            choices = [p for p in root.glob("recovery-*/required-context.json")
+                       if "action_portfolio" in json.loads(p.read_bytes())]
+            assert len(choices) == 1 and choices[0].parent.name in protected
+        assert not expired.is_set()
+        assert [root for root, _ in calls] == [runtime.coordination_runtime_root / "context-delivery"]
+        assert b"turn/start" in capture.read_bytes()[offset:]
+    finally:
+        release.set()

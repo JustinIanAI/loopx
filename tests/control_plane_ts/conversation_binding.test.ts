@@ -1643,13 +1643,14 @@ test("only a current verified private steward binding proves the machine owner a
 test("images use the managed conversation and never disappear into commands or an attached host", () => {
   const request = {request_ref: "e".repeat(24), command: null};
   assert.equal(planBoundConversationRequest({request, current_session: null, attachment_count: 1}).operation, "admit_turn");
+  assert.equal(planBoundConversationRequest({request, current_session: null, attachment_count: 20}).operation, "admit_turn");
   for (const command of ["stop", "new", "select_agent", "commission"]) {
     assert.equal(planBoundConversationRequest({request: {...request, command}, current_session: null,
       attachment_count: 1}).response_code, "unsupported_attachment");
   }
   assert.equal(planBoundConversationRequest({request, current_session: null, attachment_count: 1,
     agent_target: {session_id: "existing-host"}}).response_code, "unsupported_attachment");
-  for (const count of [-1, 5, 0.5, "1"]) {
+  for (const count of [-1, 21, 0.5, "1"]) {
     assert.throws(() => planBoundConversationRequest({request, current_session: null, attachment_count: count}), /attachment count/);
   }
 });
@@ -2405,33 +2406,29 @@ test("reconcile_steward_executor adopts flexible machine primary endpoint for id
     steward_context: resolved.context,
     manager_executor_allocation: allocation,
   };
-  const reconciled = planConversationBinding({
-    current: configured,
-    expected_revision: configured.revision,
-    operation: "reconcile_steward_executor",
-    binding_id: row.binding_id,
-    observation,
-    available_projects: [project],
-    available_goal_ids: [],
-    machine_defaults: defaults,
-    session,
-    queue_empty: true,
+  const adopt = (topics: JsonObject[], original: JsonObject = session) => planConversationBinding({
+    current: configured, expected_revision: configured.revision, operation: "reconcile_steward_executor",
+    binding_id: row.binding_id, observation, available_projects: [project], available_goal_ids: [],
+    machine_defaults: defaults, session: original, topics, queue_empty: true,
   });
+  const topicRef = "b".repeat(24);
+  const topic = {...session, session_id: "reply", channel_id: `${session.channel_id}.topic.${topicRef}`,
+    steward_context: {...(session.steward_context as JsonObject), topic_ref: topicRef}};
+  const reconciled = adopt([topic]);
   assert.equal(reconciled.changed, true);
   assert.equal(((reconciled.state as JsonObject).bindings as JsonObject[])[0].executor_endpoint_id, "antigravity");
-
-  assert.throws(() => planConversationBinding({
-    current: configured,
-    expected_revision: configured.revision,
-    operation: "reconcile_steward_executor",
-    binding_id: row.binding_id,
-    observation,
-    available_projects: [project],
-    available_goal_ids: [],
-    machine_defaults: defaults,
-    session: {...session, active_turn_id: "busy-turn"},
-    queue_empty: true,
-  }), /reconciliation requires the idle original steward/);
+  assert.equal(adopt([]).changed, true);
+  assert.throws(() => adopt([], {...session, active_turn_id: "busy-turn"}),
+    /reconciliation requires the idle original steward/);
+  assert.throws(() => adopt([{...topic, active_turn_id: "busy-turn"}]));
+  assert.throws(() => adopt([{...topic, status: "resuming"}]));
+  assert.throws(() => adopt([{...topic, channel_id: session.channel_id}]));
+  assert.throws(() => adopt([{...topic, agent_id: "codex", executor_endpoint_id: "codex"}]));
+  assert.throws(() => adopt([session]));
+  assert.throws(() => adopt([topic, topic]));
+  assert.throws(() => adopt([topic, {...topic, session_id: "duplicate"}]));
+  assert.throws(() => adopt([], topic));
+  assert.throws(() => adopt([{...topic, managed_agent_id: "member"}]));
 });
 
 test("owner-private project binding allows antigravity workspace_write and per-binding model while group and steward fail closed", () => {

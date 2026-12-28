@@ -5,6 +5,7 @@ import {
   OriginalTaskDeclined,
   formatManagedOriginalLabel,
   originalConversations, managedSidebarSessions,
+  readManagedDirectory,
   originalHistory,
   probeOriginalConversations,
   readOriginalHistory,
@@ -13,6 +14,7 @@ import {
 } from '../src/loopx/original-conversations.js';
 import { parseLoopxStatus } from '../src/loopx/status.js';
 import { t } from '../src/i18n/index.js';
+import { openOriginalTools } from './popover-test-utils';
 
 const session = { session_id: 'second', goal_id: 'goal', managed_agent_id: 'writer', agent_id: 'codex',
   goal_instance_id: 'lifetime', channel_id: 'agent.writer', session_mode: 'managed_runtime', status: 'active' };
@@ -1010,6 +1012,7 @@ test('OriginalConversations starts a managed session from empty state with chose
   assert.equal(posts[1]!.url, '/api/loopx/api/chat/sessions/managed-new-1/native-turn');
   assert.equal(posts[1]!.body.agent_id, 'writer');
   assert.equal(typeof posts[1]!.body.operation_id, 'string');
+  await openOriginalTools(ui);
   assert.equal(ui.root.findByProps({ 'data-managed-continue': 'true' }).props['aria-checked'], false);
   assert.equal(ui.root.findByProps({ 'data-managed-controls': 'true' }).findAllByProps({ role: 'alert' }).length, 0);
   assert.equal(ui.root.findAllByProps({ 'data-managed-start-continue-error': 'true' }).length, 0);
@@ -1112,6 +1115,7 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
         session_id: inspection === 'different' ? 'other' : 'second',
         managed_agent_id: 'writer',
         available: true,
+        continuation: posts.length ? null : {state: 'admission_failed', checked_at_ms: Date.now()},
         continue_goal: continueGoal,
         reply_route: replyRoutes[0] ?? null,
         reply_routes: replyRoutes,
@@ -1128,7 +1132,10 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
             { role: 'user', text: 'Initial prompt', message_id: 'm1', turn_id: 't0' },
             { role: 'agent', text: 'Final persisted output', message_id: 'm2', turn_id: 'turn-live-99' },
           ]
-        : [{ role: 'user', text: 'Initial prompt', message_id: 'm1', turn_id: 't0' }],
+        : [
+            { role: 'user', text: 'Initial prompt', message_id: 'm1', turn_id: 't0' },
+            { role: 'user', text: 'LoopX 推进一次 LoopX 任务。', origin: 'native_loopx', message_id: 'm-native', turn_id: 't-native' },
+          ],
     });
   });
 
@@ -1155,17 +1162,42 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   ctx.after(() => act(() => ui.unmount()));
 
   // 1. Control strip displays bound reply routes and auto-continue switch ON.
+  const nativeRow = ui.root.findByProps({ 'data-original-system-turn': 'native_loopx' });
+  assert.match(nativeRow.props.className, /original-loopx-system-turn/);
+  assert.equal(nativeRow.findAllByProps({ className: 'original-loopx-system' }).length, 1);
+  assert.equal(nativeRow.findAllByProps({ className: 'bubble' }).length, 0,
+    'automated LoopX wake-ups must not use the human message bubble');
+  assert.match(textOf(nativeRow), /∞LoopX/);
+  assert.match(textOf(nativeRow), /LoopX 推进一次 LoopX 任务/);
+  assert.equal(ui.root.findAllByProps({ className: 'bubble' }).length, 1,
+    'the genuine human prompt keeps its bubble');
+  await openOriginalTools(ui);
+  // Recheck is one guarded advance. A refusal must never rewrite the routes or re-enable a paused loop.
+  failNextAdvance = true;
+  const note = ui.root.findByProps({ className: 'original-continuation-note' });
+  await act(async () => { note.findByType('button').props.onClick(); await flush(); });
+  assert.equal(posts.length, 1);
+  assert.deepEqual(posts[0]!.body, { agent_id: 'writer', operation_id: posts[0]!.body.operation_id, owner_wake: true });
+  assert.ok(posts[0]!.body.operation_id);
+  assert.match(textOf(ui.root.findByProps({ role: 'alert' })), /quota_paused/);
+
   const routeTags = ui.root.findByProps({ 'data-managed-routes': 'true' });
   assert.match(textOf(routeTags), /group_a/);
   assert.match(textOf(routeTags), /group_b/);
   const toggleBtn = () => ui.root.findByProps({ 'data-managed-continue': 'true' });
+  const headerBtn = () => ui.root.findByProps({ 'data-managed-header-autocontinue': 'true' });
   assert.equal(toggleBtn().props['aria-checked'], true);
+  assert.equal(headerBtn().props['aria-checked'], true);
+  assert.match(String(headerBtn().props.className), /is-autocontinue/);
 
   // Toggle auto-continue OFF then ON: preserves reply_routes ['group_a', 'group_b'].
   await act(async () => { toggleBtn().props.onClick(); await flush(); });
   assert.equal(toggleBtn().props['aria-checked'], false);
-  await act(async () => { toggleBtn().props.onClick(); await flush(); });
+  assert.equal(headerBtn().props['aria-checked'], false);
+  assert.match(String(headerBtn().props.className), /is-paused/);
+  await act(async () => { headerBtn().props.onClick(); await flush(); });
   assert.equal(toggleBtn().props['aria-checked'], true);
+  assert.equal(headerBtn().props['aria-checked'], true);
   const reenablePost = posts.at(-1)!;
   assert.deepEqual(reenablePost.body, { agent_id: 'writer', continue_goal: true, reply_routes: ['group_a', 'group_b'] });
 
@@ -1173,10 +1205,11 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   failNextAdvance = true;
   await act(async () => { ui.root.findByProps({ 'data-managed-advance': 'true' }).props.onClick(); await flush(); });
   assert.match(textOf(ui.root.findByProps({ role: 'alert' })), /quota_paused/);
-  assert.equal(ui.root.findAll(node => node.type === 'li').length, 1);
+  assert.equal(ui.root.findAll(node => node.type === 'li').length, 2, 'both human and quiet system rows remain visible');
 
   // 3. A live turn can be stopped even if its separate continuation read fails.
   inspection = 'missing';
+  await openOriginalTools(ui);
   await act(async () => {
     ui.root.findByProps({ 'data-managed-advance': 'true' }).props.onClick();
     await flush();
@@ -1191,6 +1224,7 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   const recheck = () => ui.root.findByProps({ 'data-managed-inspect': 'true' });
   const writes = posts.length;
   for (const next of ['different', 'ok'] as const) {
+    await openOriginalTools(ui);
     assert.equal(stop().props.disabled, false);
     assert.equal(ui.root.findAllByProps({ 'data-managed-continue': 'true' }).length, 0);
     assert.equal(ui.root.findAllByProps({ 'data-managed-advance': 'true' }).length, 0);
@@ -1200,11 +1234,9 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   assert.equal(posts.length, writes, 'retry reads state without starting or reconfiguring work');
   assert.equal(ui.root.findAllByProps({ 'data-managed-inspect': 'true' }).length, 0);
   assert.equal(toggleBtn().props['aria-checked'], true);
-  assert.ok(textOf(toggleBtn()).includes(t('loopx.original.autoContinueOn')));
   assert.equal(toggleBtn().props.disabled, false, 'pausing is allowed during a live turn');
   await act(async () => { toggleBtn().props.onClick(); await flush(); });
   assert.equal(toggleBtn().props['aria-checked'], false);
-  assert.ok(textOf(toggleBtn()).includes(t('loopx.original.autoContinueOff')));
   assert.equal(toggleBtn().props.disabled, true, 'Core cannot enroll a busy session');
   assert.equal(toggleBtn().props.title, t('loopx.original.enableAfterTurn'));
   await act(async () => { toggleBtn().props.onClick(); await flush(); });
@@ -1212,13 +1244,19 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   assert.equal(stop().props.disabled, false);
   assert.deepEqual(posts.at(-1)?.body, { agent_id: 'writer', continue_goal: false });
 
-  // 4. Composer defaults to queue mode during active turn while exposing Cmd+Enter / steer button for /turns/:tid/steer.
+  // 4. Composer stays queue-first with no steer-default mark; the empty running slot keeps the
+  //    Stop control (PR C). Typing mounts the canonical per-turn SplitSendButton chevron, and
+  //    Cmd+Enter retains the power-user steering path for /turns/:tid/steer.
   assert.ok(ui.root.findByProps({ 'data-original-composer-mode': 'queue' }));
-  assert.ok(ui.root.findByProps({ className: 'split-send-toggle' }));
+  assert.ok(ui.root.findByProps({ className: 'ghost original-managed-stop' }));
+  assert.equal(ui.root.findAllByProps({ 'data-original-composer-steer': 'true' }).length, 0);
   const textarea = ui.root.findByType('textarea');
   await act(async () => { textarea.props.onChange({ target: { value: 'Prioritize regression tests' } }); });
+  assert.ok(ui.root.findByProps({ className: 'split-send-toggle' }),
+    'a session-projected steering turn exposes the split chevron once there is draft content');
   await act(async () => {
-    await textarea.props.onKeyDown({ key: 'Enter', metaKey: true, preventDefault() {} });
+    textarea.props.onKeyDown({ key: 'Enter', metaKey: true, shiftKey: false,
+      nativeEvent: { isComposing: false, keyCode: 13 }, preventDefault() {} });
     await flush();
   });
   const steerPost = posts.find(p => p.url.endsWith('/turns/turn-live-99/steer'));
@@ -1239,6 +1277,7 @@ test('OriginalConversations streams active turns live via SSE, steers running tu
   const items = ui.root.findAll(node => node.type === 'li');
   assert.equal(items.length, 2);
   assert.match(textOf(items[0]), /Final persisted output/);
+  await openOriginalTools(ui);
   assert.equal(toggleBtn().props.disabled, false);
   assert.equal(toggleBtn().props.title, undefined);
 });
@@ -1365,7 +1404,10 @@ test('OriginalConversations resets canceled controlBusy on session switch so the
     .findIndex(child => typeof child !== 'string' && child.props?.className === className);
   assert.ok(childIndex('original-session-nav') >= 0);
   assert.ok(childIndex('original-session-nav') < childIndex('original-messages'));
-  assert.ok(childIndex('original-messages') < childIndex('original-selection'));
+  assert.equal(childIndex('original-selection'), -1, 'technical details no longer dangle below the stream');
+  await openOriginalTools(ui);
+  assert.ok(ui.root.findByProps({ 'data-managed-controls': 'true' })
+    .findByProps({ className: 'original-selection' }));
   assert.equal(reader.findByProps({ className: 'original-selection' }).findByType('details').props.open, undefined);
 
   // 2. Trigger delayed advance on sess-one -> controls become busy while in-flight.
@@ -1373,6 +1415,7 @@ test('OriginalConversations resets canceled controlBusy on session switch so the
     ui.root.findByProps({ 'data-managed-advance': 'true' }).props.onClick();
     await flush();
   });
+  await openOriginalTools(ui);
   assert.equal(ui.root.findByProps({ 'data-managed-advance': 'true' }).props.disabled, true);
   assert.equal(ui.root.findByProps({ 'data-managed-continue': 'true' }).props.disabled, true);
 
@@ -1385,6 +1428,7 @@ test('OriginalConversations resets canceled controlBusy on session switch so the
   await act(async () => { secondRow.props.onClick(); await flush(); await flush(); });
 
   // 4. sess-two loads available=true with advance and auto-continue immediately enabled & operable.
+  await openOriginalTools(ui);
   const secondAdvance = ui.root.findByProps({ 'data-managed-advance': 'true' });
   const secondContinue = ui.root.findByProps({ 'data-managed-continue': 'true' });
   assert.equal(secondAdvance.props.disabled, false, 'sess-two advance must not inherit canceled sess-one controlBusy');
@@ -1943,16 +1987,16 @@ test('a slow member cannot erase a verified sibling or publish after a change of
   const sessions = members.map(id => ({
     ...session, session_id: id, managed_agent_id: id, channel_id: 'agent.' + id,
   }));
-  let deadline!: AbortController;
-  ctx.mock.method(AbortSignal, 'timeout', () => (deadline = new AbortController()).signal);
+  let failRead!: () => void;
   let late!: () => void;
   ctx.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     const member = new URL(url, 'http://localhost').searchParams.get('managed_agent_id');
     const owner = new Headers(init.headers).get('Authorization');
     if (owner === 'Bearer other') return Response.json({ ...directory, sessions: [] });
     if (!member) return Response.json({ ...directory, sessions });
-    if (member === 'reader') return new Promise<Response>((_, reject) =>
-      init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+    if (member === 'reader') return new Promise<Response>((_, reject) => {
+      failRead = () => reject(new TypeError('connection closed'));
+    });
     const reply = () => Response.json({ ...directory, managed_agent_id: member,
       sessions: sessions.filter(row => row.managed_agent_id === member) });
     if (member === 'editor' && owner === 'Bearer next') {
@@ -1970,10 +2014,10 @@ test('a slow member cannot erase a verified sibling or publish after a change of
   ctx.after(() => act(() => ui.unmount()));
   const rows = () => ui.root.findByType('ol').children;
   assert.deepEqual(rows(), ['writer']);
-  await act(async () => deadline.abort());
+  await act(async () => failRead());
   assert.deepEqual(rows(), ['writer', 'editor']);
   await act(async () => ui.update(render('next')));
-  await act(async () => deadline.abort());
+  await act(async () => failRead());
   assert.deepEqual(rows(), ['writer']);
   await act(async () => ui.update(render('other')));
   await act(async () => late());
@@ -2016,4 +2060,301 @@ test('a verified executor may retry only an unsupported tail on an older Core', 
   status = 400;
   await assert.rejects(read(), { status });
   assert.deepEqual(reads.splice(0), [registration, tail]);
+});
+
+test('OriginalConversations advance sends a valid v4 operation_id when crypto.randomUUID is unavailable', async ctx => {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { OriginalConversations } = await import('../src/components/OriginalConversations');
+  Object.assign(globalThis, { React });
+
+  const cryptoObject = globalThis.crypto;
+  const originalRandomUuid = Object.getOwnPropertyDescriptor(cryptoObject, 'randomUUID');
+  Object.defineProperty(cryptoObject, 'randomUUID', { configurable: true, writable: true, value: undefined });
+  ctx.after(() => {
+    if (originalRandomUuid) Object.defineProperty(cryptoObject, 'randomUUID', originalRandomUuid);
+    else Reflect.deleteProperty(cryptoObject, 'randomUUID');
+  });
+
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://plain-http.test:18980/') });
+  ctx.after(() => {
+    if (oldLocation) Object.defineProperty(globalThis, 'location', oldLocation);
+    else Reflect.deleteProperty(globalThis, 'location');
+  });
+
+  const oldSecureContext = Object.getOwnPropertyDescriptor(globalThis, 'isSecureContext');
+  Object.defineProperty(globalThis, 'isSecureContext', { configurable: true, value: false });
+  ctx.after(() => {
+    if (oldSecureContext) Object.defineProperty(globalThis, 'isSecureContext', oldSecureContext);
+    else Reflect.deleteProperty(globalThis, 'isSecureContext');
+  });
+
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => { storage.set(key, value); },
+      removeItem: (key: string) => { storage.delete(key); },
+    },
+  });
+  ctx.after(() => {
+    if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  const httpSession = { ...session, updated_at: '2026-12-08T10:00:00Z', transcript_revision: 'rev-http' };
+  const httpDirectory = { ...directory, sessions: [httpSession] };
+  const httpSnapshot = { ...snapshot, session: httpSession };
+  const posts: Array<{ url: string; body: Record<string, unknown> }> = [];
+  ctx.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (init?.method === 'POST' && url.endsWith('/native-turn')) {
+      const body = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+      posts.push({ url, body });
+      return Response.json({
+        ok: true,
+        session_id: 'second',
+        created: true,
+        turn: { turn_id: 'turn-http-uuid', session_id: 'second', status: 'running' },
+      }, { status: 202 });
+    }
+    if (url.includes('/turns/turn-http-uuid/events')) {
+      return new Response('', { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    if (url.endsWith('/oar-status')) {
+      return Response.json({ ok: true, session_id: 'second', goal_id: 'goal', managed_agent_id: 'writer', goal_instance_id: 'lifetime', observation: null });
+    }
+    if (url.includes('/native-turn?')) {
+      return Response.json({ ...preview, available: true, continue_goal: false, reply_route: null, reply_routes: [] });
+    }
+    if (url.includes('?')) return Response.json(httpDirectory);
+    return Response.json(httpSnapshot);
+  });
+
+  const flush = () => new Promise<void>(resolve => globalThis.setTimeout(resolve, 0));
+  let ui!: ReturnType<typeof create>;
+  await act(async () => {
+    ui = create(React.createElement(OriginalConversations, {
+      goalId: 'goal', agents: ['writer'], token: 'tok', directReader: true, active: true,
+    }));
+    await flush();
+    await flush();
+    await flush();
+  });
+  ctx.after(() => act(() => ui.unmount()));
+
+  await openOriginalTools(ui);
+  const advance = ui.root.findByProps({ 'data-managed-advance': 'true' });
+  assert.equal(advance.props.disabled, false);
+  await act(async () => {
+    advance.props.onClick();
+    await flush();
+    await flush();
+    await flush();
+  });
+
+  assert.equal(posts.length, 1);
+  assert.match(String(posts[0]!.body.operation_id), /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(ui.root.findAllByProps({ role: 'alert' }).length, 0);
+});
+
+test('a live turn clears a stale busy refusal but keeps a new interrupt failure', async ctx => {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { OriginalConversations } = await import('../src/components/OriginalConversations');
+  Object.assign(globalThis, { React });
+
+  const oldLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://127.0.0.1:8796/') });
+  const oldStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, value: string) => { storage.set(key, value); },
+    removeItem: (key: string) => { storage.delete(key); },
+  } });
+  ctx.after(() => {
+    if (oldLocation) Object.defineProperty(globalThis, 'location', oldLocation);
+    else Reflect.deleteProperty(globalThis, 'location');
+    if (oldStorage) Object.defineProperty(globalThis, 'sessionStorage', oldStorage);
+    else Reflect.deleteProperty(globalThis, 'sessionStorage');
+  });
+
+  const busyMessage = 'the original conversation is busy or no longer owns this Turn; retain its current work';
+  const interruptMessage = 'interrupt failed; try again';
+  let running = false;
+  let stream: ReadableStreamDefaultController<Uint8Array> | null = null;
+  ctx.mock.method(globalThis, 'fetch', async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    const method = init?.method ?? 'GET';
+    if (url.includes('/turns/turn-live/events')) {
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) { stream = controller; },
+      }), { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    if (url.endsWith('/interrupt')) {
+      return Response.json({ ok: false, error: interruptMessage }, { status: 500 });
+    }
+    if (url.endsWith('/native-turn') && method === 'POST') {
+      return Response.json({ ok: false, error: busyMessage }, { status: 409 });
+    }
+    if (url.includes('/native-turn?')) {
+      return Response.json({ ok: true, session_id: 'second', managed_agent_id: 'writer',
+        available: true, continue_goal: false, reply_routes: [] });
+    }
+    if (url.includes('?')) {
+      return Response.json({ ...directory, sessions: [{ ...session,
+        active_turn_id: running ? 'turn-live' : null }] });
+    }
+    if (url.endsWith('/second')) {
+      return Response.json({ ...snapshot,
+        session: { ...session, active_turn_id: running ? 'turn-live' : null }, messages: [],
+        ...(running ? { active_turn: { turn_id: 'turn-live', session_id: 'second', status: 'running' } } : {}) });
+    }
+    return Response.json({ ok: true, observation: null, tasks: [] });
+  });
+
+  const flush = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+  const textOf = (node: unknown): string => {
+    if (typeof node === 'string' || typeof node === 'number') return String(node);
+    if (!node || typeof node !== 'object') return '';
+    return (node as { children?: unknown[] }).children?.map(textOf).join('') ?? '';
+  };
+  const render = (active: boolean) => React.createElement(OriginalConversations, {
+    goalId: 'goal', agents: ['writer'], token: 'tok', directReader: true, active,
+  });
+  let ui!: ReturnType<typeof create>;
+  await act(async () => { ui = create(render(true)); await flush(); await flush(); await flush(); });
+  ctx.after(() => { try { stream?.close(); } catch { /* already closed */ } act(() => ui.unmount()); });
+
+  await openOriginalTools(ui);
+  await act(async () => {
+    ui.root.findByProps({ 'data-managed-advance': 'true' }).props.onClick();
+    await flush(); await flush();
+  });
+  assert.ok(ui.root.findAllByProps({ role: 'alert' }).some(node => textOf(node).includes(busyMessage)),
+    'the failed explicit advance remains visible while no turn is running');
+
+  running = true;
+  await act(async () => { ui.update(render(false)); await flush(); });
+  await act(async () => { ui.update(render(true)); await flush(); await flush(); await flush(); });
+  assert.ok(ui.root.findByProps({ 'data-live-turn': 'turn-live' }));
+  assert.equal(ui.root.findAllByProps({ role: 'alert' }).some(node => textOf(node).includes(busyMessage)), false,
+    'attaching the live turn clears the stale 409');
+
+  await act(async () => {
+    ui.root.findByProps({ className: 'ghost original-managed-stop' }).props.onClick();
+    await flush(); await flush();
+  });
+  assert.ok(ui.root.findAllByProps({ role: 'alert' }).some(node => textOf(node).includes(interruptMessage)),
+    'a new interrupt failure on the same live turn stays visible');
+  assert.equal(ui.root.findAllByProps({ role: 'alert' }).some(node => textOf(node).includes(busyMessage)), false);
+});
+
+test('bound color survives an unavailable general index, never a different Goal lifetime', async ctx => {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { useManagedSidebar } = await import('../src/loopx/use-managed-sidebar');
+  const { goals } = parseLoopxStatus({ run_history: { goals: [
+    { id: 'goal', coordination: { registered_agents: ['writer'] } },
+  ] } });
+  const threads = [{ loopx: { goalId: 'goal', goalInstanceId: 'lifetime', managedAgentId: 'writer',
+    managedLaunch: { sessionId: 'second', confirmed: true } } }] as unknown as Parameters<typeof useManagedSidebar>[2];
+  const reads: string[] = [];
+  ctx.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    reads.push(url);
+    if (!url.includes('session_id=second')) throw new DOMException('slow', 'TimeoutError');
+    const instance = new Headers(init.headers).get('Authorization') === 'Bearer changed' ? 'replaced' : 'lifetime';
+    return Response.json({ ...directory, goal_instance_id: instance, sessions: [
+      { ...session, goal_instance_id: instance, active_turn_id: 'live', continue_goal: true },
+    ] });
+  });
+  let state!: ReturnType<typeof useManagedSidebar>;
+  function List({ token }: { token: string }) {
+    state = useManagedSidebar(token, goals, threads);
+    return null;
+  }
+  let ui!: ReturnType<typeof create>;
+  await act(async () => { ui = create(React.createElement(List, { token: 'owner' })); });
+  ctx.after(() => act(() => ui.unmount()));
+  assert.match(reads[0], /managed_agent_id=writer&session_id=second/);
+  assert.equal(state.managedSessions?.get('second')?.activeTurnId, 'live');
+  assert.equal(state.managedSessions?.get('second')?.continueGoal, true);
+  assert.equal(state.originals?.size, 0);
+  await act(async () => ui.update(React.createElement(List, { token: 'changed' })));
+  assert.equal(state.managedSessions?.size, 0);
+});
+
+test('late links bypass stalled indexes and timestamp-only changes do not restart them', async ctx => {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { useManagedSidebar } = await import('../src/loopx/use-managed-sidebar');
+  const { goals } = parseLoopxStatus({ run_history: { goals: ['alpha', 'beta', 'goal'].map(id =>
+    ({ id, coordination: { registered_agents: ['writer'] } })) } });
+  const signals: AbortSignal[] = [];
+  let reads = 0;
+  ctx.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.includes('session_id=second')) {
+      reads++;
+      if (reads > 1) return Response.json({ ...directory, sessions: [] });
+      return Response.json({ ...directory, sessions: [{ ...session, continue_goal: true }] });
+    }
+    signals.push(init.signal!);
+    return new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason)));
+  });
+  let state!: ReturnType<typeof useManagedSidebar>;
+  const refreshedGoals = goals.slice();
+  function List({ tick }: { tick: number }) {
+    const threads = tick ? [{ updatedAt: String(tick), loopx: { goalId: 'goal', goalInstanceId: 'lifetime',
+      managedAgentId: 'writer', managedLaunch: { sessionId: 'second', confirmed: true } } }] : [];
+    state = useManagedSidebar('owner', tick === 3 ? refreshedGoals : goals, threads as unknown as Parameters<typeof useManagedSidebar>[2]);
+    return null;
+  }
+  let ui!: ReturnType<typeof create>;
+  const render = (tick: number) => React.createElement(List, { tick });
+  await act(async () => { ui = create(render(0)); });
+  assert.equal(signals.length, 2);
+  await act(async () => ui.update(render(1)));
+  assert.equal(state.managedSessions?.get('second')?.continueGoal, true);
+  await act(async () => ui.update(render(2)));
+  assert.equal(reads, 1);
+  await act(async () => ui.update(render(3)));
+  assert.equal(reads, 2);
+  assert.equal(state.managedSessions?.size, 0);
+  await act(async () => ui.unmount());
+  assert.ok(signals.every(signal => signal.aborted));
+});
+
+test('cold start verifies confirmed links before status without scanning goals or trusting an old roster', async ctx => {
+  const React = await import('react');
+  const { act, create } = await import('react-test-renderer');
+  const { useManagedSidebar } = await import('../src/loopx/use-managed-sidebar');
+  const threads = [true, false].map(confirmed => ({ loopx: {
+    goalId: 'goal', goalInstanceId: 'lifetime', managedAgentId: 'writer',
+    managedLaunch: { sessionId: confirmed ? 'second' : 'unconfirmed', confirmed },
+  } })) as unknown as Parameters<typeof useManagedSidebar>[2];
+  const reads: string[] = [];
+  ctx.mock.method(globalThis, 'fetch', async (url: string) => {
+    reads.push(url);
+    return Response.json({ ...directory, sessions: [{ ...session, active_turn_id: 'live' }] });
+  });
+  let state!: ReturnType<typeof useManagedSidebar>;
+  function List({ loaded }: { loaded: boolean }) {
+    state = useManagedSidebar('owner', loaded ? empty : null, threads);
+    return null;
+  }
+  const empty: [] = [];
+  let ui!: ReturnType<typeof create>;
+  await act(async () => { ui = create(React.createElement(List, { loaded: false })); });
+  ctx.after(() => act(() => ui.unmount()));
+  assert.equal(reads.length, 1);
+  assert.match(reads[0], /managed_agent_id=writer&session_id=second/);
+  assert.equal(state.managedSessions?.get('second')?.activeTurnId, 'live');
+  assert.equal(state.originals?.size, 0);
+  await act(async () => ui.update(React.createElement(List, { loaded: true })));
+  assert.equal(state.managedSessions?.size, 0);
+  assert.equal(reads.length, 1);
 });
