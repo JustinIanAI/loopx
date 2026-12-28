@@ -106,6 +106,17 @@ test("complete consumers compose only the exact executable settlement plan", () 
   assert.deepEqual(source, before);
 });
 
+test("wire outcomes are exact and blocker evidence requires scalar identifiers", () => {
+  for (const outcome of [" outcome_progress ", ["outcome_progress"]]) {
+    assert.throws(() => decodeOptionalDeliveryOutcome(outcome), /unsupported/);
+  }
+  const proof = {schema_version: "typed_progress_observation_v0", result_class: "blocked",
+    work_item_id: "todo", blocker_id: "blocker", evidence_ids: ["proof"]};
+  for (const malformed of [{work_item_id: ["todo"]}, {blocker_id: ["blocker"]}, {evidence_ids: [["proof"]]}]) {
+    assert.equal(isTurnScopedSettlementOutcome("outcome_gap", {...proof, ...malformed}, "todo"), false);
+  }
+});
+
 for (const lane of ["ordinary", "in_flight", "autonomous_replan"]) {
   test(`${lane} settlement offers only outcomes that its writer can qualify`, () => {
     const identity = lane === "autonomous_replan"
@@ -338,6 +349,7 @@ test("manual periodic writeback carries only the admitted Todo lease", () => {
   assert.equal((projected.ordered_steps as Record<string, unknown>[])[1].command_template, "writeback" + proof);
   for (const changed of [
     {heartbeat_receipt: {...receipt, semantic_replan_obligation_id: "other"}},
+    {autonomous_replan_obligation: {...source.autonomous_replan_obligation, trigger_count: 2}},
     {autonomous_replan_obligation: {obligation_id: "due", triggers: [{kind: "long_todo_chain"}]}},
     {normal_delivery_allowed: false},
   ]) assert.equal(completeCliSettlementChannel({...source, ...changed}), cli);
