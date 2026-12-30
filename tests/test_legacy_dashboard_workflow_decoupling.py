@@ -173,3 +173,44 @@ def test_dashboard_coverage_workflow_passes_resolved_dir_to_portable_npm_entry()
     coverage_script = package_json["scripts"]["test:dashboard:coverage"]
     assert coverage_script == "node scripts/ci/run-dashboard-coverage.mjs"
     assert "apps/presentation/dashboard" not in coverage_script
+    assert coverage_step.get("env", {}).get("LOOPX_LEGACY_DASHBOARD_COVERAGE") == (
+        "${{ needs.changes.outputs.legacy_dashboard_coverage }}"
+    )
+
+
+def test_dependabot_monitors_apps_workbench_instead_of_deprecated_dashboard() -> None:
+    dependabot = yaml.safe_load(
+        (REPO_ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8")
+    )
+    npm_updates = [
+        entry
+        for entry in dependabot.get("updates", [])
+        if entry.get("package-ecosystem") == "npm"
+    ]
+    assert npm_updates, "expected npm Dependabot update entry"
+    directories: list[str] = []
+    for entry in npm_updates:
+        if "directory" in entry:
+            directories.append(entry["directory"])
+        directories.extend(entry.get("directories", []))
+    assert "/apps/workbench" in directories
+    assert "/deprecated/dashboard" not in directories
+
+
+def test_python_tests_scopes_legacy_dashboard_coverage_to_dashboard_and_chat_bundle() -> None:
+    workflow = yaml.safe_load(
+        (REPO_ROOT / ".github" / "workflows" / "python-tests.yml").read_text(encoding="utf-8")
+    )
+    changes_outputs = workflow["jobs"]["changes"]["outputs"]
+    assert changes_outputs.get("legacy_dashboard_coverage") == (
+        "${{ steps.classify.outputs.legacy_dashboard_coverage }}"
+    )
+    classify_step = next(
+        step
+        for step in workflow["jobs"]["changes"]["steps"]
+        if step.get("id") == "classify"
+    )
+    classify_run = classify_step.get("run", "")
+    assert "deprecated/dashboard/" in classify_run
+    assert "loopx/presentation/chat_bundle.py" in classify_run
+    assert "legacy_dashboard_coverage=" in classify_run

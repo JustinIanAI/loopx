@@ -16,12 +16,12 @@ updates:
           - "*"
 
   - package-ecosystem: npm
-    directory: "/deprecated/dashboard"
+    directory: "/apps/workbench"
     schedule:
       interval: weekly
     open-pull-requests-limit: 0
     groups:
-      dashboard-security:
+      workbench-security:
         applies-to: security-updates
         patterns:
           - "*"

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { test } from "node:test";
@@ -7,7 +7,9 @@ import { test } from "node:test";
 import {
   buildDashboardCoverageSteps,
   createRepoRootAnchorPlugin,
+  isLegacyDashboardCoverageEnabled,
   resolveDashboardCoverageDir,
+  runDashboardCoverage,
 } from "./run-dashboard-coverage.mjs";
 
 test("dashboard coverage steps resolve legacy apps/presentation/dashboard layout", async () => {
@@ -129,6 +131,27 @@ test("createRepoRootAnchorPlugin re-anchors relocated depth-3 examples/loopx imp
       {},
     );
     assert.equal(untouched, null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+test("runDashboardCoverage skips legacy coverage and writes empty lcov.info when disabled", async () => {
+  assert.equal(isLegacyDashboardCoverageEnabled(undefined), true);
+  assert.equal(isLegacyDashboardCoverageEnabled("true"), true);
+  assert.equal(isLegacyDashboardCoverageEnabled("false"), false);
+  assert.equal(isLegacyDashboardCoverageEnabled("0"), false);
+
+  const root = await mkdtemp(resolve(tmpdir(), "loopx-cov-runner-skip-"));
+  try {
+    const result = await runDashboardCoverage({
+      repoRoot: root,
+      explicitDir: "missing/dashboard",
+      coverageEnabled: false,
+    });
+    assert.deepEqual(result, { skipped: true });
+    const lcov = await readFile(resolve(root, "coverage/dashboard/lcov.info"), "utf8");
+    assert.equal(lcov, "");
   } finally {
     await rm(root, { recursive: true, force: true });
   }

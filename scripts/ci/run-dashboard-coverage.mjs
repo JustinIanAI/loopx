@@ -5,7 +5,7 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -153,11 +153,30 @@ export function buildDashboardCoverageSteps(
   ];
 }
 
+export function isLegacyDashboardCoverageEnabled(
+  flag = process.env.LOOPX_LEGACY_DASHBOARD_COVERAGE,
+) {
+  if (flag === undefined || flag === null) return true;
+  const normalized = String(flag).trim().toLowerCase();
+  return normalized !== "false" && normalized !== "0";
+}
+
 export async function runDashboardCoverage({
   repoRoot = REPO_ROOT,
   explicitDir = process.env.LOOPX_DASHBOARD_DIR,
+  coverageEnabled = isLegacyDashboardCoverageEnabled(),
 } = {}) {
-  for (const step of buildDashboardCoverageSteps(repoRoot, explicitDir)) {
+  const resolvedRoot = resolve(repoRoot);
+  if (!coverageEnabled) {
+    const reportDir = resolve(resolvedRoot, "coverage/dashboard");
+    mkdirSync(reportDir, { recursive: true });
+    writeFileSync(resolve(reportDir, "lcov.info"), "", "utf8");
+    console.log(
+      "Skipping legacy dashboard unit coverage (no deprecated/dashboard/ or loopx/presentation/chat_bundle.py changes).",
+    );
+    return { skipped: true };
+  }
+  for (const step of buildDashboardCoverageSteps(resolvedRoot, explicitDir)) {
     if (step.viteBuild) {
       const { dashboardDir, repoRoot: resolvedRoot, ssr, outDir } = step.viteBuild;
       const viteEntry = resolve(
