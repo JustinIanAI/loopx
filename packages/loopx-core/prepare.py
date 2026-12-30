@@ -42,7 +42,7 @@ WORKSPACE_MODULES = {
     "loopx/cli_commands/support_control_chat.py",
     "loopx/cli_commands/support_control_chat_endpoint.py",
     "loopx/attached_session.py",
-    "loopx/attached_session_api.py",
+    "loopx/chat/attached_session_api.py",
     "loopx/cli_commands/worker_bridge.py",
     "loopx/control_plane/collaboration/steward_reports.ts",
     "loopx/extensions/lark/steward_reports.py",

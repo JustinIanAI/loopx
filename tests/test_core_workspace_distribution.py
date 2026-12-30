@@ -138,7 +138,7 @@ def test_workspace_wheel_owns_the_complete_bundle_without_core_files(wheels):
             "loopx/capabilities/native_chat/steward_reports.py",
             "loopx/capabilities/native_chat/session_calendar_tasks.py",
             "loopx/attached_session.py",
-            "loopx/attached_session_api.py",
+            "loopx/chat/attached_session_api.py",
             "loopx/cli_commands/worker_bridge.py",
             "loopx/control_plane/collaboration/steward_reports.ts",
             "loopx/presentation/codex_attached_api.py",

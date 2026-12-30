@@ -27,7 +27,7 @@ from ..presentation.codex_accounts_api import CodexAccountService
 if TYPE_CHECKING:
     from .goal_agent_api import ManagedSessionDirectory
     from ..capabilities.native_chat.transports import ChatConversationTransports
-from ..attached_session_api import AttachedSessionRequestMixin
+from .attached_session_api import AttachedSessionRequestMixin
 from ..hosts.zcode_goal_mode.api import ZCodeGoalRequestMixin
 from . import TodoReviewPreviewConflict
 from ..hosts.errors import CodexChatAgentError

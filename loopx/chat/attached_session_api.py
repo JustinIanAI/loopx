@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .attached_session import (
+from ..attached_session import (
     bind_attached_agent_session,
     load_attached_session_registry,
 )

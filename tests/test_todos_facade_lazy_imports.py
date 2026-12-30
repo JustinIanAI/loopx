@@ -44,7 +44,10 @@ forbidden = [
     "loopx.history",
 ]
 print(json.dumps({
-    "has_exports": len(todos._EXPORTS) >= 50,
+    "has_exports": (
+        len(todos._PUBLIC_COMPAT_REEXPORTS) >= 11
+        and todos._LAZY_PUBLIC_COMPAT_REEXPORTS == frozenset(todos._PUBLIC_COMPAT_REEXPORTS)
+    ),
     "loaded_forbidden": [mod for mod in forbidden if mod in sys.modules],
 }))
 """

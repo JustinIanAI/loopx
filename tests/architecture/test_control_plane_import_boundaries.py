@@ -28,15 +28,18 @@ EXPERIMENT_ROOT = PACKAGE_ROOT / "experiments"
 EXPERIMENT_PREFIX = "loopx.experiments"
 STATUS_MODULE = PACKAGE_ROOT / "status.py"
 QUOTA_MODULE = PACKAGE_ROOT / "quota.py"
+TODOS_MODULE = PACKAGE_ROOT / "todos.py"
 PUBLIC_CONTRACT_ROOTS = (
     REPOSITORY_ROOT / "tests",
     REPOSITORY_ROOT / "examples",
     REPOSITORY_ROOT / "scripts",
     REPOSITORY_ROOT / "regression",
+    REPOSITORY_ROOT / "demo",
 )
 PUBLIC_COMPAT_FACADES = {
     "loopx.status": STATUS_MODULE,
     "loopx.quota": QUOTA_MODULE,
+    "loopx.todos": TODOS_MODULE,
 }
 GOAL_BOUNDARY_MODULE = CONTROL_PLANE_ROOT / "quota" / "goal_boundary.py"
 OPERATOR_INBOX_MODULE = CONTROL_PLANE_ROOT / "work_items" / "operator_inbox.py"
@@ -164,18 +167,71 @@ def _public_import_only_bindings(path: Path) -> dict[str, str]:
 
 
 _FACADE_IMPORT_HINT = re.compile(
-    r"\bfrom\s*(?:\\\r?\n\s*)*loopx(?:\s*\.\s*(?:status|quota)\b|\s+import(?:\s*\([^)]*\b(?:status|quota)\b|[^\n]*\b(?:status|quota)\b))",
+    r"\b(?:from\s*(?:\\\r?\n\s*)*loopx(?:\s*\.\s*(?:status|quota|todos)\b|\s+import(?:\s*\([^)]*\b(?:status|quota|todos)\b|[^\n]*\b(?:status|quota|todos)\b))|import\s+loopx\s*\.\s*(?:status|quota|todos)\b)",
     re.DOTALL,
 )
 _RELATIVE_FACADE_HINT = re.compile(
-    r"\bfrom\s*(?:\\\r?\n\s*)*\.+(?:\s*(?:status|quota)\b|\s+import(?:\s*\([^)]*\b(?:status|quota)\b|[^\n]*\b(?:status|quota)\b))",
+    r"\bfrom\s*(?:\\\r?\n\s*)*\.+(?:\s*(?:status|quota|todos)\b|\s+import(?:\s*\([^)]*\b(?:status|quota|todos)\b|[^\n]*\b(?:status|quota|todos)\b))",
     re.DOTALL,
 )
+
+
+def _iter_string_constants(node: ast.AST) -> set[str]:
+    return {
+        child.value
+        for child in ast.walk(node)
+        if isinstance(child, ast.Constant) and isinstance(child.value, str)
+    }
+
+
+def _collect_getattr_facade_evidence(
+    tree: ast.AST,
+    module_aliases: dict[str, str],
+) -> set[tuple[str, str]]:
+    found: set[tuple[str, str]] = set()
+
+    def walk(node: ast.AST, loop_strings: dict[str, set[str]]) -> None:
+        if isinstance(node, ast.For):
+            iter_strings = _iter_string_constants(node.iter)
+            next_loop_strings = dict(loop_strings)
+            for target in ast.walk(node.target):
+                if isinstance(target, ast.Name):
+                    if iter_strings:
+                        next_loop_strings[target.id] = iter_strings
+                    elif isinstance(node.iter, ast.Name) and node.iter.id in loop_strings:
+                        next_loop_strings[target.id] = loop_strings[node.iter.id]
+            for child in node.body:
+                walk(child, next_loop_strings)
+            for child in node.orelse:
+                walk(child, loop_strings)
+            return
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[0], ast.Name)
+            and node.args[0].id in module_aliases
+        ):
+            facade_name = module_aliases[node.args[0].id]
+            attr_arg = node.args[1]
+            if isinstance(attr_arg, ast.Constant) and isinstance(attr_arg.value, str):
+                found.add((facade_name, attr_arg.value))
+            elif isinstance(attr_arg, ast.Name) and attr_arg.id in loop_strings:
+                for candidate in loop_strings[attr_arg.id]:
+                    found.add((facade_name, candidate))
+        for child in ast.iter_child_nodes(node):
+            walk(child, loop_strings)
+
+    walk(tree, {})
+    return found
 
 
 def _public_contract_evidence() -> dict[tuple[str, str], set[str]]:
     evidence: dict[tuple[str, str], set[str]] = {}
     for root in PUBLIC_CONTRACT_ROOTS:
+        if not root.exists():
+            continue
         for path in iter_python_sources(root):
             try:
                 source = read_text_cached(path)
@@ -183,18 +239,24 @@ def _public_contract_evidence() -> dict[tuple[str, str], set[str]]:
                 tree = ast.parse(path.read_bytes(), filename=str(path))
             else:
                 if (
-                    ("status" not in source and "quota" not in source)
+                    ("status" not in source and "quota" not in source and "todos" not in source)
                     or "loopx" not in source
                     or _FACADE_IMPORT_HINT.search(source) is None
                 ):
                     continue
                 tree = parse_python_cached(path)
-            # Aliases such as ``from loopx import status as status_module`` are a
-            # real consumer of a facade export, reached by attribute access
-            # rather than a from-import. Without this map the audit would report
-            # a live consumer as missing evidence.
+            # Aliases such as ``from loopx import status as status_module`` or
+            # ``import loopx.todos as historic`` are real consumers of facade
+            # exports reached by attribute access or getattr rather than a
+            # from-import. Without this map the audit would report live
+            # consumers as missing evidence.
             module_aliases: dict[str, str] = {}
             for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    for alias in node.names:
+                        if alias.name in PUBLIC_COMPAT_FACADES:
+                            module_aliases[alias.asname or alias.name] = alias.name
+                    continue
                 if not isinstance(node, ast.ImportFrom) or node.level:
                     continue
                 module = node.module or ""
@@ -211,14 +273,17 @@ def _public_contract_evidence() -> dict[tuple[str, str], set[str]]:
                         )
             if not module_aliases:
                 continue
+            rel_path = str(path.relative_to(REPOSITORY_ROOT))
             for node in ast.walk(tree):
                 if not isinstance(node, ast.Attribute) or not isinstance(node.ctx, ast.Load):
                     continue
                 facade_name = module_aliases.get(getattr(node.value, "id", ""))
                 if facade_name is not None:
-                    evidence.setdefault((facade_name, node.attr), set()).add(
-                        str(path.relative_to(REPOSITORY_ROOT))
-                    )
+                    evidence.setdefault((facade_name, node.attr), set()).add(rel_path)
+            for facade_name, attr_name in _collect_getattr_facade_evidence(
+                tree, module_aliases
+            ):
+                evidence.setdefault((facade_name, attr_name), set()).add(rel_path)
     facade_exports = [
         (facade_name, importlib.import_module(facade_name)._PUBLIC_COMPAT_REEXPORTS)
         for facade_name in PUBLIC_COMPAT_FACADES
@@ -647,22 +712,27 @@ def test_quota_markdown_is_owned_by_the_presentation_layer() -> None:
     )
 
 
-def test_internal_consumers_bypass_status_and_quota_reexport_routes() -> None:
-    facade_reexports = {
-        "loopx.status": _top_level_imported_names(STATUS_MODULE),
-        "loopx.quota": _top_level_imported_names(QUOTA_MODULE),
-    }
-    internal_paths = (
-        path
-        for root in (PACKAGE_ROOT, SCRIPTS_ROOT)
-        for path in iter_python_sources(root)
-        if path not in {STATUS_MODULE, QUOTA_MODULE}
-    )
-    indirect_imports = set()
+def _facade_reexported_names(facade_name: str, source_path: Path) -> set[str]:
+    facade = importlib.import_module(facade_name)
+    reexports = set(_top_level_imported_names(source_path))
+    reexports.update(getattr(facade, "_PUBLIC_COMPAT_REEXPORTS", ()))
+    reexports.update(getattr(facade, "_LAZY_PUBLIC_COMPAT_REEXPORTS", ()))
+    reexports.update(getattr(facade, "_ALIASES", ()))
+    return reexports
+
+
+def _find_indirect_facade_imports(
+    internal_paths: list[Path],
+    facade_reexports: dict[str, set[str]],
+    *,
+    package_root: Path = PACKAGE_ROOT,
+    repository_root: Path = REPOSITORY_ROOT,
+) -> set[tuple[str, str, str]]:
+    indirect_imports: set[tuple[str, str, str]] = set()
     for path in internal_paths:
         source = read_text_cached(path)
         if (
-            ("status" not in source and "quota" not in source)
+            ("status" not in source and "quota" not in source and "todos" not in source)
             or "from" not in source
             or (
                 _FACADE_IMPORT_HINT.search(source) is None
@@ -670,42 +740,161 @@ def test_internal_consumers_bypass_status_and_quota_reexport_routes() -> None:
             )
         ):
             continue
-        for facade, imported_names in _resolved_from_imports(path).items():
+        package_name = ""
+        if path.is_relative_to(package_root):
+            relative = path.relative_to(package_root).with_suffix("")
+            parts = list(relative.parts)
+            if parts[-1] == "__init__":
+                parts.pop()
+            module_name = ".".join(("loopx", *parts))
+            package_name = module_name if path.name == "__init__.py" else module_name.rpartition(".")[0]
+        else:
+            module_name = str(path.relative_to(repository_root))
+        tree = parse_python_cached(path)
+        from_imports: dict[str, set[str]] = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.ImportFrom):
+                continue
+            module = node.module or ""
+            if node.level:
+                if not package_name:
+                    continue
+                module = resolve_name("." * node.level + module, package_name)
+            from_imports.setdefault(module, set()).update(
+                alias.name for alias in node.names
+            )
+        for facade, imported_names in from_imports.items():
             if facade not in facade_reexports:
                 continue
             for name in imported_names & facade_reexports[facade]:
-                target = (
-                    _module_name(path)
-                    if path.is_relative_to(PACKAGE_ROOT)
-                    else str(path.relative_to(REPOSITORY_ROOT))
-                )
-                indirect_imports.add((target, facade, name))
+                indirect_imports.add((module_name, facade, name))
+    return indirect_imports
+
+
+def _validate_public_compat_facade(
+    *,
+    facade: object,
+    import_only_bindings: dict[str, str],
+) -> None:
+    allowlist = getattr(facade, "_PUBLIC_COMPAT_REEXPORTS")
+    lazy_exports = getattr(facade, "_LAZY_PUBLIC_COMPAT_REEXPORTS", frozenset())
+    aliases = getattr(facade, "_ALIASES", {})
+    assert lazy_exports <= allowlist.keys()
+    assert aliases.keys() <= allowlist.keys()
+    assert not lazy_exports & import_only_bindings.keys()
+
+    assert import_only_bindings == {
+        export_name: f"{canonical_module}.{aliases.get(export_name, export_name)}"
+        for export_name, canonical_module in allowlist.items()
+        if export_name not in lazy_exports
+    }
+    for export_name, canonical_module_name in allowlist.items():
+        canonical_module = importlib.import_module(canonical_module_name)
+        target_name = aliases.get(export_name, export_name)
+        assert getattr(facade, export_name) is getattr(canonical_module, target_name)
+
+
+def test_internal_consumers_bypass_status_and_quota_reexport_routes() -> None:
+    facade_reexports = {
+        facade_name: _facade_reexported_names(facade_name, source_path)
+        for facade_name, source_path in PUBLIC_COMPAT_FACADES.items()
+    }
+    facade_paths = set(PUBLIC_COMPAT_FACADES.values())
+    internal_paths = [
+        path
+        for root in (PACKAGE_ROOT, SCRIPTS_ROOT)
+        for path in iter_python_sources(root)
+        if path not in facade_paths
+    ]
+    indirect_imports = _find_indirect_facade_imports(internal_paths, facade_reexports)
 
     assert not indirect_imports, (
         "repository-internal consumers must import extracted symbols from their "
-        f"canonical modules instead of status/quota re-export routes: {sorted(indirect_imports)}"
+        f"canonical modules instead of status/quota/todos re-export routes: {sorted(indirect_imports)}"
     )
 
 
 def test_public_facade_import_only_reexports_match_the_audited_allowlist() -> None:
     for facade_name, source_path in PUBLIC_COMPAT_FACADES.items():
         facade = importlib.import_module(facade_name)
-        allowlist = getattr(facade, "_PUBLIC_COMPAT_REEXPORTS")
-        import_only_bindings = _public_import_only_bindings(source_path)
-        lazy_exports = getattr(facade, "_LAZY_PUBLIC_COMPAT_REEXPORTS", frozenset())
-        assert lazy_exports <= allowlist.keys()
-        assert not lazy_exports & import_only_bindings.keys()
+        _validate_public_compat_facade(
+            facade=facade,
+            import_only_bindings=_public_import_only_bindings(source_path),
+        )
 
-        assert import_only_bindings == {
-            export_name: f"{canonical_module}.{export_name}"
-            for export_name, canonical_module in allowlist.items()
-            if export_name not in lazy_exports
+
+def test_todos_facade_guards_reject_unapproved_lazy_exports_and_internal_imports(
+    tmp_path: Path,
+) -> None:
+    class _FakeFacade:
+        _PUBLIC_COMPAT_REEXPORTS = {
+            "add_goal_todo": "loopx.control_plane.todos.mutation_api",
+            "list_goal_todos": "loopx.control_plane.todos.list_readback",
+            "aliased_list_todos": "loopx.control_plane.todos.list_readback",
         }
-        for export_name, canonical_module_name in allowlist.items():
-            canonical_module = importlib.import_module(canonical_module_name)
-            assert getattr(facade, export_name) is getattr(
-                canonical_module, export_name
-            )
+        _LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset({"list_goal_todos", "aliased_list_todos"})
+        _ALIASES = {"aliased_list_todos": "list_goal_todos"}
+
+        add_goal_todo = staticmethod(
+            importlib.import_module("loopx.control_plane.todos.mutation_api").add_goal_todo
+        )
+        list_goal_todos = staticmethod(
+            importlib.import_module("loopx.control_plane.todos.list_readback").list_goal_todos
+        )
+        aliased_list_todos = staticmethod(
+            importlib.import_module("loopx.control_plane.todos.list_readback").list_goal_todos
+        )
+
+    _validate_public_compat_facade(
+        facade=_FakeFacade,
+        import_only_bindings={
+            "add_goal_todo": "loopx.control_plane.todos.mutation_api.add_goal_todo",
+        },
+    )
+
+    class _UnapprovedLazyFacade(_FakeFacade):
+        _LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset(
+            {"list_goal_todos", "aliased_list_todos", "unapproved_export"}
+        )
+
+    with pytest.raises(AssertionError):
+        _validate_public_compat_facade(
+            facade=_UnapprovedLazyFacade,
+            import_only_bindings={
+                "add_goal_todo": "loopx.control_plane.todos.mutation_api.add_goal_todo",
+            },
+        )
+
+    class _DuplicateEagerLazyFacade(_FakeFacade):
+        _LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset(
+            {"add_goal_todo", "list_goal_todos", "aliased_list_todos"}
+        )
+
+    with pytest.raises(AssertionError):
+        _validate_public_compat_facade(
+            facade=_DuplicateEagerLazyFacade,
+            import_only_bindings={
+                "add_goal_todo": "loopx.control_plane.todos.mutation_api.add_goal_todo",
+            },
+        )
+
+    package_root = tmp_path / "loopx"
+    consumer = package_root / "consumer.py"
+    consumer.parent.mkdir(parents=True)
+    consumer.write_text(
+        "from .todos import add_goal_todo, aliased_list_todos\n",
+        encoding="utf-8",
+    )
+    indirect = _find_indirect_facade_imports(
+        [consumer],
+        {"loopx.todos": {"add_goal_todo", "aliased_list_todos"}},
+        package_root=package_root,
+        repository_root=tmp_path,
+    )
+    assert indirect == {
+        ("loopx.consumer", "loopx.todos", "add_goal_todo"),
+        ("loopx.consumer", "loopx.todos", "aliased_list_todos"),
+    }
 
 
 def test_public_facade_compatibility_entries_have_contract_evidence() -> None:
