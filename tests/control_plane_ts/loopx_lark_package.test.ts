@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -740,4 +740,147 @@ test("markdown recovery validates one contiguous prefix before any provider read
     { matches: false }, { completed: true }, { cursor: false }, { positions: ["0", "0"], sent: 1 }]) {
     assert.equal(planMarkdownRecovery({ ...input, ...bad }), null);
   }
+});
+
+test("@loopx/lark resolveLarkCliExecutable discovers lark-cli in execPath dir and Volta/pnpm/Bun/asdf/mise bins with minimal PATH", () => {
+  const mkCli = (filePath: string) => {
+    mkdirSync(join(filePath, ".."), { recursive: true });
+    writeFileSync(filePath, "#!/bin/sh\necho 'lark-cli 1.2.3'\n", "utf-8");
+    chmodSync(filePath, 0o755);
+    return filePath;
+  };
+  const cases: Array<{
+    name: string;
+    setup: (root: string) => { expected: string; source: string; env?: NodeJS.ProcessEnv; execPath?: string; homeDir: string };
+  }> = [
+    {
+      name: "dirname(process.execPath)",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const nodeDir = join(root, "custom-node", "bin");
+        const expected = mkCli(join(nodeDir, "lark-cli"));
+        return { expected, source: "node_bin", homeDir, execPath: join(nodeDir, "node") };
+      },
+    },
+    {
+      name: "Volta default ~/.volta/bin",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const expected = mkCli(join(homeDir, ".volta", "bin", "lark-cli"));
+        return { expected, source: "volta", homeDir, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "Volta VOLTA_HOME",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const voltaHome = join(root, "custom-volta");
+        const expected = mkCli(join(voltaHome, "bin", "lark-cli"));
+        return { expected, source: "volta", homeDir, env: { PATH: "", VOLTA_HOME: voltaHome }, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "pnpm default ~/.local/share/pnpm",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const expected = mkCli(join(homeDir, ".local", "share", "pnpm", "lark-cli"));
+        return { expected, source: "pnpm", homeDir, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "pnpm PNPM_HOME",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const pnpmHome = join(root, "custom-pnpm");
+        const expected = mkCli(join(pnpmHome, "lark-cli"));
+        return { expected, source: "pnpm", homeDir, env: { PATH: "", PNPM_HOME: pnpmHome }, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "Bun default ~/.bun/bin",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const expected = mkCli(join(homeDir, ".bun", "bin", "lark-cli"));
+        return { expected, source: "bun", homeDir, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "asdf default ~/.asdf/shims",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const expected = mkCli(join(homeDir, ".asdf", "shims", "lark-cli"));
+        return { expected, source: "asdf", homeDir, execPath: join(root, "empty-node", "node") };
+      },
+    },
+    {
+      name: "mise default ~/.local/share/mise/shims",
+      setup: (root) => {
+        const homeDir = join(root, "home");
+        const expected = mkCli(join(homeDir, ".local", "share", "mise", "shims", "lark-cli"));
+        return { expected, source: "mise", homeDir, execPath: join(root, "empty-node", "node") };
+      },
+    },
+  ];
+
+  for (const tc of cases) {
+    const root = mkdtempSync(join(tmpdir(), "loopx-lark-cli-resolve-"));
+    try {
+      const cfg = tc.setup(root);
+      const res = resolveLarkCliExecutable({
+        env: cfg.env ?? { PATH: "" },
+        homeDir: cfg.homeDir,
+        execPath: cfg.execPath,
+        systemDirs: [],
+        probeVersion: false,
+      });
+      assert.equal(res.available, true, `${tc.name} should be discovered`);
+      assert.equal(res.command, cfg.expected, `${tc.name} command mismatch`);
+      assert.equal(res.source, cfg.source, `${tc.name} source mismatch`);
+      assert.equal(res.error_code, null);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
+});
+
+test("@loopx/lark LarkEventConsumeSupervisor.reconnect cancels pending retry timer and reconnects immediately", async () => {
+  let scheduledDelay: number | null = null;
+  let cancelledCount = 0;
+  let connectAttempts = 0;
+  let ready = false;
+  const statuses: string[] = [];
+
+  const sup = new LarkEventConsumeSupervisor({
+    eventKey: "im.message.receive_v1",
+    identity: "bot",
+    profile: "loopx-workbench",
+    beforeConnect: () => {
+      connectAttempts += 1;
+      if (!ready) return { proceed: false, status: "console-off", retry: true };
+      return { proceed: false, status: "unavailable", retry: false };
+    },
+    schedule: (_cb, delayMs) => {
+      scheduledDelay = delayMs;
+      return () => { cancelledCount += 1; };
+    },
+    computeRetryDelayMs: () => 300_000,
+    onStatusChange: (status) => { statuses.push(status); },
+    onEvent: () => {},
+  });
+
+  sup.start();
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(connectAttempts, 1);
+  assert.equal(sup.currentStatus(), "console-off");
+  assert.equal(scheduledDelay, 300_000);
+  assert.equal(cancelledCount, 0);
+
+  ready = true;
+  sup.reconnect();
+  assert.equal(cancelledCount, 1, "reconnect cancels the pending 300s backoff timer");
+  assert.equal(sup.currentStatus(), "connecting", "reconnect transitions immediately to connecting");
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(connectAttempts, 2, "reconnect triggers an immediate fresh connection attempt");
+  assert.equal(sup.currentStatus(), "unavailable");
+  await sup.stop();
 });

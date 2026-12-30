@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AgentInfo, Api, FeishuRecord, FeishuSettings, FeishuStatus } from '../api';
+import type { AgentInfo, Api, FeishuBrand, FeishuRecord, FeishuSettings, FeishuStatus } from '../api';
 import { t } from '../i18n';
 import { copyText } from '../clipboard';
 import { useIsCompact } from '../hooks';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
+import { feishuBotConflictText, feishuCanReconnect, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
 import { usePageDraft } from './PageNavigation';
 import { DirectoryPicker } from './DirectoryPicker';
 import { AgentPicker } from './Pickers';
@@ -22,6 +22,7 @@ function recordSummary(record: FeishuRecord): string {
 function SetupPane({ api, status, kind, onStatus }: { api: Api; status: FeishuStatus | null; kind: FeishuSetupKind; onStatus: (next: FeishuStatus) => void }) {
   const compact = useIsCompact();
   const [busy, setBusy] = useState(false);
+  const [brand, setBrand] = useState<FeishuBrand>('feishu');
   const [error, setError] = useState('');
   const copy = feishuSetupCopy(kind);
   const setup = status?.setup;
@@ -29,7 +30,7 @@ function SetupPane({ api, status, kind, onStatus }: { api: Api; status: FeishuSt
   const start = () => {
     if (busy) return;
     setBusy(true); setError('');
-    void (kind === 'login' ? api.startFeishuLogin() : api.startFeishuSetup()).then(onStatus).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
+    void (kind === 'login' ? api.startFeishuLogin() : api.startFeishuSetup(brand)).then(onStatus).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setBusy(false));
   };
   const cancel = () => {
     if (busy) return;
@@ -45,17 +46,30 @@ function SetupPane({ api, status, kind, onStatus }: { api: Api; status: FeishuSt
     <p className="settings-hint">{copy.hint}</p>
     {status && !status.cli && <p className="personal-warning" role="alert">{t('feishu.cliMissing')}</p>}
     {failed && <p className="personal-warning" role="alert">{copy.failed}{setup?.reason && ` · ${feishuReason(setup.reason) ?? setup.reason}`}</p>}
-    {waiting && url && <div className="feishu-setup-waiting">
-      <p className="settings-hint">{copy.waiting}</p>
-      {compact
-        ? <a className="primary feishu-open" href={url} target="_blank" rel="noreferrer">{t('feishu.openInFeishu')}</a>
-        : <a className="feishu-link" href={url} target="_blank" rel="noreferrer">{url}</a>}
+    {kind === 'create' && !waiting && <div className="feishu-brand-picker" role="radiogroup" aria-label={t('feishu.brand')}>
+      <button type="button" role="radio" aria-checked={brand === 'feishu'} className={brand === 'feishu' ? 'feishu-brand-option is-active' : 'feishu-brand-option'} disabled={busy} onClick={() => setBrand('feishu')}>{t('feishu.brand.feishu')}</button>
+      <button type="button" role="radio" aria-checked={brand === 'lark'} className={brand === 'lark' ? 'feishu-brand-option is-active' : 'feishu-brand-option'} disabled={busy} onClick={() => setBrand('lark')}>{t('feishu.brand.lark')}</button>
+    </div>}
+    {waiting && <div className="feishu-setup-waiting">
+      {url ? (
+        <>
+          <p className="settings-hint">{copy.waiting}</p>
+          {compact
+            ? <a className="primary feishu-open" href={url} target="_blank" rel="noreferrer">{t('feishu.openInFeishu')}</a>
+            : <a className="feishu-link" href={url} target="_blank" rel="noreferrer">{url}</a>}
+        </>
+      ) : (
+        <p className="settings-hint feishu-waiting-status" role="status">
+          <span className="feishu-spinner" aria-hidden="true" />
+          <span>{copy.waitingForLink}</span>
+        </p>
+      )}
       <div className="feishu-setup-actions">
-        {!compact && <CopyLink url={url} />}
-        <button className="ghost" disabled={busy} onClick={cancel}>{t(kind === 'login' ? 'feishu.cancelLogin' : 'feishu.cancelSetup')}</button>
+        {url && !compact && <CopyLink url={url} />}
+        <button type="button" className="ghost" disabled={busy} onClick={cancel}>{t(kind === 'login' ? 'feishu.cancelLogin' : 'feishu.cancelSetup')}</button>
       </div>
     </div>}
-    {showStart && !waiting && <button className="primary" disabled={busy} onClick={start}>{t(kind === 'login' ? 'common.retry' : busy ? 'feishu.creating' : failed ? 'common.retry' : 'feishu.create')}</button>}
+    {showStart && !waiting && <button type="button" className="primary" disabled={busy} onClick={start}>{t(kind === 'login' ? 'common.retry' : busy ? 'feishu.creating' : failed ? 'common.retry' : 'feishu.create')}</button>}
     {error && <p className="panel-error" role="alert">{error}</p>}
   </div>;
 }
@@ -84,6 +98,9 @@ export function FeishuSettingsDialog({
   const [recordError, setRecordError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const [tested, setTested] = useState(false);
   const [saved, setSaved] = useState('');
   const [savedNotice, setSavedNotice] = useState(false);
@@ -145,6 +162,16 @@ export function FeishuSettingsDialog({
     return () => window.clearInterval(timer);
   }, [api, status?.setup.state, adoptDone]);
 
+  // While enabled and still connecting, poll until realtime settles to live or a warning state.
+  const connectingRealtime = Boolean(configured && value?.enabled && status?.realtime === 'connecting');
+  useEffect(() => {
+    if (!connectingRealtime) return;
+    const timer = window.setInterval(() => {
+      void api.feishuStatus().then(next => setStatus(next)).catch(() => undefined);
+    }, SETUP_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [api, connectingRealtime]);
+
   const loadRecords = () => {
     setRecords(null); setRecordError('');
     void api.feishuStatus(true).then(s => setRecords(s.records)).catch(e => setRecordError(e instanceof Error ? e.message : String(e)));
@@ -152,6 +179,7 @@ export function FeishuSettingsDialog({
   const last = status?.records[0];
   const line = feishuLine(status);
   const conflictNote = feishuBotConflictText(status?.botConflict);
+  const canReconnect = feishuCanReconnect(status, Boolean(value?.enabled));
   const loginOut = feishuLoginPending(status);
   const [loginStarting, setLoginStarting] = useState(false);
   const startLogin = useCallback(() => {
@@ -159,6 +187,28 @@ export function FeishuSettingsDialog({
     setLoginStarting(true); setError('');
     void api.startFeishuLogin().then(onStatus).catch(e => setError(e instanceof Error ? e.message : String(e))).finally(() => setLoginStarting(false));
   }, [api, loginStarting, onStatus]);
+  const reconnect = useCallback(() => {
+    if (busy || reconnecting) return;
+    setReconnecting(true); setError('');
+    void api.reconnectFeishu()
+      .then(next => setStatus(next))
+      .catch(e => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setReconnecting(false));
+  }, [api, busy, reconnecting]);
+  const resetProfile = useCallback(async () => {
+    if (busy || resetting) return;
+    setResetting(true); setError(''); setSavedNotice(false); setTested(false);
+    try {
+      const nextStatus = await api.resetFeishuProfile();
+      setConfirmReset(false);
+      setStatus(nextStatus);
+      await loadSettings();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setResetting(false);
+    }
+  }, [api, busy, loadSettings, resetting]);
   const save = async (patch?: Partial<FeishuSettings>) => {
     if (!value || busy) return;
     setBusy(true); setError(''); setSavedNotice(false);
@@ -185,7 +235,10 @@ export function FeishuSettingsDialog({
       {value && configured && <>
         <div className="personal-setting-line">
           <span>{t('feishu.enabled')}<small className={conflictNote || line?.warn ? 'personal-warning' : ''}>{status ? conflictNote ?? line?.text ?? '' : t('common.loading')}</small></span>
-          <button type="button" className="personal-switch" role="switch" aria-label={t('feishu.enabled')} aria-checked={value.enabled} disabled={busy} onClick={() => setValue({ ...value, enabled: !value.enabled })}><span /></button>
+          <div className="feishu-enabled-controls">
+            {canReconnect && <button type="button" className="ghost feishu-reconnect-btn" disabled={busy || reconnecting} onClick={reconnect}>{t(reconnecting ? 'feishu.reconnecting' : 'feishu.reconnect')}</button>}
+            <button type="button" className="personal-switch" role="switch" aria-label={t('feishu.enabled')} aria-checked={value.enabled} disabled={busy} onClick={() => setValue({ ...value, enabled: !value.enabled })}><span /></button>
+          </div>
         </div>
         <div className="personal-setting-line feishu-owner-line">
           <span>{t('feishu.owner')}</span>
@@ -224,6 +277,19 @@ export function FeishuSettingsDialog({
           </div>
         </div>
         {tested && <p className="push-test-result" role="status">{t('feishu.testSent')}</p>}
+        <div className="feishu-reset-row">
+          {confirmReset ? (
+            <div className="feishu-reset-confirm" role="alert">
+              <span>{t('feishu.resetConfirmHint')}</span>
+              <div className="feishu-setup-actions">
+                <button type="button" className="ghost" disabled={busy || resetting} onClick={() => setConfirmReset(false)}>{t('common.cancel')}</button>
+                <button type="button" className="primary danger" disabled={busy || resetting} onClick={() => void resetProfile()}>{t(resetting ? 'feishu.resetting' : 'feishu.resetConfirm')}</button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="text-btn" disabled={busy || resetting} onClick={() => setConfirmReset(true)}>{t('feishu.reset')}</button>
+          )}
+        </div>
         {expanded && <div className="push-records feishu-records">
           {!records && !recordError && <p>{t('common.loading')}</p>}
           {recordError && <p role="alert">{recordError} <button type="button" className="ghost" onClick={loadRecords}>{t('common.retry')}</button></p>}

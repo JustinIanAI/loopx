@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy } from '../src/feishu.js';
+import { feishuBotConflictText, feishuCanReconnect, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy } from '../src/feishu.js';
 import { setLocale } from '../src/i18n/index.js';
 import type { FeishuStatus } from '../src/api.js';
 
@@ -63,6 +63,21 @@ test('pairing copy follows the kind: the sign-in never speaks of creating a bot'
   assert.equal(login.failed !== create.failed, true);
   assert.equal(feishuSetupCopy(null).waiting, create.waiting, 'a missing kind reads as the original bot creation');
   assert.equal(feishuSetupCopy(undefined).failed, create.failed);
+  assert.ok(create.waitingForLink.length > 0);
+  assert.ok(login.waitingForLink.length > 0);
+  assert.notEqual(create.waitingForLink, login.waitingForLink);
+});
+
+test('feishuCanReconnect is true only for enabled, ready bots in warning realtime states', () => {
+  assert.equal(feishuCanReconnect(null, true), false);
+  assert.equal(feishuCanReconnect(status({ realtime: 'live' }), true), false);
+  assert.equal(feishuCanReconnect(status({ realtime: 'connecting' }), true), false);
+  assert.equal(feishuCanReconnect(status({ realtime: 'off' }), true), false);
+  assert.equal(feishuCanReconnect(status({ realtime: 'console-off' }), false), false);
+  assert.equal(feishuCanReconnect(status({ realtime: 'console-off', botReady: false }), true), false);
+  for (const realtime of ['console-off', 'busy-elsewhere', 'unavailable', 'error'] as const) {
+    assert.equal(feishuCanReconnect(status({ realtime }), true), true);
+  }
 });
 
 test('a sign-in panel is up only while the login is out or failed', () => {

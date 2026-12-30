@@ -114,6 +114,18 @@ export class LarkEventConsumeSupervisor {
     void this.connect(++this.generation);
   }
 
+  reconnect(): void {
+    this.disabled = false;
+    this.running = true;
+    this.attempts = 0;
+    const generation = ++this.generation;
+    this.cancelRetry?.();
+    this.cancelRetry = undefined;
+    this.retireConsumer();
+    this.setStatus("connecting");
+    void this.connect(generation);
+  }
+
   stop(resetStatus: LarkEventConsumeStatus = "off"): Promise<void> {
     this.running = false;
     this.generation += 1;

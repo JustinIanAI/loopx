@@ -157,19 +157,21 @@ function probeLarkCliVersion(command: string, env: NodeJS.ProcessEnv, homeDir: s
 
 /**
  * Canonical non-shell `lark-cli` executable discovery (migrated from Python `cli_resolution.py`).
- * Searches explicit/target -> PATH -> NVM_BIN -> ~/.nvm -> user local -> Homebrew/system dirs.
+ * Searches explicit/target -> PATH -> NVM_BIN -> ~/.nvm -> active Node bin -> Volta/pnpm/Bun/asdf/mise -> user local -> Homebrew/system dirs.
  */
 export function resolveLarkCliExecutable(options: {
   explicit?: string | null;
   targetCliBin?: string | null;
   env?: NodeJS.ProcessEnv;
   homeDir?: string;
+  execPath?: string;
   systemDirs?: readonly string[];
   probeVersion?: boolean;
 } = {}): LarkCliResolutionResult {
   const env = { ...(options.env ?? process.env) };
   const pathValue = env.PATH ?? "";
   const homeDir = options.homeDir ? resolve(options.homeDir) : homedir();
+  const execPath = options.execPath ?? process.execPath;
   const systemDirs = options.systemDirs ?? DEFAULT_SYSTEM_CLI_DIRS;
   const doProbe = options.probeVersion !== false;
 
@@ -210,6 +212,41 @@ export function resolveLarkCliExecutable(options: {
     if (isExecutableFile(cand)) return availableResult(cand, "nvm");
   }
 
+  if (execPath) {
+    const nodeBinCand = join(dirname(expandHomeDir(execPath, homeDir)), "lark-cli");
+    if (isExecutableFile(nodeBinCand)) return availableResult(nodeBinCand, "node_bin");
+  }
+
+  const envDir = (key: string): string | null => {
+    const raw = String(env[key] ?? "").trim();
+    return raw ? expandHomeDir(raw, homeDir) : null;
+  };
+  const managerCandidates: Array<[string, string]> = [];
+  const voltaHome = envDir("VOLTA_HOME");
+  if (voltaHome) managerCandidates.push([join(voltaHome, "bin", "lark-cli"), "volta"]);
+  managerCandidates.push([join(homeDir, ".volta", "bin", "lark-cli"), "volta"]);
+
+  const pnpmHome = envDir("PNPM_HOME");
+  if (pnpmHome) managerCandidates.push([join(pnpmHome, "lark-cli"), "pnpm"]);
+  managerCandidates.push([join(homeDir, ".local", "share", "pnpm", "lark-cli"), "pnpm"]);
+  managerCandidates.push([join(homeDir, "Library", "pnpm", "lark-cli"), "pnpm"]);
+
+  const bunInstall = envDir("BUN_INSTALL");
+  if (bunInstall) managerCandidates.push([join(bunInstall, "bin", "lark-cli"), "bun"]);
+  managerCandidates.push([join(homeDir, ".bun", "bin", "lark-cli"), "bun"]);
+
+  const asdfDataDir = envDir("ASDF_DATA_DIR");
+  if (asdfDataDir) managerCandidates.push([join(asdfDataDir, "shims", "lark-cli"), "asdf"]);
+  managerCandidates.push([join(homeDir, ".asdf", "shims", "lark-cli"), "asdf"]);
+
+  const miseDataDir = envDir("MISE_DATA_DIR");
+  if (miseDataDir) managerCandidates.push([join(miseDataDir, "shims", "lark-cli"), "mise"]);
+  managerCandidates.push([join(homeDir, ".local", "share", "mise", "shims", "lark-cli"), "mise"]);
+
+  for (const [cand, source] of managerCandidates) {
+    if (isExecutableFile(cand)) return availableResult(cand, source);
+  }
+
   for (const cand of [
     join(homeDir, ".local", "bin", "lark-cli"),
     join(homeDir, ".npm-global", "bin", "lark-cli"),
@@ -240,6 +277,7 @@ export function cliResolutionRpcDispatch(payload: Record<string, unknown>): unkn
             ? (payload.env as NodeJS.ProcessEnv)
             : undefined,
         homeDir: typeof payload.homeDir === "string" ? payload.homeDir : undefined,
+        execPath: typeof payload.execPath === "string" ? payload.execPath : undefined,
         systemDirs: Array.isArray(payload.systemDirs) ? payload.systemDirs.map(String) : undefined,
         probeVersion: payload.probeVersion !== false,
       });
