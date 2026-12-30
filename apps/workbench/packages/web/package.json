@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "tsx --test test/*.test.ts test/*.test.tsx",
     "test:extensions:e2e": "node --test e2e/extensions.spec.mjs",
-    "test:brand:e2e": "node --test --test-concurrency=1 e2e/loop-cycle-icon.spec.mjs"
+    "test:brand:e2e": "node --test --test-concurrency=1 e2e/loop-cycle-icon.spec.mjs",
+    "test:aria:e2e": "node --test e2e/workbench-aria.spec.mjs"
   },
   "dependencies": {
     "@calli/ext-autotitle": "*",
@@ -40,6 +41,7 @@
     "@types/react-dom": "^18.3.1",
     "@types/react-test-renderer": "^18.3.1",
     "@vitejs/plugin-react": "^4.3.4",
+    "axe-core": "^4.14.1",
     "react-test-renderer": "18.3.1",
     "tsx": "^4.19.0",
     "typescript": "^5.6.0",

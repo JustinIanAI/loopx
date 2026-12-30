@@ -63,7 +63,7 @@ for (const phone of [false, true]) for (const theme of ['light', 'dark']) {
     }).length);
     assert.equal(missingMarkers, 0, 'arrow references belong to the enlarged SVG');
     await page.screenshot({ path: `${shots}${prefix}-fit.png` });
-    await page.getByRole('button', { name: '按原始比例显示', exact: true }).click();
+    await page.getByRole('button', { name: '100% — 按原始比例显示', exact: true }).click();
     assert.ok(Math.abs((await view(page)).scale - geometry.natural / geometry.width) < 0.01);
     const before = await view(page);
     await page.mouse.move(phone ? 200 : 720, 400);

@@ -28,7 +28,9 @@ export function CommandPalette({ items, onPick, onClose }: {
     <label className="palette-input">
       <IconSearch size={16} />
       <input
-        ref={field} autoFocus role="combobox" aria-expanded="true" aria-controls="palette-list" aria-activedescendant={ordered[active] ? `palette-${active}` : undefined}
+        ref={field} autoFocus role="combobox" aria-label={t('palette.searchLabel')} aria-autocomplete="list"
+        aria-expanded={ordered.length > 0} aria-controls={ordered.length > 0 ? 'palette-list' : undefined}
+        aria-activedescendant={ordered[active] ? `palette-${active}` : undefined}
         value={query} placeholder={t('palette.placeholder')} onChange={e => setQuery(e.target.value)}
         onKeyDown={e => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -38,25 +40,30 @@ export function CommandPalette({ items, onPick, onClose }: {
         }}
       />
     </label>
-    <div className="palette-list" id="palette-list" role="listbox" ref={list}>
-      {ordered.length === 0 && <p className="palette-empty">{t('palette.empty')}</p>}
-      {ordered.map((item, i) => {
-        const head = !query.trim() && item.group !== lastGroup;
-        lastGroup = item.group;
-        return <div key={item.id}>
-          {head && <div className="palette-group">{t(`palette.group.${item.group}`)}</div>}
-          <button
-            type="button" id={`palette-${i}`} role="option" aria-selected={i === active}
-            className={`palette-row${i === active ? ' active' : ''}`}
-            onMouseMove={() => i !== active && setActive(i)} onClick={() => onPick(item)}
-          >
-            <span className="palette-label">{item.label}</span>
-            {item.needsYou && <span className="palette-badge">{t('palette.goalNeedsYou')}</span>}
-            {item.hint && <span className="palette-hint">{item.hint}</span>}
-          </button>
-        </div>;
-      })}
-    </div>
+    {ordered.length === 0 ? (
+      <div className="palette-list" ref={list}>
+        <p className="palette-empty" role="status">{t('palette.empty')}</p>
+      </div>
+    ) : (
+      <div className="palette-list" id="palette-list" role="listbox" aria-label={t('palette.listLabel')} ref={list}>
+        {ordered.map((item, i) => {
+          const head = !query.trim() && item.group !== lastGroup;
+          lastGroup = item.group;
+          return <div key={item.id} role="presentation">
+            {head && <div className="palette-group" role="presentation">{t(`palette.group.${item.group}`)}</div>}
+            <button
+              type="button" id={`palette-${i}`} role="option" tabIndex={-1} aria-selected={i === active}
+              className={`palette-row${i === active ? ' active' : ''}`}
+              onMouseMove={() => i !== active && setActive(i)} onClick={() => onPick(item)}
+            >
+              <span className="palette-label">{item.label}</span>
+              {item.needsYou && <span className="palette-badge">{t('palette.goalNeedsYou')}</span>}
+              {item.hint && <span className="palette-hint">{item.hint}</span>}
+            </button>
+          </div>;
+        })}
+      </div>
+    )}
     <footer className="palette-foot">{t('palette.hint')}</footer>
   </DialogSurface>;
 }
