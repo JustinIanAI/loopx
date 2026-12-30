@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import subprocess
@@ -110,7 +110,7 @@ def _sample_window(runtime_root: Path) -> dict[str, object]:
         goal_id="goal-1",
         agent_id="agent-1",
         subscription=_SAMPLE_SUBSCRIPTION,
-        now=datetime(2026, 1, 2, 10, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 2, 10, tzinfo=UTC),
     )
     return dict(cast(dict[str, object], admitted["window"]))
 
@@ -552,7 +552,7 @@ def test_interleaving_durable_contradiction_prevents_window_replacement(
         goal_id="goal-1",
         agent_id="agent-1",
         subscription=_SAMPLE_SUBSCRIPTION,
-        now=datetime(2026, 1, 4, 10, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 4, 10, tzinfo=UTC),
         can_replace_failed_window=lambda w: verify_report_window_failure(
             controller, store, original, w,
             probe_fn=lambda *_a, **_kw: (["thread-1"], None),

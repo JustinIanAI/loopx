@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -165,7 +165,7 @@ def test_status_keeps_current_acceptance_when_recent_history_changes(tmp_path, p
             run_path = runs / f"observation-{number}.json"
             record = {
                 "goal_id": "acceptance-demo", "agent_id": "agent-a" if retired else "agent-b",
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "generated_at": datetime.now(UTC).isoformat(),
                 "classification": "state_refreshed" if retired else "monitor_poll",
                 "json_path": str(run_path),
             }

@@ -10,7 +10,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -856,7 +856,7 @@ def _commit_steward_memory_after_turn_in_scope(
             compact_user = public_safe_compact_text(user_message, limit=800)
             compact_assistant = public_safe_compact_text(response.get("message") or "", limit=800)
             if compact_user or compact_assistant:
-                timestamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                timestamp = datetime.now(UTC).isoformat(timespec="seconds")
                 event_doc = (
                     f"speaker={speaker_dir}\n"
                     f"timestamp={timestamp}\n"

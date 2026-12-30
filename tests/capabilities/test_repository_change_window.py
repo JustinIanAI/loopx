@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
@@ -831,7 +831,7 @@ def test_pending_change_ledger_is_restart_safe_idempotent_and_path_free(
         write_scopes=["loopx/**", "tests/**"],
         validation_refs=["pytest:focused:passed"],
         execute=True,
-        now=datetime(2026, 8, 18, 4, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 18, 4, 0, tzinfo=UTC),
     )
     repeated = record_pending_change(
         runtime_root=runtime_root,
@@ -843,7 +843,7 @@ def test_pending_change_ledger_is_restart_safe_idempotent_and_path_free(
         write_scopes=["loopx/**", "tests/**"],
         validation_refs=["pytest:focused:passed"],
         execute=True,
-        now=datetime(2026, 8, 18, 4, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 18, 4, 1, tzinfo=UTC),
     )
     assert first["changed"] is True
     assert repeated["duplicate"] is True
@@ -1044,7 +1044,7 @@ def test_reconcile_repairs_dirty_linked_worktrees_and_keeps_paths_private(
         decision=decision,
         include_linked_worktrees=True,
         execute=True,
-        now=datetime(2026, 8, 18, 4, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 18, 4, 0, tzinfo=UTC),
     )
     assert executed["ok"] is True
     assert executed["changed_count"] == 2
@@ -1088,7 +1088,7 @@ def test_reconcile_repairs_dirty_linked_worktrees_and_keeps_paths_private(
         decision=decision,
         include_linked_worktrees=True,
         execute=True,
-        now=datetime(2026, 8, 18, 4, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 18, 4, 1, tzinfo=UTC),
     )
     assert repeated["changed_count"] == 0
     assert repeated["duplicate_count"] == 2

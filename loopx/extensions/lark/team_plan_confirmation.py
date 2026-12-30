@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import logging
@@ -422,7 +422,7 @@ def settle_team_plan_proposal_delivery(
     except (OSError, ValueError, TypeError, KeyError):
         return "proposal_delivery_pending"
     delivery_state["proposal_delivery"] = receipt
-    delivery_state["updated_at"] = datetime.now(timezone.utc).isoformat()
+    delivery_state["updated_at"] = datetime.now(UTC).isoformat()
     try:
         write_manager_delivery(delivery_path, delivery_state)
     except OSError:
@@ -644,7 +644,7 @@ def _deliver_one(
             "binding_digest": goal_channel_binding_digest(binding),
             "card_digest": card_digest,
             "submitted_card": card,
-            "delivered_at": datetime.now(timezone.utc).isoformat(),
+            "delivered_at": datetime.now(UTC).isoformat(),
             "authorized_principal": authorized_principal,
         },
     )
@@ -968,7 +968,7 @@ def handle_team_plan_review_callback(
             result={
                 "card_digest": _digest(result_card),
                 "transport": transport,
-                "delivered_at": datetime.now(timezone.utc).isoformat(),
+                "delivered_at": datetime.now(UTC).isoformat(),
             },
         )
     return {

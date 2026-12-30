@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import os
 
 import pytest
@@ -171,7 +171,7 @@ def test_future_monitor_cannot_hide_executable_advancement(priority: str) -> Non
 
 @pytest.mark.parametrize("watch_only", [False, True])
 def test_monitor_expiring_between_selection_and_lane_read_cannot_route_work(monkeypatch, watch_only):
-    selected_at = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    selected_at = datetime(2030, 1, 1, tzinfo=UTC)
     expires = selected_at + timedelta(seconds=1)
     monkeypatch.setattr(quota_selection, "now_utc", lambda: selected_at)
     items = _monitor_and_advancement()

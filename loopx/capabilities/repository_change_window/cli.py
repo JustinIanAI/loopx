@@ -4,7 +4,7 @@ import argparse
 import os
 import stat
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 import sys
 
@@ -432,7 +432,7 @@ def handle_repository_change_window_command(
             provider = git_hook_provider_status(repo_path=repo_path)
             decision = provider.get("decision")
             if not isinstance(decision, dict):
-                observed = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                observed = datetime.now(UTC).isoformat().replace("+00:00", "Z")
                 decision = {
                     "schema_version": "repository_change_window_decision_v0",
                     "allowed": True,

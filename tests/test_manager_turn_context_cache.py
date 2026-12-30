@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import sqlite3
@@ -49,7 +49,7 @@ def _setup_registry_and_goal(tmp_path: Path, goal_id: str = "alpha") -> tuple[Pa
             "run_id": "run_1",
             "goal_id": goal_id,
             "agent_id": "worker",
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": datetime.now(UTC).isoformat(),
             "classification": "advancement",
             "delivery_outcome": "outcome_progress",
         }) + "\n",
@@ -106,7 +106,7 @@ def _stub_fast_portfolio(monkeypatch) -> list[dict]:
 
     def fake_build_goal_portfolio(**kwargs):
         calls.append(dict(kwargs))
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         return {
             "ok": True,
             "schema_version": "goal_portfolio_v0",
@@ -410,7 +410,7 @@ def test_wal_sqlite_shm_reader_churn_does_not_prevent_cache_population(
             import os
             st = shm_path.stat()
             os.utime(shm_path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         raw = Path(kwargs["registry_path"]).read_bytes()
         return {
             "ok": True,
@@ -541,7 +541,7 @@ def test_cache_skips_transient_todo_subread_failure_and_retries_next_turn(
         if subread_calls == 1:
             return {
                 "status": "unavailable",
-                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "observed_at": datetime.now(UTC).isoformat(),
                 "todos": [],
                 "coverage": {"active": None, "included": 0, "omitted": None},
             }
@@ -549,7 +549,7 @@ def test_cache_skips_transient_todo_subread_failure_and_retries_next_turn(
             "status": "read",
             "source": "sqlite_v0",
             "source_revision": "sha256:" + "1" * 64,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
             "authority_revision": "sqlite:test:1",
             "coverage": {"active": 1, "included": 1, "omitted": 0},
             "todos": [{"todo_id": "todo_1", "status": "open", "title": "Ship slice"}],
@@ -599,7 +599,7 @@ def test_cache_invalidates_on_same_size_preserved_mtime_runs_index_rewrite(
             "status": "read",
             "source": "sqlite_v0" if with_sqlite else "file_v0",
             "source_revision": "sha256:" + "2" * 64,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
             "authority_revision": "rev:1",
             "coverage": {"active": 0, "included": 0, "omitted": 0},
             "todos": [],
@@ -618,7 +618,7 @@ def test_cache_invalidates_on_same_size_preserved_mtime_runs_index_rewrite(
         conn.close()
 
     index_path = runtime_root / "goals" / "alpha" / "runs" / "index.jsonl"
-    now_iso = datetime.now(timezone.utc).isoformat()
+    now_iso = datetime.now(UTC).isoformat()
     line_a = json.dumps({
         "run_id": "run_aaaa",
         "goal_id": "alpha",

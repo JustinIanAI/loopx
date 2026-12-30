@@ -8,7 +8,7 @@ import json
 import math
 import re
 from collections import Counter
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, UTC
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -187,7 +187,7 @@ def main() -> int:
     as_of = (
         _parse_date(args.as_of, field="as_of")
         if args.as_of
-        else datetime.now(timezone.utc).date()
+        else datetime.now(UTC).date()
     )
     stars = _load_stargazers(args.input_json)
     if args.expected_count < 0:

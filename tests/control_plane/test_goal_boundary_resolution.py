@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import subprocess
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -296,7 +296,7 @@ def test_checkpointed_authority_rejects_malformed_expiration(field, value) -> No
         "recorded_at": "2026-01-01T00:00:00Z", field: value,
     }
     normalized, = normalize_checkpointed_boundary_authority_entries(
-        [entry], now=datetime(2026, 10, 5, tzinfo=timezone.utc),
+        [entry], now=datetime(2026, 10, 5, tzinfo=UTC),
     )
     assert normalized["active"] is False
     assert normalized["inactive_reasons"] == ["invalid_expires_at"]
@@ -319,7 +319,7 @@ def test_checkpointed_authority_preserves_optional_expiration_and_precedence(exp
         "recorded_at": "2026-01-01T00:00:00Z", **expiration,
     }
     normalized, = normalize_checkpointed_boundary_authority_entries(
-        [entry], now=datetime(2026, 10, 5, tzinfo=timezone.utc),
+        [entry], now=datetime(2026, 10, 5, tzinfo=UTC),
     )
     assert normalized["active"] is True
     assert normalized["freshness"] == "fresh"
@@ -361,7 +361,7 @@ def test_checkpointed_authority_fails_closed_when_decision_or_status_missing(
         **overrides,
     }
     normalized, = normalize_checkpointed_boundary_authority_entries(
-        [entry], now=datetime(2026, 10, 5, tzinfo=timezone.utc),
+        [entry], now=datetime(2026, 10, 5, tzinfo=UTC),
     )
     assert normalized["status"] == expected_status
     assert normalized["decision"] == expected_decision

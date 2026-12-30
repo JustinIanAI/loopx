@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Mapping
 
@@ -24,7 +24,7 @@ VALUE_BASE = {"P0": 10.0, "P1": 6.0, "P2": 3.0}
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 BUILTIN_CONNECTOR_CATALOG: list[dict[str, Any]] = [

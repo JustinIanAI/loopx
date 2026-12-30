@@ -19,6 +19,7 @@ from loopx.slash_command_install import (
     ANTIGRAVITY_HOOKS_MARKER_NAME,
     _merge_managed_hooks_json,
 )
+from datetime import UTC
 
 
 NETWORK_ERROR = "agent executor error: generating and executing: stream reading error: unexpected EOF"
@@ -162,7 +163,7 @@ def test_unmatched_stop_error_log_is_private_redacted_and_bounded(tmp_path):
 def test_watchdog_skips_active_background_task_queued_wake_and_error_tail(
     tmp_path, monkeypatch
 ):
-    from datetime import datetime, timezone
+    from datetime import datetime
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
 
@@ -237,7 +238,7 @@ def test_watchdog_skips_active_background_task_queued_wake_and_error_tail(
             assert sent == []
 
             # 3. Recent ERROR tail skips waking during cooldown.
-            recent_iso = datetime.fromtimestamp(now[0] - 60, tz=timezone.utc).isoformat()
+            recent_iso = datetime.fromtimestamp(now[0] - 60, tz=UTC).isoformat()
             steps[:] = [
                 {
                     "type": "CORTEX_STEP_TYPE_ERROR_MESSAGE",
@@ -272,7 +273,7 @@ def test_watchdog_skips_active_background_task_queued_wake_and_error_tail(
             assert res["action"] == "woken" and len(sent) == 2
 
             # 6. Cleared non-user-visible error step must NOT block waking (including with new inbox signal).
-            cleared_iso = datetime.fromtimestamp(now[0] - 60, tz=timezone.utc).isoformat()
+            cleared_iso = datetime.fromtimestamp(now[0] - 60, tz=UTC).isoformat()
             steps[:] = [
                 {
                     "type": "CORTEX_STEP_TYPE_ERROR_MESSAGE",
@@ -292,7 +293,7 @@ def test_watchdog_skips_active_background_task_queued_wake_and_error_tail(
 def test_watchdog_rolls_back_error_anchor_on_conclusively_unsent_long_idle_wake(
     tmp_path, monkeypatch
 ):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     args = bound(tmp_path)
     args.registry = str(tmp_path / "registry.json")
@@ -304,7 +305,7 @@ def test_watchdog_rolls_back_error_anchor_on_conclusively_unsent_long_idle_wake(
     )
     now = [1_800_000_000.0]
     last_mod = now[0] - 5000.0
-    aged_iso = datetime.fromtimestamp(now[0] - 600, tz=timezone.utc).isoformat()
+    aged_iso = datetime.fromtimestamp(now[0] - 600, tz=UTC).isoformat()
     error_step = {
         "type": "CORTEX_STEP_TYPE_ERROR_MESSAGE",
         "status": "CORTEX_STEP_STATUS_DONE",

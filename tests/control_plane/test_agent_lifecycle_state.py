@@ -6,7 +6,7 @@ fixtures here are real: a lane held in-process, a holder record edited the
 way a crash or another machine leaves it, a canonical lease, a delegation row lock.
 """
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from hashlib import sha256
 import os
@@ -34,7 +34,7 @@ from canonical_authority_fixture import (
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.coordination.legacy_writer_fence import legacy_coordination_writer_fence_path
 
-NOW = datetime(2026, 9, 18, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 18, 12, tzinfo=UTC)
 GOAL = "test-goal"
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
@@ -223,7 +223,7 @@ def _canonical_document(runtime_root: Path) -> Path:
 
 def _write_lease(runtime_root: Path, *, expires_in_hours: float, status: str = "active",
                  owner: str = "peer") -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _ensure_canonical_execution_fixture(runtime_root)
     lease = {
         "schema_version": "task_lease_v0", "goal_id": GOAL, "todo_id": "todo_peer", "owner": owner,
@@ -247,7 +247,7 @@ def _seed_goal_leases(
     provider: str = "file",
 ) -> list[dict]:
     """Initialize a promoted Goal with open Todos and one lease record per Todo."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     state = runtime_root.parent / f"{goal_id}-state.md"
     lines = ["# Execution fixture", "", "## Agent Todo", ""]
     for idx, (todo_id, _expiry, _status) in enumerate(todo_specs):

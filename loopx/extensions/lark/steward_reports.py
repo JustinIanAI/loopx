@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 from importlib import import_module
 import json
@@ -427,7 +427,7 @@ class LarkStewardReports:
                             runtime_root=self.reports.root,
                             candidate=candidate,
                             publication_id=publication_id,
-                            delivered_at=datetime.now(timezone.utc).isoformat(),
+                            delivered_at=datetime.now(UTC).isoformat(),
                             covered_until=str(window["due_at"]),
                         )
                     record.update(publication_cursor=cursor, delivery_status="delivered")

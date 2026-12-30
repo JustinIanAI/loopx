@@ -5,7 +5,7 @@ continues to use item_lifecycle; an encoded movie never grants publication.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -28,7 +28,7 @@ MAX_ASSET_BYTES = 64 * 1024 * 1024
 
 
 def now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _owner(operation: str, request: dict) -> dict:
@@ -155,7 +155,7 @@ class MediaWorkspace:
         # A stopped host is recoverable on explicit render, never restarted by GET.
         status = record["status"]
         if status == "rendering":
-            age = (datetime.now(timezone.utc) - datetime.fromisoformat(record["updated_at"])).total_seconds()
+            age = (datetime.now(UTC) - datetime.fromisoformat(record["updated_at"])).total_seconds()
             if age > 150:
                 status = "interrupted"
         result = record.get("result")

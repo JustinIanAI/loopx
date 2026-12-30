@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -109,7 +109,7 @@ def _record_host_poll_receipt(
         "goal_id": str(goal.get("id") or ""),
         "agent_id": str(agent_id or ""),
         "poll_count": count,
-        "last_poll_at": (now or datetime.now(timezone.utc)).isoformat(),
+        "last_poll_at": (now or datetime.now(UTC)).isoformat(),
         "expected_continuation": not terminal,
         "last_decision_action": str(decision.get("effective_action") or ""),
     }

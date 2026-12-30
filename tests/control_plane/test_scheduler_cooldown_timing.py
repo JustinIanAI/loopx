@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -14,7 +14,7 @@ from loopx.control_plane.scheduler.state import (
 )
 
 
-CURRENT_TIME = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+CURRENT_TIME = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
 
 
 COOLDOWN_TIMING_CASES = [

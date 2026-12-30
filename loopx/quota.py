@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
 
@@ -373,19 +373,19 @@ def goal_quota_with_spend_ledger(
     payload = goal_quota_config(goal)
     goal_id = str(goal.get("id") or "") if goal else ""
     goal_instance_id = str(goal.get("goal_instance_id") or "").strip() if goal is not None else ""
-    current_time = now or datetime.now(timezone.utc).astimezone()
+    current_time = now or datetime.now(UTC).astimezone()
     if current_time.tzinfo is None:
-        current_time = current_time.replace(tzinfo=timezone.utc)
+        current_time = current_time.replace(tzinfo=UTC)
     window_hours = _int_number(payload.get("window_hours"), default=DEFAULT_WINDOW_HOURS)
     try:
         # Ledger timestamps are UTC, so the cutoff is computed in UTC: doing the
         # subtraction in the host's offset can underflow (or not) at a different
         # instant and make the same ledger count differently per host timezone.
-        window_start = current_time.astimezone(timezone.utc) - timedelta(hours=window_hours)
+        window_start = current_time.astimezone(UTC) - timedelta(hours=window_hours)
     except OverflowError:
         # A window longer than datetime can represent still covers every
         # representable event. It must not crash the Goal-wide history read.
-        window_start = datetime.min.replace(tzinfo=timezone.utc)
+        window_start = datetime.min.replace(tzinfo=UTC)
 
     contributions: list[tuple[str, str, int]] = []
     spend_event_count = void_event_count = unreadable_event_count = 0

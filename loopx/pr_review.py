@@ -5,7 +5,7 @@ from typing import Any, cast
 import json
 import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from .capabilities.pr_review_queue import (
@@ -176,14 +176,14 @@ def _parse_timestamp(value: object) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        return parsed.replace(tzinfo=timezone.utc)
+        return parsed.replace(tzinfo=UTC)
     return parsed
 
 
 def _github_search_date(value: object) -> str | None:
     parsed = _parse_timestamp(value)
     if parsed:
-        return parsed.astimezone(timezone.utc).date().isoformat()
+        return parsed.astimezone(UTC).date().isoformat()
     text = str(value or "").strip()
     if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
         return text
@@ -1443,7 +1443,7 @@ def build_pr_review_packet(
     normalized_state_filter = normalize_pr_state_filter(state_filter)
     normalized_priority = normalize_review_priority(review_priority)
     generated_at_text = _now_iso()
-    generated_at = _parse_timestamp(generated_at_text) or datetime.now(timezone.utc)
+    generated_at = _parse_timestamp(generated_at_text) or datetime.now(UTC)
     requested_fresh_audits = normalize_fresh_audit_exact_heads(fresh_audit_exact_heads)
     requested_targets = normalize_fresh_audit_exact_heads(target_exact_heads)
     owner_identity = None

@@ -4,7 +4,7 @@ from __future__ import annotations
 import ast
 import base64
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import re
@@ -366,7 +366,7 @@ def test_paired_origin_main_behavioral_parity(tmp_path: Path) -> None:
             "status": "accepted",
             "command": None,
             "source": {"source_ref": "sr", "private_human_message": True},
-            "created_at": datetime.now(timezone.utc).isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
             "message": "hi",
         }
         _atomic_write_json(req_file, payload)

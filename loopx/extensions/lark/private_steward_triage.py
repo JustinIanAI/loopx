@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from importlib import import_module
 import json
 from pathlib import Path
@@ -63,7 +63,7 @@ _SEND_RETRY_WINDOW = timedelta(minutes=20)
 
 
 def _now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def private_steward(binding: Mapping[str, Any]) -> bool:

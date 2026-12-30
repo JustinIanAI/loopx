@@ -15,7 +15,7 @@ already visible. It performs no IO and grants no execution authority.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import re
 
 
@@ -101,8 +101,8 @@ def may_retry(
     if classify_venue_refusal(refusal) != RETRYABLE:
         return False, "refusal_not_retryable"
     if deadline is not None and now is not None:
-        clock = now.astimezone(timezone.utc)
-        expiry = deadline if deadline.tzinfo else deadline.replace(tzinfo=timezone.utc)
-        if clock >= expiry.astimezone(timezone.utc):
+        clock = now.astimezone(UTC)
+        expiry = deadline if deadline.tzinfo else deadline.replace(tzinfo=UTC)
+        if clock >= expiry.astimezone(UTC):
             return False, "operation_expired"
     return True, "retry_admissible"

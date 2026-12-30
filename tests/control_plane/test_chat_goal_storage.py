@@ -20,6 +20,7 @@ from loopx.todos import add_goal_todo
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
 )
+from datetime import UTC
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
@@ -350,8 +351,8 @@ def test_no_automatic_migration_or_caller_paths_and_active_lease_rejected(api):
     import time
     time.sleep(1.1)
     leased = read(runtime)
-    from datetime import datetime, timezone
-    assert datetime.fromisoformat(acquired["lease"]["expires_at"]) <= datetime.now(timezone.utc)
+    from datetime import datetime
+    assert datetime.fromisoformat(acquired["lease"]["expires_at"]) <= datetime.now(UTC)
     assert leased["leases"][0]["status"] == "active", "Expiry does not settle retained execution"
     assert call()[1]["current"]["unsettled_lease_count"] == 1
     assert call("preview", {"goal_id": "example", "provider": target})[0] == 409

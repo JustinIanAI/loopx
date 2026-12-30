@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -222,7 +222,7 @@ def test_deadline_clamp_generated_ack_commits_and_replays(
         build_native_scheduler_hint,
     )
 
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     fixture = make_scheduler_fixture(
         tmp_path,
         provider,
@@ -342,7 +342,7 @@ def test_elapsed_quiet_backoff_reads_host_and_resets_for_native_work(
             progression_index=1,
             progression_minutes=[15, 30, 60],
             last_applied_rrule="FREQ=MINUTELY;INTERVAL=30",
-            updated_at=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(),
+            updated_at=(datetime.now(UTC) - timedelta(hours=1)).isoformat(),
         )
         write_scheduler_state(fixture["runtime"], state, **scope)
 

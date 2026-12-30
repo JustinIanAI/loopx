@@ -8,7 +8,7 @@ import os
 import shlex
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -775,7 +775,7 @@ def test_heartbeat_rechecks_lease_retired_before_receipt_append(hard_lease_todo_
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_heartbeat_rechecks_lease_expired_while_waiting_for_rollout_lock(hard_lease_todo_cli, monkeypatch):
     from contextlib import contextmanager, redirect_stderr, redirect_stdout
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from io import StringIO
     import time
     from loopx import rollout_event_log
@@ -812,7 +812,7 @@ def test_heartbeat_rechecks_lease_expired_while_waiting_for_rollout_lock(hard_le
         if not waited and Path(lock_target) == journal:
             waited = True
             deadline = expires_at + timedelta(milliseconds=150)
-            while datetime.now(timezone.utc) < deadline:
+            while datetime.now(UTC) < deadline:
                 time.sleep(0.05)
         with original_lock(lock_target, *args, **kwargs):
             yield
@@ -1293,7 +1293,7 @@ def test_unscoped_completion_with_a_mismatched_role_keeps_its_own_error(hard_lea
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_unscoped_completion_of_a_monitor_cycle_is_not_refused(tmp_path, provider):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     due = (now - timedelta(minutes=10)).isoformat().replace("+00:00", "Z")
     expires = (now + timedelta(hours=5)).isoformat().replace("+00:00", "Z")
     project, runtime, registry = cli._write_fixture(tmp_path)
@@ -1330,7 +1330,7 @@ def test_unscoped_completion_of_a_monitor_cycle_is_not_refused(tmp_path, provide
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_unscoped_completion_of_a_due_wait_without_successor_is_refused_and_the_turn_settles(tmp_path, provider):
-    due = (datetime.now(timezone.utc) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    due = (datetime.now(UTC) - timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
     project, runtime, registry, _, _ = _source(
         tmp_path, provider=provider, handoff_mode="hard_lease",
         extra=f"claimed_by={cli.AGENT_ID} resume_when=resume_at:{due}",

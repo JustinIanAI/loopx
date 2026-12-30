@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 import subprocess
@@ -897,7 +897,7 @@ def test_unknown_result_stays_in_original_inbox_past_expiry_until_bound_reconcil
             ][0]["status"]
             == "submission_unknown"
         )
-    after_expiry = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+    after_expiry = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
     monkeypatch.setattr("loopx.control_plane.collaboration.action_store._utc_now", lambda: after_expiry)
     projected = pending(runtime, GOAL_ID, EXECUTION_ACTOR["agent_id"])[
         "operation_handoffs"
@@ -1007,7 +1007,7 @@ def test_replacement_session_reconciles_under_its_current_binding_without_recons
             reason="fixture stop",
         )
         service.registry_path.write_text(json.dumps(registry))
-        after_expiry = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat()
+        after_expiry = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
         monkeypatch.setattr("loopx.control_plane.collaboration.action_store._utc_now", lambda: after_expiry)
     inspected = agent_operation_action(
         runtime, service.registry_path, action="inspect", **recovery_args
@@ -1361,7 +1361,7 @@ def test_lark_decision_claims_once_and_restart_preserves_outcome(
         "operation_id": proposal_id,
         "payload_digest": claimed["operation"]["payload_digest"],
         "summary": "Simulation completed without an external write.",
-        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "observed_at": datetime.now(UTC).isoformat(),
         "external_write_performed": False,
     }
     observed = store.observe_operation_outcome(proposal_id, outcome=outcome)

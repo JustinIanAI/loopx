@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -481,7 +481,7 @@ def deliver_periodic_report_to_goal_channel(
                     "goal-channel-"
                     + hashlib.sha256(idempotency_key.encode()).hexdigest()[:24]
                 ),
-                delivered_at=datetime.now(timezone.utc).isoformat(),
+                delivered_at=datetime.now(UTC).isoformat(),
                 covered_until=str(generation["document"]["period_window"]["end_at"]),
             )
     return {

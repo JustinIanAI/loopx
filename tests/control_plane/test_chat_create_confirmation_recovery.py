@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from hashlib import sha256
 from http.client import HTTPConnection
 import json
@@ -84,7 +84,7 @@ def test_lost_chat_confirmation_recovers_original_create(confirmation, monkeypat
     service, registry, runtime, _ = confirmation
     proposal_id = _preview(service, kind, "original-confirmation")
     lost = _interrupt_after_create(service, monkeypatch, kind)
-    confirmed_at = datetime.now(timezone.utc)
+    confirmed_at = datetime.now(UTC)
     monkeypatch.setattr("loopx.chat.actions.now_utc", lambda: confirmed_at)
     with pytest.raises(OSError, match="after provider commit"):
         service.apply(proposal_id)

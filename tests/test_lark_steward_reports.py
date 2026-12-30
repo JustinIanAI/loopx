@@ -11,6 +11,7 @@ from loopx.capabilities.periodic_report.private_generation import attempt_direct
 from loopx.capabilities.periodic_report.incremental import read_periodic_report_publication_cursor
 from loopx.extensions.lark.steward_reports import LarkStewardReports
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 steward = steward_fixture
 
@@ -254,13 +255,13 @@ def test_private_result_verifies_placement_and_keeps_the_source_authority(stewar
     [("sqlite", "before_send"), ("sqlite", "after_partial"), ("file", "after_partial")],
 )
 def test_added_authorized_goal_does_not_strand_an_existing_frozen_report(steward, tmp_path, monkeypatch, provider_kind, phase):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.bootstrap import bootstrap_project
     from loopx.capabilities.native_chat import steward_reports as report_module
     from loopx.capabilities.periodic_report import cadence_runtime
 
     _, runtime, provider, transport, _, capture, _ = steward
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
 
     class CalendarClock(datetime):
         @classmethod
@@ -498,7 +499,7 @@ def test_schedule_change_cannot_strand_a_frozen_original_report(steward, tmp_pat
 
 
 def test_monitor_report_reconciles_to_chat_root_without_periodic_subscription(steward, tmp_path, monkeypatch):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     import loopx.capabilities.native_chat.steward_monitor as monitor_mod
     from loopx.capabilities.native_chat.steward_monitor import StewardMonitor, steward_monitor_delivery_dir
     from loopx.capabilities.native_chat.steward_reports import StewardReports
@@ -531,7 +532,7 @@ def test_monitor_report_reconciles_to_chat_root_without_periodic_subscription(st
         actor,
         default_watch["todo_id"],
         "--next-due-at",
-        (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
     )
 
     actions = transport.core.actions
@@ -563,7 +564,7 @@ def test_monitor_report_reconciles_to_chat_root_without_periodic_subscription(st
         actor,
         created_todo_id,
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
     )
 
     monkeypatch.setattr(monitor_mod, "_observe_github_repository_prs", lambda repo: {

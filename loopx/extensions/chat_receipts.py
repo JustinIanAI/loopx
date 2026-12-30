@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -215,10 +215,10 @@ def _decision(
         decision=str(confirmation["decision"]),
         delivered_at=parse_utc_timestamp(
             delivery.get("delivered_at"), error="delivery.delivered_at must include a timezone"
-        ).astimezone(timezone.utc),
+        ).astimezone(UTC),
         confirmed_at=parse_utc_timestamp(
             confirmation.get("confirmed_at"), error="confirmation.confirmed_at must include a timezone"
-        ).astimezone(timezone.utc),
+        ).astimezone(UTC),
     ), str(confirmation["principal"])
 
 

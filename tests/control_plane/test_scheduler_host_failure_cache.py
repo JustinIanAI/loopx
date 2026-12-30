@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 from loopx.control_plane.quota.scheduler_ack import (
@@ -118,7 +118,7 @@ def _failure(target: str, host: str, *, failed_at: datetime, count: int = 1) -> 
 def test_alternating_cadence_failures_remain_suppressed_until_host_changes(
     tmp_path: Path,
 ) -> None:
-    generated_at = datetime.now(timezone.utc)
+    generated_at = datetime.now(UTC)
     active = _with_scheduler_hint(
         _active_decision(),
         scheduler_state=None,
@@ -179,7 +179,7 @@ def test_alternating_cadence_failures_remain_suppressed_until_host_changes(
 
 
 def test_matching_host_ack_clears_the_failure_cache(tmp_path: Path) -> None:
-    generated_at = datetime.now(timezone.utc)
+    generated_at = datetime.now(UTC)
     active = _with_scheduler_hint(
         _active_decision(),
         scheduler_state=None,
@@ -215,7 +215,7 @@ def test_matching_host_ack_clears_the_failure_cache(tmp_path: Path) -> None:
 def test_fallback_ack_retains_other_failed_target_for_same_host(
     tmp_path: Path,
 ) -> None:
-    generated_at = datetime.now(timezone.utc)
+    generated_at = datetime.now(UTC)
     active = _with_scheduler_hint(
         _active_decision(),
         scheduler_state=None,
@@ -278,7 +278,7 @@ def test_fallback_ack_retains_other_failed_target_for_same_host(
 
 
 def test_failure_cache_is_bounded_expires_and_reads_legacy_scalar_state() -> None:
-    reference_time = datetime.now(timezone.utc)
+    reference_time = datetime.now(UTC)
     failures = [
         _failure(
             f"FREQ=MINUTELY;INTERVAL={minute}",

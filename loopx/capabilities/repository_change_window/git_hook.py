@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 import hashlib
 import json
@@ -737,8 +737,8 @@ def install_git_hook_provider(
         diagnostic=external_guard or {},
     )
     installed_at = (
-        (now or datetime.now(timezone.utc))
-        .astimezone(timezone.utc)
+        (now or datetime.now(UTC))
+        .astimezone(UTC)
         .isoformat()
         .replace("+00:00", "Z")
     )

@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 from loopx.control_plane.collaboration.action_store import ChatActionStore
@@ -73,8 +73,8 @@ def test_expired_context_expires_at_marks_proposal_stale_and_blocks_apply(tmp_pa
     service = ChatActionService(
         store=store, registry_path=registry, runtime_root_override=runtime
     )
-    past_iso = (datetime.now(timezone.utc) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
-    future_iso = (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    past_iso = (datetime.now(UTC) - timedelta(hours=2)).isoformat().replace("+00:00", "Z")
+    future_iso = (datetime.now(UTC) + timedelta(hours=2)).isoformat().replace("+00:00", "Z")
 
     expired = service.preview(
         {
@@ -166,7 +166,7 @@ def test_monitor_update_marks_stale_when_target_todo_updated_after_proposal(tmp_
     # Backdate proposal.created_at slightly and update the canonical target todo so updated_at > created_at.
     raw_store = json.loads(store.path.read_text(encoding="utf-8"))
     raw_store["proposals"][str(proposal["proposal_id"])]["created_at"] = (
-        datetime.now(timezone.utc) - timedelta(hours=1)
+        datetime.now(UTC) - timedelta(hours=1)
     ).isoformat().replace("+00:00", "Z")
     store.path.write_text(json.dumps(raw_store, ensure_ascii=False, indent=2), encoding="utf-8")
 
@@ -256,7 +256,7 @@ def test_no_change_monitor_poll_preserves_pending_edit_and_recoverable_stale_fen
     )
     legacy_id = str(legacy["proposal_id"])
     raw_store = json.loads(store.path.read_text(encoding="utf-8"))
-    past_created = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
+    past_created = (datetime.now(UTC) - timedelta(hours=1)).isoformat().replace("+00:00", "Z")
     raw_store["proposals"][proposal_id]["created_at"] = past_created
     raw_store["proposals"][legacy_id]["created_at"] = past_created
     raw_store["proposals"][legacy_id]["context"].pop("target_monitor_config_digest", None)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
 import hashlib
 import json
@@ -182,7 +182,7 @@ def build_release_manifest(
     return {
         "schema_version": RELEASE_MANIFEST_SCHEMA_VERSION,
         "release_id": release_id,
-        "installed_at": installed_at or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        "installed_at": installed_at or datetime.now(UTC).replace(microsecond=0).isoformat(),
         "package": package_release_metadata(),
         "source": {
             "kind": source_kind,

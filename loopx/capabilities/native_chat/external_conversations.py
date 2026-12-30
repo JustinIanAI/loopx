@@ -14,7 +14,7 @@ import json
 import re
 import threading
 import time
-from datetime import datetime as datetime, timezone as timezone
+from datetime import datetime as datetime, timezone as timezone, UTC
 from typing import Any
 
 from ...chat.attachments import normalize_chat_image_attachments
@@ -239,7 +239,7 @@ class ChatExternalConversations(ExternalStewardCommissionMixin):
                     "native_result_present": bool(store.native_result(session["session_id"], turn["turn_id"]))}
                     if image_failure else {"native_result_present": bool(store.native_result(session["session_id"], turn["turn_id"]))}
                     if runtime_failure else {}),
-                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "observed_at": datetime.now(UTC).isoformat(),
                 "admitted_turn": strip_turn_attachment_bytes(admitted, drop_attachments=image_failure),
                 "queued_input_present": (discovery_reads.queued(session["session_id"])
                     if discovery_reads is not None else bool(store.queued_turns(session["session_id"]))),
@@ -953,7 +953,7 @@ class ChatExternalConversations(ExternalStewardCommissionMixin):
                     "binding_id": binding_id, "source": source, "message": message, "command": None,
                     "attachments": None, "origin": "lark", "status": "prepared",
                     "session_id": None, "turn_id": None, "capture_origin": "provider_history",
-                    "source_created_at": source_created_at, "created_at": datetime.now(timezone.utc).isoformat()}
+                    "source_created_at": source_created_at, "created_at": datetime.now(UTC).isoformat()}
                 if (row.get("capture_origin") != "provider_history" or any(row.get(key) != value for key, value in
                         {"binding_id": binding_id, "source": source, "message": message,
                          "source_created_at": source_created_at}.items())):
@@ -999,7 +999,7 @@ class ChatExternalConversations(ExternalStewardCommissionMixin):
                     "request": row, "binding": selected["binding"], "current_session": current,
                     "history_answer_review": {"source_verified": True,
                         "version": (reservation or {}).get("version", MANAGER_CONTEXT_VERSION),
-                        "source_created_at": source_created_at, "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "source_created_at": source_created_at, "observed_at": datetime.now(UTC).isoformat(),
                         "previous_turn": store.load_turn(current["session_id"],
                             (reservation or {}).get("previous_answer_turn_id") or row.get("turn_id")) if row.get("turn_id") else None,
                         "adapter_replaceable": replaceable,
@@ -1570,7 +1570,7 @@ class ChatExternalConversations(ExternalStewardCommissionMixin):
                 else:
                     row = {"schema_version": "loopx_chat_external_request_v0", "request_ref": request_ref,
                            **expected, "status": "prepared", "session_id": None, "turn_id": None,
-                           "created_at": datetime.now(timezone.utc).isoformat()}
+                           "created_at": datetime.now(UTC).isoformat()}
                     _atomic_write_json(path, row)
                 try:
                     row = self._admit_prepared(path, row, selected, recovering_request=recovering_request,
@@ -1661,7 +1661,7 @@ class ChatExternalConversations(ExternalStewardCommissionMixin):
             active_id = current.get("active_turn_id") if current else None
             active = public_chat_turn(controller.store.load_turn(current["session_id"], active_id)) if active_id else None
             observations = {"context": selected["context"],
-                "observed_at": datetime.now(timezone.utc).isoformat(),
+                "observed_at": datetime.now(UTC).isoformat(),
                 "queued_count": len(controller.store.queued_turns(current["session_id"])) if current else 0,
                 "active_turn": ({key: value for key, value in active.items() if key != "attachments"} if active else None)}
             if row["command"] == "status" and target:

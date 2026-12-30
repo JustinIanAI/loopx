@@ -6,7 +6,7 @@ are resolved again from the private metadata at prompt construction time.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -172,7 +172,7 @@ def store_upload(
     metadata = {
         "id": upload_id, "session_id": session_id, "name": safe_name, "mime_type": mime,
         "size": len(data), "sha256": hashlib.sha256(data).hexdigest(),
-        "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "created_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
     public = public_upload(metadata, session_id)
     target = directory / _blob_name(upload_id, safe_name)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
@@ -323,7 +323,7 @@ def test_live_steering_multi_route_reactions_receipt_and_completion_delivery(
     project.mkdir()
     runtime.mkdir()
     collector, inbox_a, inbox_b, inbox_ro = _write_multi_route_collector(project)
-    started = datetime.now(timezone.utc) - timedelta(seconds=5)
+    started = datetime.now(UTC) - timedelta(seconds=5)
     now_ms = int(time.time() * 1000)
 
     ingest_lark_event_inbox(
@@ -1134,14 +1134,14 @@ def test_managed_turn_admit_allows_inbox_steer_only_for_active_inbox_mention_tur
 def test_steer_running_inbox_passes_active_inbox_turn_to_admit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     project = tmp_path / "project"
     runtime = tmp_path / "runtime"
     project.mkdir(parents=True)
     runtime.mkdir(parents=True)
     collector, inbox_a, _inbox_b, _inbox_ro = _write_multi_route_collector(project)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     started = now - timedelta(seconds=60)
     fresh_ms = int((now - timedelta(seconds=10)).timestamp() * 1000)
     ingest_lark_event_inbox(

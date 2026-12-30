@@ -12,6 +12,7 @@ from test_manager_context_roundtrip import flow  # noqa: F401
 from loopx.capabilities.native_chat.conversation_bindings import ChatConversationBindings
 from loopx.extensions.lark.conversation_identity import identity_ref
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -22,7 +23,7 @@ def _module_sqlite_runtime(tmp_path_factory):
 
 @pytest.mark.parametrize("fault", ["revoked", "reservation-crash"])
 def test_original_project_worker_reviews_existing_partial_results_without_business_replay(ordinary, monkeypatch, fault):  # noqa: F811
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from pathlib import Path
     from loopx.extensions.lark.private_conversations import LarkPrivateConversations
     from loopx.extensions.lark.private_progress import presentation_phase
@@ -66,7 +67,7 @@ def test_original_project_worker_reviews_existing_partial_results_without_busine
         path = transport.root / f"{ref}.json"
         old_delivery = json.loads(path.read_text())["deliveries"]["terminal"]
         store.update_turn(sid, original["turn_id"],
-            completed_at=(datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat())
+            completed_at=(datetime.now(UTC) - timedelta(minutes=2)).isoformat())
         ended = store.load_turn(sid, original["turn_id"])
         old_bytes = store._turn_path(sid, original["turn_id"]).read_bytes()
         native = ended["upstream_turn_id"]
@@ -142,7 +143,7 @@ def test_original_project_worker_reviews_existing_partial_results_without_busine
 
 def test_quota_backlog_observes_a_later_source_stop_before_new_admission(ordinary, monkeypatch):  # noqa: F811
     command = "stop"
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.capabilities.native_chat import external_conversations
     from test_lark_private_conversations import connect
 
@@ -157,7 +158,7 @@ def test_quota_backlog_observes_a_later_source_stop_before_new_admission(ordinar
         failed = runtime.wait_for_turn(session_id=row["session_id"], turn_id=row["turn_id"], timeout_sec=10)
         assert failed["error_code"] == "usage_limit_exceeded"
         transport.reconcile()
-        clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+        clock = datetime.now(UTC) + timedelta(seconds=61)
         class AfterBackoff(datetime):
             @classmethod
             def now(cls, tz=None):
@@ -191,7 +192,7 @@ def test_quota_backlog_observes_a_later_source_stop_before_new_admission(ordinar
 
 def test_original_retry_yields_to_a_newer_equivalent_lark_request(ordinary, monkeypatch):  # noqa: F811
     lost_receipt = True
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from loopx.capabilities.native_chat import external_conversations
     from loopx.capabilities.native_chat.codex_adapter import CodexAppServerAdapter
@@ -241,7 +242,7 @@ def test_original_retry_yields_to_a_newer_equivalent_lark_request(ordinary, monk
         class AfterBackoff(datetime):
             @classmethod
             def now(cls, tz=None):
-                return datetime.now(timezone.utc) + timedelta(seconds=61)
+                return datetime.now(UTC) + timedelta(seconds=61)
 
         monkeypatch.setattr(external_conversations, "datetime", AfterBackoff)
         monkeypatch.setattr(CodexAppServerAdapter, "failed_request_observation", staticmethod(lambda **_: {
@@ -316,7 +317,7 @@ def test_original_retry_yields_to_a_newer_equivalent_lark_request(ordinary, monk
 @pytest.fixture
 def recorded_return_continuation(private_return, monkeypatch):  # noqa: F811
     """Use the real admission/recovery owners; only model/provider IO is fake."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from pathlib import Path
     from loopx.capabilities import manager_context
     from loopx.capabilities.native_chat import external_conversations
@@ -351,7 +352,7 @@ def recorded_return_continuation(private_return, monkeypatch):  # noqa: F811
     failed_path = store._turn_path(row["session_id"], row["turn_id"])
     failed_bytes = failed_path.read_bytes()
     transport.reconcile()
-    clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+    clock = datetime.now(UTC) + timedelta(seconds=61)
     class AfterBackoff(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -411,7 +412,7 @@ def recorded_return_continuation(private_return, monkeypatch):  # noqa: F811
 def test_recorded_continuation_returns_original_worker_result_once_and_rejects_tampered_source(
     recorded_return_continuation,
 ):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.capabilities.manager_context import acknowledge
     from loopx.capabilities.manager_context.roundtrip import drain, report, reply_status
     from loopx.chat.store import ChatSessionStore, _atomic_write_json, _read_json
@@ -466,7 +467,7 @@ def test_recorded_continuation_returns_original_worker_result_once_and_rejects_t
     provider.verify_replies = True
     cold = ChatSessionStore(store.root.parent)
     drain(sender.root, controller.registry_path, cold, sender,
-          now=datetime.now(timezone.utc) + timedelta(minutes=10))
+          now=datetime.now(UTC) + timedelta(minutes=10))
     assert reply_status(sender.root, route)[0]["status"] == "delivered"
     assert len(replies) == 1
     returned = [r for r in cold.messages(session["session_id"]) if r.get("origin") == "manager_followup"]
@@ -493,7 +494,7 @@ def _history_page_brief():
 
 def test_original_worker_recovers_disconnected_user_only_interruption(steward, monkeypatch):  # noqa: F811
     fault = None
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from pathlib import Path
     from loopx.capabilities.native_chat import external_conversations
 
@@ -531,7 +532,7 @@ def test_original_worker_recovers_disconnected_user_only_interruption(steward, m
     assert store.load_session(row["session_id"])["last_error_code"] == "transport_disconnected"
     failed_bytes = store._turn_path(row["session_id"], row["turn_id"]).read_bytes()
     assert transport.reconcile() == 1  # Keep the original failure notice.
-    clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+    clock = datetime.now(UTC) + timedelta(seconds=61)
     class AfterBackoff(datetime):
         @classmethod
         def now(cls, tz=None):

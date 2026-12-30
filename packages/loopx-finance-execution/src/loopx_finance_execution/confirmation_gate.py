@@ -19,7 +19,7 @@ refused rather than admitted by default.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from typing import Any
@@ -86,7 +86,7 @@ def _timestamp(value: object) -> datetime | None:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _origin_card_id(operation: Mapping[str, Any]) -> tuple[str | None, list[str]]:
@@ -138,7 +138,7 @@ def verify_bound_confirmation(
     terms_key = str(plan.get("terms_key") or "bound_order")
     expected_terms = plan.get("terms")
     authorized_principal = plan.get("authorized_principal")
-    clock = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    clock = (now or datetime.now(UTC)).astimezone(UTC)
 
     refusals: list[str] = []
     origin_card_id, card_conflicts = _origin_card_id(operation)

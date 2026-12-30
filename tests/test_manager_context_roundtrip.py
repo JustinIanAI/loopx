@@ -5,7 +5,7 @@ import json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 import shutil
 
@@ -442,7 +442,7 @@ def test_original_chat_route_remains_independent_of_peer_mailbox(flow, peer_data
             raise InterruptedAfterAppend()
         return message
 
-    initial_clock = datetime.now(timezone.utc)
+    initial_clock = datetime.now(UTC)
     recovery_clock = initial_clock + timedelta(seconds=3)
     with monkeypatch.context() as interrupted:
         interrupted.setattr(store, "append_message", interrupt_after_append)
@@ -1114,7 +1114,7 @@ def test_manager_return_recovers_an_archived_committed_append(flow, monkeypatch,
     def unexpected(*args, **kwargs):
         pytest.fail("A retained private result needs no new append or provider effect")
 
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     with monkeypatch.context() as interrupted:
         interrupted.setattr(store, "append_message", append_then_interrupt)
         with pytest.raises(InterruptedAfterAppend):
@@ -1230,7 +1230,7 @@ def test_other_chat_host_cannot_delay_original_host_return(flow):
     from loopx.control_plane.projects.registry_codec import SOURCE_SESSION_PROFILE_ID
 
     root, registry, base_store, create = flow
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     foreign = ChatSessionStore(root / "other-chat-host")
 
     for explicit_source in (False, True):
@@ -1414,7 +1414,7 @@ def test_return_commit_refreshes_session_hint_without_rewriting_original_message
             queued["journal"] = (store.sessions_root / sid / "messages.jsonl").read_bytes()
             view = project_chat_return_deliveries(root, sid, queued["messages"], source_store=store)
             assert view[-1]["return_delivery"]["status"] == "queued"
-            stamp = (datetime.now(timezone.utc) + timedelta(minutes=idx + 1)).isoformat().replace("+00:00", "Z")
+            stamp = (datetime.now(UTC) + timedelta(minutes=idx + 1)).isoformat().replace("+00:00", "Z")
             monkeypatch.setattr("loopx.chat.store.utc_now", lambda stamp=stamp: stamp)
             return {"ok": outcome == "delivered", "reply_verified": outcome == "delivered",
                     "external_write_performed": outcome == "explicit_unverified"}
@@ -1470,7 +1470,7 @@ def test_result_update_does_not_overtake_unknown_external_delivery(flow, capsys)
         return {"ok": False, "external_write_performed": True, "reply_verified": False}
 
     drain(root, registry, store, unknown)
-    drain(root, registry, ChatSessionStore(root), unknown, now=datetime.now(timezone.utc) + timedelta(days=2))
+    drain(root, registry, ChatSessionStore(root), unknown, now=datetime.now(UTC) + timedelta(days=2))
     assert len(calls) == 1
     statuses = reply_status(root, receipt)
     assert [r["status"] for r in statuses] == ["explicit_unverified", "queued", "queued"]
@@ -1522,7 +1522,7 @@ def test_external_failure_retries_same_reply_after_restart_without_duplicate_tra
         calls.append((route, s, t, text))
         return {"ok": False, "external_write_performed": False}
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     drain(root, registry, store, offline, now=now)
     assert reply_status(root, r)[0]["status"] == "retry_pending"
     drain(root, registry, store, offline, now=now)
@@ -1584,7 +1584,7 @@ def test_revocation_and_closed_conversation_never_retarget(flow):
         registry,
         store,
         unexpected,
-        now=datetime.now(timezone.utc) + timedelta(minutes=10),
+        now=datetime.now(UTC) + timedelta(minutes=10),
     )
     assert reply_status(root, r)[0]["status"] == "retry_pending"
 
@@ -1741,7 +1741,7 @@ def test_accepted_return_with_missing_original_route_terminates_without_resend(f
         assert state["attempt"] == attempt
         saved = path.read_bytes()
         assert drain(root, registry, ChatSessionStore(root), sender,
-                     now=datetime.now(timezone.utc) + timedelta(days=1)) == 0
+                     now=datetime.now(UTC) + timedelta(days=1)) == 0
         assert sender.sends == 1 and path.read_bytes() == saved
 
 
@@ -1759,11 +1759,11 @@ def test_known_provider_locator_is_verified_after_restart_without_resend(flow, m
     from loopx.capabilities.manager_context import roundtrip
 
     class Clock:
-        instant = datetime.now(timezone.utc)
+        instant = datetime.now(UTC)
 
         @classmethod
         def now(cls, tz):
-            assert tz is timezone.utc
+            assert tz is UTC
             return cls.instant
 
     monkeypatch.setattr(roundtrip, "datetime", Clock)
@@ -2372,7 +2372,7 @@ def test_provider_verification_outage_mismatch_and_revocation_boundaries(flow):
             }
 
     outage = OutageTransport()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     drain(root, registry, store, outage, now=now)
     drain(root, registry, ChatSessionStore(root), outage, now=now)
     st_out = reply_status(root, r_outage)[0]
@@ -2463,7 +2463,7 @@ def test_legacy_verification_required_without_locator_is_never_resent(flow):
         registry,
         ChatSessionStore(root),
         transport,
-        now=datetime.now(timezone.utc) + timedelta(days=2),
+        now=datetime.now(UTC) + timedelta(days=2),
     )
     assert transport.send_calls == 0
 
@@ -2513,7 +2513,7 @@ def test_typed_return_resolution_terminalizes_without_repeating_readback(
         registry,
         ChatSessionStore(root),
         transport,
-        now=datetime.now(timezone.utc) + timedelta(days=2),
+        now=datetime.now(UTC) + timedelta(days=2),
     )
     assert transport.verify_calls == 1
 
@@ -2561,7 +2561,7 @@ def test_unclassified_verification_failure_recovers_without_resending(flow, mess
         registry,
         ChatSessionStore(root),
         transport,
-        now=datetime.now(timezone.utc) + timedelta(days=2),
+        now=datetime.now(UTC) + timedelta(days=2),
     )
     assert transport.verify_calls == 2
     assert transport.send_calls == 1
@@ -3365,7 +3365,7 @@ def test_return_scan_gates_predecessor_blocked_followups_without_locking_or_cach
     report(root, "research", "worker", rid, "conclusion", "Initial external conclusion.")
     report(root, "research", "worker", rid, "conclusion", "Follow-up update.", update_id="u1")
 
-    t0 = datetime(2026, 11, 20, 2, 0, 0, tzinfo=timezone.utc)
+    t0 = datetime(2026, 11, 20, 2, 0, 0, tzinfo=UTC)
     cache = roundtrip._TerminalReturnScanCache()
 
     deliver_calls = []

@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -104,7 +104,7 @@ def _spent_event(spend_at):
 
 
 def test_copied_runtime_spend_and_void_stay_in_the_ledger(tmp_path: Path) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=20)
     void_at = now - timedelta(minutes=10)
     runtime_a = tmp_path / "runtime-a"
@@ -267,7 +267,7 @@ def test_copied_runtime_spend_and_void_stay_in_the_ledger(tmp_path: Path) -> Non
 def test_relocated_reader_rejects_paths_that_are_not_same_goal_run_files(
     tmp_path: Path,
 ) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=10)
     runtime_a = tmp_path / "runtime-a"
     runtime_b = tmp_path / "runtime-b"
@@ -338,7 +338,7 @@ def test_in_directory_symlink_cannot_zero_a_quota_debit(tmp_path: Path) -> None:
     read as a readable zero spend. The outside bytes stay untouched.
     """
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=5)
     runtime = tmp_path / "runtime"
     runs = runtime / "goals" / GOAL_ID / "runs"
@@ -419,7 +419,7 @@ def test_in_directory_hard_link_cannot_zero_a_quota_debit(tmp_path: Path) -> Non
     must not read as a readable zero spend. The outside bytes stay untouched.
     """
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=5)
     runtime = tmp_path / "runtime"
     runs = runtime / "goals" / GOAL_ID / "runs"
@@ -502,7 +502,7 @@ def test_relocated_hard_link_cannot_zero_a_quota_debit(tmp_path: Path) -> None:
     and the reader must not fall back to the old tree.
     """
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=5)
     runtime_a = tmp_path / "runtime-a"
     runtime_b = tmp_path / "runtime-b"
@@ -589,7 +589,7 @@ def test_relocated_hard_link_cannot_zero_a_quota_debit(tmp_path: Path) -> None:
 
 
 def test_copied_commit_digest_must_match_before_the_slots_count(tmp_path: Path) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=15)
     other_at = now - timedelta(minutes=5)
     runtime_a = tmp_path / "runtime-a"
@@ -715,7 +715,7 @@ def test_copied_commit_digest_must_match_before_the_slots_count(tmp_path: Path) 
 def test_copied_historical_artifact_without_commit_metadata_stays_readable(
     tmp_path: Path,
 ) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=10)
     runtime_a = tmp_path / "runtime-a"
     runtime_b = tmp_path / "runtime-b"
@@ -756,7 +756,7 @@ def test_copied_historical_artifact_without_commit_metadata_stays_readable(
 def test_explicit_effect_ref_conflict_on_a_copied_artifact_is_unreadable(
     tmp_path: Path,
 ) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spend_at = now - timedelta(minutes=10)
     runtime_a = tmp_path / "runtime-a"
     runtime_b = tmp_path / "runtime-b"

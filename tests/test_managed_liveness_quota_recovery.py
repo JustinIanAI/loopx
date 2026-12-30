@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 from unittest.mock import Mock, patch
@@ -29,7 +29,7 @@ def test_selector_and_worker_share_the_hint_and_typed_cooldown(code: str, second
     worker = _run_host_runner({}, runner=fail)
     assert worker["failure_kind"] == "quota_exhausted"
     assert worker["reason"] == "CodexChatAgentError:quota_exhausted"
-    completed = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    completed = datetime(2026, 1, 1, tzinfo=UTC)
     for result in (worker, build_turn_error_payload({}, error, turn_command="run-once")):
         assert result["ok"] is False and result["error_code"] == "quota_exhausted"
         assert result["quota_reset_seconds"] == seconds
@@ -53,7 +53,7 @@ def test_non_quota_errors_cannot_trigger_quota_recovery(code: str) -> None:
 
 
 def test_quota_cooldown_respects_reset_window_and_blocks_early_precommit_retry() -> None:
-    now = datetime(2026, 12, 18, 14, 15, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 12, 18, 14, 15, 0, tzinfo=UTC)
     completed = (now - timedelta(minutes=3)).isoformat().replace("+00:00", "Z")
     turn: dict[str, Any] = {
         "status": "completed",
@@ -501,7 +501,7 @@ def test_ts_admits_multi_wave_bound_quota_recovery_and_fails_closed_on_non_quota
         "validation_command": None,
     }
     completed_at = "2026-01-15T10:00:00Z"
-    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC).timestamp() * 1000)
 
     def make_params(
         *,
@@ -841,7 +841,7 @@ def test_ts_recovers_zero_effect_pre_dispatch_resume_failed_on_quota_retry_slot(
         "validation_command": None,
     }
     completed_at = "2026-01-15T10:00:00Z"
-    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC).timestamp() * 1000)
 
     def make_params(
         *,
@@ -1084,7 +1084,7 @@ def test_phase5c_live_recovery_invariants(tmp_path: Path, monkeypatch: pytest.Mo
     }
     slot = "advancement." + "e" * 40
     completed_at = "2026-01-15T10:00:00Z"
-    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    completed_ms = int(datetime(2026, 1, 15, 10, 0, 0, tzinfo=UTC).timestamp() * 1000)
 
     def admit_retry(op: str, prior_patch: dict[str, Any], retry_patch: dict[str, Any]) -> dict[str, Any]:
         req = {

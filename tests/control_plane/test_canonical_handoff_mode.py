@@ -13,6 +13,7 @@ from canonical_authority_fixture import (
 )
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.testing.canary_harness import write_fixture_registry
+from datetime import UTC
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
@@ -325,7 +326,7 @@ def test_provider_failure_is_not_a_legacy_fallback(canonical_mode, monkeypatch):
 
 def test_retired_policy_requires_release_and_reviewed_migration_before_execution(canonical_mode):
     state, runtime, cli = canonical_mode
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.todos import add_goal_todo
     from loopx.control_plane.coordination.local_authority import read_canonical_todos_if_promoted
 
@@ -338,7 +339,7 @@ def test_retired_policy_requires_release_and_reviewed_migration_before_execution
                          task_class="advancement_task", note="Retain original metadata")
     # Imported historical facts are installed directly in this isolated test
     # provider. No current business writer or new legacy lease grant produces them.
-    at = datetime.now(timezone.utc).replace(microsecond=0)
+    at = datetime.now(UTC).replace(microsecond=0)
     lease = {"schema_version": "task_lease_v0", "goal_id": "mode-goal", "todo_id": todo["todo_id"],
              "owner": "agent-a", "idempotency_key": "imported-execution", "version": 4, "lease_epoch": 2,
              "status": "active", "write_scopes": [], "acquire_ttl_seconds": 600,

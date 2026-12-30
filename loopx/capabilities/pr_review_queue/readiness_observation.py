@@ -6,7 +6,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -164,7 +164,7 @@ def build_readiness_observation(
         "material_state": dict(material_state),
         "ready": readiness.get("ready") is True,
         "blocking_reasons": _string_list(readiness.get("blocking_reasons")),
-        "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "observed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
     }
 
 

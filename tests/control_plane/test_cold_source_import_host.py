@@ -7,7 +7,7 @@ outbox disposition, model execution or whole-Goal restore.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 import subprocess
@@ -66,7 +66,7 @@ def source_execution(tmp_path, monkeypatch, ttl=120):
         return json.loads(child.stdout)
 
     identity = ["--owner", "agent-a", "--idempotency-key", "old-execution"]
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     def timestamp(value: datetime) -> str:
         return value.isoformat().replace("+00:00", "Z")

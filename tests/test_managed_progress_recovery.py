@@ -3,7 +3,7 @@ from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import time
 
 import pytest
@@ -73,7 +73,7 @@ def _expire_writeback(runtime, monkeypatch, service, sid, actor, tid, capture, *
 
     def expire_before_writeback(**kwargs):
         expires = lease_expires_at(kwargs["snapshot"]["leases"][0])
-        remaining = (expires - datetime.now(timezone.utc)).total_seconds()
+        remaining = (expires - datetime.now(UTC)).total_seconds()
         assert remaining <= 6
         if remaining > 0:
             time.sleep(remaining + 0.05)

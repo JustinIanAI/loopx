@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from pathlib import Path
 from unittest.mock import Mock
@@ -57,7 +57,7 @@ def test_watch_uses_one_read_only_turn_and_preserves_the_owner_interval(
     item = cli(runtime, "todo", "add", "--goal-id", goal, "--role", "agent",
         "--text", "Check for new release evidence at the registered interval.", "--claimed-by", agent,
         "--task-class", "continuous_monitor", "--target-key", "project-review", "--watch-only", "--cadence", "12h",
-        "--next-due-at", (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(), "--execute")
+        "--next-due-at", (datetime.now(UTC) - timedelta(seconds=60)).isoformat(), "--execute")
     service = ManagedSessionTurn(runtime)
     service.configure_continuation(sid, agent_id=agent, continue_goal=True)
     actor = service._request(sid, agent, "preview")["actor"]
@@ -118,7 +118,7 @@ def test_watch_uses_one_read_only_turn_and_preserves_the_owner_interval(
         clear_steward_monitor_check_hints(runtime, sid)
         monkeypatch.setattr(managed_retry, "timestamp_age_at_least", lambda *a, **kw: True)
         expected_suffix += ".admission-retry"
-    earliest = datetime.now(timezone.utc) + timedelta(hours=12)
+    earliest = datetime.now(UTC) + timedelta(hours=12)
     turns = pump_steward_monitors(runtime)
     assert len(turns) == 1
     result = finish(runtime, turns[0])
@@ -598,7 +598,7 @@ def test_monitor_only_peer_runs_due_watch_alongside_unclaimed_advancement_and_op
         "--cadence",
         "30m",
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=60)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=60)).isoformat(),
         "--execute",
     )
 

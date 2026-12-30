@@ -6,7 +6,7 @@ import os
 import re
 import tempfile
 from collections.abc import Mapping
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -747,8 +747,8 @@ def _actual_work_window(
         display_start = start.astimezone(display_tz)
         display_end = end.astimezone(display_tz)
     except (ZoneInfoNotFoundError, ValueError, OverflowError):
-        display_start = start.astimezone(timezone.utc)
-        display_end = end.astimezone(timezone.utc)
+        display_start = start.astimezone(UTC)
+        display_end = end.astimezone(UTC)
         timezone_label = "UTC"
     else:
         timezone_label = "北京时间"

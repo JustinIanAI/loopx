@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import copy
 import json
 from pathlib import Path
@@ -30,7 +30,7 @@ from loopx_finance_execution.confirmation_gate import (  # noqa: E402
 )
 
 
-NOW = datetime(2026, 10, 17, 4, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 17, 4, 0, tzinfo=UTC)
 CARD = "om_synthetic_card_1"
 PRINCIPAL = "lark:ou_synthetic_operator"
 CANONICAL_EXPIRY = "2026-10-17T05:00:00Z"
@@ -214,9 +214,9 @@ def test_invalid_deadline_refuses() -> None:
 
 
 def test_deadline_boundary_is_inclusive() -> None:
-    exact = datetime(2026, 10, 17, 5, 0, tzinfo=timezone.utc)
+    exact = datetime(2026, 10, 17, 5, 0, tzinfo=UTC)
     assert EXPIRED in verify_bound_confirmation(_proposal(), _plan(), now=exact)["refusals"]
-    before = datetime(2026, 10, 17, 4, 59, 59, tzinfo=timezone.utc)
+    before = datetime(2026, 10, 17, 4, 59, 59, tzinfo=UTC)
     assert verify_bound_confirmation(_proposal(), _plan(), now=before)["allowed"] is True
 
 
@@ -227,7 +227,7 @@ def test_conflicting_deadlines_all_enforced() -> None:
     payload = _payload_of(proposal)
     payload["expires_at"] = "2026-10-17T09:00:00Z"
     _store_payload(proposal, payload)
-    later = datetime(2026, 10, 17, 6, 0, tzinfo=timezone.utc)
+    later = datetime(2026, 10, 17, 6, 0, tzinfo=UTC)
     result = verify_bound_confirmation(proposal, _plan(), now=later)
     assert EXPIRED in result["refusals"]
     assert result["allowed"] is False
@@ -236,6 +236,6 @@ def test_conflicting_deadlines_all_enforced() -> None:
 def test_plan_deadline_is_independent() -> None:
     plan = _plan()
     plan["expires_at"] = "2026-10-17T04:30:00Z"
-    later = datetime(2026, 10, 17, 4, 45, tzinfo=timezone.utc)
+    later = datetime(2026, 10, 17, 4, 45, tzinfo=UTC)
     result = verify_bound_confirmation(_proposal(), plan, now=later)
     assert EXPIRED in result["refusals"]

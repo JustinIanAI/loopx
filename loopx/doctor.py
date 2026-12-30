@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from typing import Any, cast
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from functools import partial
 from importlib.metadata import Distribution, PackageNotFoundError, distribution
 import json
@@ -259,7 +259,7 @@ def parse_release_id_time(release_id: str | None) -> datetime | None:
     if not release_id or not RELEASE_ID_TIMESTAMP_RE.match(release_id):
         return None
     try:
-        return datetime.strptime(release_id, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc)
+        return datetime.strptime(release_id, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC)
     except ValueError:
         return None
 
@@ -287,12 +287,12 @@ def build_install_freshness(
     python_distribution: dict[str, Any] | None = None,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    reference = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    reference = (now or datetime.now(UTC)).astimezone(UTC)
     release_id = cast(Path, release_root).name if is_release_snapshot(release_root) else None
     release_time = parse_release_id_time(release_id)
     age_hours: float | None = None
     if release_time:
-        age_hours = round(max(0, (reference - release_time.astimezone(timezone.utc)).total_seconds()) / 3600, 2)
+        age_hours = round(max(0, (reference - release_time.astimezone(UTC)).total_seconds()) / 3600, 2)
 
     skills_ready = bool(skills) and all(
         skill.get("exists")
@@ -896,7 +896,7 @@ def collect_doctor(
         freshness_source=freshness_source,
         doctor_agent_type=canonical_agent_type,
         python_distribution=python_distribution,
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     install_freshness = freshness_projection(require_installed_skills=installed_skills_required)
     zcode_installation_requires_upgrade = False

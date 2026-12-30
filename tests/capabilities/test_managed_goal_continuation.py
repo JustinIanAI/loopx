@@ -1,3 +1,4 @@
+from datetime import UTC
 import hashlib
 from unittest.mock import Mock
 
@@ -648,13 +649,13 @@ def test_material_review_bounded_recovery_escalates_after_exhaustion():
 
 
 def test_material_review_recovers_journal_verified_zero_write_host_failure_when_inbox_clean():
-    from datetime import datetime, timezone
+    from datetime import datetime
     import pytest
     from loopx.control_plane.turn_driver.host_failure import build_host_failure_record
 
     page_ref = "sha256:" + "d" * 64
     base_op = "material-review." + hashlib.sha256(page_ref.encode()).hexdigest()[:40]
-    completed_ts = datetime(2026, 12, 24, 0, 0, 0, tzinfo=timezone.utc).timestamp()
+    completed_ts = datetime(2026, 12, 24, 0, 0, 0, tzinfo=UTC).timestamp()
 
     def _make_host_failed_turn(
         host_failure: dict[str, object] | None,

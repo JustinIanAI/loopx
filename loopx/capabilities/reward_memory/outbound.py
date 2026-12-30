@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -139,7 +139,7 @@ def outbound_guidance_hook(
                     revision_ref=intent_digest,
                     artifact_ref=intent_digest,
                     queries=[query],
-                    observed_at=datetime.now(timezone.utc).isoformat(),
+                    observed_at=datetime.now(UTC).isoformat(),
                     freshness_context={
                         "source_truth_current": True,
                         "source_revision": intent_digest,

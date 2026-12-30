@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from pathlib import Path
@@ -79,7 +79,7 @@ def test_compat_followup_preserves_the_read_authority_through_public_entry_point
         progression_index=0,
         progression_minutes=[30, 60],
         last_applied_rrule="FREQ=MINUTELY;INTERVAL=30",
-        updated_at=(datetime.now(timezone.utc) - timedelta(minutes=31)).isoformat(),
+        updated_at=(datetime.now(UTC) - timedelta(minutes=31)).isoformat(),
     )
     write_scheduler_state(
         runtime,
@@ -104,7 +104,7 @@ def test_compat_followup_preserves_the_read_authority_through_public_entry_point
             progression_index=0,
             progression_minutes=[3, 6, 10],
             last_applied_rrule="FREQ=MINUTELY;INTERVAL=3",
-            updated_at=datetime.now(timezone.utc).isoformat(),
+            updated_at=datetime.now(UTC).isoformat(),
         )
         write_scheduler_state(
             runtime,

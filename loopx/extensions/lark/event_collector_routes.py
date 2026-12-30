@@ -7,7 +7,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -644,7 +644,7 @@ def _apply_route_reconcile_with_registry_sync(
                     raise ValueError("collector config digest unavailable after write")
                 binding["config_digest"] = post_digest
             tx_payload["updated_at"] = (
-                datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+                datetime.now(UTC).isoformat().replace("+00:00", "Z")
             )
             transaction.commit(tx_payload)
             registry_committed = True

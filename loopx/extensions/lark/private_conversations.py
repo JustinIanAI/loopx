@@ -8,7 +8,7 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from functools import cached_property, partial
 import hashlib
 from itertools import tee
@@ -112,7 +112,7 @@ def _recovery_timestamp_ms(row: PayloadView) -> int | None:
         except ValueError:
             return None
         if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=timezone.utc)
+            dt = dt.replace(tzinfo=UTC)
         return int(dt.timestamp() * 1000)
     return None
 
@@ -667,7 +667,7 @@ class LarkPrivateConversations(
                     or raw_source(raw_read) != frozen or fresh["binding"] != selected["binding"]):
                 raise ValueError("historical source changed")
 
-        created = datetime.fromtimestamp(int(str(frozen["create_time"])) / 1000, timezone.utc).isoformat()
+        created = datetime.fromtimestamp(int(str(frozen["create_time"])) / 1000, UTC).isoformat()
         admitted = self.core.admit_history_answer(
             binding_id=_str_field(binding, "binding_id"), source=source,
             request_ref=request, message=text, source_created_at=created, source_preflight=verify_history,
@@ -1253,7 +1253,7 @@ class LarkPrivateConversations(
         timed_recovery_indices: list[int] = []
         timed_recovery_paths: list[tuple[tuple[int, str], Path]] = []
         recovery_candidate = self.core.context_recovery_observer()
-        now = datetime.now(timezone.utc).timestamp()
+        now = datetime.now(UTC).timestamp()
         planned_repairs = self._planned_historical_repairs()
         noop_backoff, token_cache = self._noop_backoff_cache(), self._session_token_cache()
         session_tokens: dict[Path, tuple[str, bool, str] | None] = {}
@@ -1620,7 +1620,7 @@ class LarkPrivateConversations(
         if path.parent == self.root / "web-projections":
             return self._reconcile_web_projection(path)
         row = _read_json(path)
-        hint = private_delivery_hint(row, datetime.now(timezone.utc).timestamp())
+        hint = private_delivery_hint(row, datetime.now(UTC).timestamp())
         if "triage" in row:
             return triage.reconcile(self, path)
         if private_mention_topics.reconcile_rejection(self, path, row):

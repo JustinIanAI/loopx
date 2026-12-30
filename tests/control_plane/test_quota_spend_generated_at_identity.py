@@ -9,7 +9,7 @@ one debit and a void subtracts from the merged bucket.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -119,7 +119,7 @@ def _ledger(runtime_root: Path) -> dict[str, Any]:
             },
         },
         _load_runs(runtime_root),
-        now=datetime.now(timezone.utc) + timedelta(seconds=2),
+        now=datetime.now(UTC) + timedelta(seconds=2),
         runs_dir=runtime_root / "goals" / GOAL_ID / "runs",
     )
 

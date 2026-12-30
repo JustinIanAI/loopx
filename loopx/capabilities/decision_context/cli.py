@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import math
 from collections.abc import Callable, Collection
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from ...control_plane.effect_runtime import (
@@ -500,7 +500,7 @@ def _dispatch_decision_context_command(
         profile_path = _resolved_profile_path(args, bound=bound, required=True)
         observed_at = (
             _optional_text(getattr(args, "observed_at", None), label="--observed-at")
-            or datetime.now(timezone.utc).isoformat()
+            or datetime.now(UTC).isoformat()
         )
         return recall_profile_decision_context(
             goal_id=goal_id,
@@ -517,7 +517,7 @@ def _dispatch_decision_context_command(
             runtime_root=runtime_root,
         )
     if args.decision_context_command in {"prepare-evidence", "prepare-review"}:
-        now = datetime.now(timezone.utc).isoformat()
+        now = datetime.now(UTC).isoformat()
         observed_at = (
             _optional_text(getattr(args, "observed_at", None), label="--observed-at")
             or now
@@ -670,7 +670,7 @@ def _dispatch_decision_context_command(
                 build_decision_source_manifest(
                     goal_id=goal_id,
                     observed_at=(
-                        manifest_observed_at or datetime.now(timezone.utc).isoformat()
+                        manifest_observed_at or datetime.now(UTC).isoformat()
                     ),
                     sources=profile.sources,
                 )

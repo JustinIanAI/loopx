@@ -1,6 +1,6 @@
 """A new work-bound graph commit shares the canonical local writer fence."""
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import subprocess
 import sys
 import time
@@ -199,7 +199,7 @@ def test_expiry_during_graph_lock_wait_is_checked_at_commit_admission(
 
     def block_graph_until_after_expiry(*args, **kwargs):
         nonlocal child
-        assert datetime.now(timezone.utc).timestamp() < expiry, "fixture must reach append with a live lease"
+        assert datetime.now(UTC).timestamp() < expiry, "fixture must reach append with a live lease"
         child = subprocess.Popen([sys.executable, "-c", LOG_HOLDER, str(log), str(ready), str(expiry + 0.1)],
                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         deadline = time.monotonic() + 5

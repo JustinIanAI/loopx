@@ -12,7 +12,7 @@ import re
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any, cast
@@ -161,7 +161,7 @@ class IngressObservationStatus(str, Enum):
 
 
 def _iso(stamp: float) -> str:
-    return datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+    return datetime.fromtimestamp(stamp, UTC).isoformat()
 
 
 def _observation(path: Path) -> dict[str, Any]:
@@ -419,7 +419,7 @@ def _message_timestamp_seconds(row: Mapping[str, Any]) -> float | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed.timestamp()
 
 

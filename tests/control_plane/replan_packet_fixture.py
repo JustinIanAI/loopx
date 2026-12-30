@@ -7,7 +7,7 @@ No snapshots or copied outputs are checked in.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 
 from loopx.control_plane.work_items.progress_observation import build_replan_action_packet
@@ -51,7 +51,7 @@ def populated_replan_source(root, *, acceptance=False, explore_context=None):
         observed_reality="The observed failure persists, while independent implementation work remains feasible. " * 2,
         retained=["Keep all original requirements, authority limits and the strongest qualified artifact."],
         changed=["Implement and validate the independent path while the scoped measurement remains unavailable."])
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
     rows = []
     # 1,500 records, one accepted review, then 21 observations with mixed results.
     for index in range(1500):

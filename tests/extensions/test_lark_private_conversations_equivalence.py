@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime as real_datetime, timezone as real_timezone
+from datetime import datetime as real_datetime, UTC
 from functools import cache
 import json
 from pathlib import Path
@@ -112,7 +112,7 @@ def _patch_clock(monkeypatch: pytest.MonkeyPatch, mod: ModuleType, clock: list[f
     class _FakeDateTime:
         @staticmethod
         def now(_tz: object = None) -> real_datetime:
-            return real_datetime.fromtimestamp(clock[0], tz=real_timezone.utc)
+            return real_datetime.fromtimestamp(clock[0], tz=UTC)
 
     with monkeypatch.context() as ctx:
         ctx.setattr(mod, "time", fake_time)

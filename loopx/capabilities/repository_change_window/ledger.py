@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -47,10 +47,10 @@ _RESOLUTIONS = {"merged", "superseded", "abandoned"}
 
 
 def _now_iso(now: datetime | None = None) -> str:
-    observed = now or datetime.now(timezone.utc)
+    observed = now or datetime.now(UTC)
     if observed.tzinfo is None or observed.utcoffset() is None:
         raise RepositoryChangeWindowError("ledger clock must be timezone-aware")
-    return observed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return observed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _event_path(runtime_root: Path) -> Path:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import io
 import json
 import os
@@ -52,8 +52,8 @@ def parse_event_time(value: Any) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def add_promotion_readiness_freshness(
@@ -76,7 +76,7 @@ def add_promotion_readiness_freshness(
         )
         return result
 
-    reference = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    reference = (now or datetime.now(UTC)).astimezone(UTC)
     generated_at = parse_event_time(result.get("generated_at"))
     if generated_at is None:
         result.update(

@@ -5,7 +5,7 @@ import json
 import os
 import tempfile
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -474,7 +474,7 @@ def run_configured_turn_outcome_ingest(
         "requested_action_scopes": [],
         "raw_content_captured": False,
     }
-    effective_observed_at = observed_at or datetime.now(timezone.utc).isoformat()
+    effective_observed_at = observed_at or datetime.now(UTC).isoformat()
     sidecar_path = turn_outcome_ingest_sidecar_path(
         _goal_repo(registry_path, goal_id),
         goal_id=goal_id,
@@ -731,7 +731,7 @@ def reconcile_pending_turn_outcome_ingests(
             if value.get("binding_revision") == experiment_status.get("binding_revision"):
                 pending.append((path, value))
     receipts: list[dict[str, Any]] = []
-    effective_observed_at = observed_at or datetime.now(timezone.utc).isoformat()
+    effective_observed_at = observed_at or datetime.now(UTC).isoformat()
     for path, value in pending[:limit]:
         legacy_receipt = _terminalize_legacy_pending_sidecar(
             path,

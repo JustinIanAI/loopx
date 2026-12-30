@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from ..control_plane.effect_runtime import effect_runtime_result
@@ -57,7 +57,7 @@ def _render_automation_cadence(result: dict[str, Any]) -> str:
     eligibility = result["eligibility"]
     next_at_ms = eligibility["next_eligible_at_ms"]
     next_at = (
-        datetime.fromtimestamp(next_at_ms / 1_000, timezone.utc)
+        datetime.fromtimestamp(next_at_ms / 1_000, UTC)
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")
         if next_at_ms is not None

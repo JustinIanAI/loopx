@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, time, timezone
+from datetime import datetime, time, UTC
 from pathlib import Path
 from typing import Any, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -117,14 +117,14 @@ def _row_with_live_lifecycle_facts(
 
 def _parse_timestamp(value: str | None) -> datetime:
     if value is None:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
     try:
         parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
     except ValueError as exc:
         raise ValueError("delivery_observed_at must be an ISO timestamp") from exc
     if parsed.tzinfo is None:
         raise ValueError("delivery_observed_at must include a timezone")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _latest_lifecycle_rows(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

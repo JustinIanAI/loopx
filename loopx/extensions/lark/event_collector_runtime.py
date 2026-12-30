@@ -8,7 +8,7 @@ import subprocess
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -616,7 +616,7 @@ def _write_operation_callback_status(
     simulation_recovery_failure_count_delta: int = 0,
 ) -> dict[str, Any]:
     prior = _read_operation_callback_status(project)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     verified_count = int(prior.get("verified_callback_count") or 0)
     failure_count = int(prior.get("failed_callback_count") or 0)
     recovered_result_count = int(prior.get("recovered_result_count") or 0)

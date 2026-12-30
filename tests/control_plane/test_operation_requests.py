@@ -1,6 +1,6 @@
 """Frozen request IO changes preparation, never native identity or approval."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import json
 
@@ -121,7 +121,7 @@ def test_ref_reuses_canonical_prepare_subject_audience_and_expiry_gates(tmp_path
     elif drift == "audience":
         terms["source_route"] = {"host_surface": "codex-app", "thread_id": "other"}
     else:
-        terms["expires_at"] = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()
+        terms["expires_at"] = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
     store, _, bound, handler, native, *_ = setup(tmp_path, value=value)
     result = handler("loopx_operation", {"action": "prepare", "request": {"ref": bound.ref}}, native)
     assert result["ok"] is False and store.list() == []

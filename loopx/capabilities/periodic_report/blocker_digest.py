@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import re
@@ -70,16 +70,16 @@ def _parse_iso_utc(raw: object) -> datetime | None:
         return None
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         return None
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _coerce_now(raw: datetime | str | None) -> datetime:
     if raw is None:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
     if isinstance(raw, datetime):
         if raw.tzinfo is None or raw.utcoffset() is None:
             raise ValueError("blocker digest evaluation time must include a UTC offset")
-        return raw.astimezone(timezone.utc)
+        return raw.astimezone(UTC)
     parsed = _parse_iso_utc(raw)
     if parsed is None:
         raise ValueError("blocker digest --now must be an ISO-8601 timestamp with UTC offset")

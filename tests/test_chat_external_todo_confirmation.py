@@ -1,6 +1,6 @@
 """External Todo previews use canonical creation and the original owner reply."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -91,7 +91,7 @@ def test_confirmation_boundaries_leave_the_todo_unwritten(steward, tmp_path, mon
         class Later(datetime):
             @classmethod
             def now(cls, tz=None):
-                return datetime.now(tz or timezone.utc) + timedelta(minutes=16)
+                return datetime.now(tz or UTC) + timedelta(minutes=16)
         monkeypatch.setattr("loopx.capabilities.native_chat.external_conversations.datetime", Later)
     elif operation == "scope_removed":
         payload = json.loads(runtime.registry_path.read_text())

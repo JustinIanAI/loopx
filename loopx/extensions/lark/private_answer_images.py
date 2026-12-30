@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable, Mapping, Sequence
-from datetime import timezone
+from datetime import UTC
 import hashlib
 import http.client
 from importlib import import_module
@@ -235,7 +235,7 @@ class PrivateAnswerImageMixin:
             return False
         if state.get("status") == "delivered" and mapping_fn(deliveries.get(media_phase)).get("images_verified") is True:
             return True
-        now = pc.datetime.now(timezone.utc).timestamp()
+        now = pc.datetime.now(UTC).timestamp()
         if _resolve("private_delivery_hint")(record, now).wait:
             return False
         _bump_image_retry(path, record, state, now)
@@ -304,7 +304,7 @@ class PrivateAnswerImageMixin:
                 state = self._load_historical_image_plan(path, record)
             except (KeyError, ValueError, OSError):
                 return 0
-            now = pc.datetime.now(timezone.utc).timestamp()
+            now = pc.datetime.now(UTC).timestamp()
             next_check = state.get("next_check_at") if state else None
             next_check_ts = float(next_check) if isinstance(next_check, (int, float)) else 0.0
             if not state or state.get("status") != "pending" or next_check_ts > now:

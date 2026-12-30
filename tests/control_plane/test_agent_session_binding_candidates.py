@@ -9,14 +9,14 @@ substituted for a temporary host sub-agent.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 import pytest
 
 from loopx.control_plane.agents import management_projection as projection
 
-NOW = datetime(2026, 9, 25, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 25, 12, tzinfo=UTC)
 
 
 def _binding(

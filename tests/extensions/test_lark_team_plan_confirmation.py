@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -94,7 +94,7 @@ def _record_delivery(
             "binding_digest": "sha256:" + "b" * 64,
             "card_digest": _digest(card),
             "submitted_card": card,
-            "delivered_at": datetime.now(timezone.utc).isoformat(),
+            "delivered_at": datetime.now(UTC).isoformat(),
             "authorized_principal": "lark:ou_owner",
         },
     )

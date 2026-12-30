@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -33,7 +33,7 @@ from loopx.codex_app_thread_activity import observe_codex_threads
 
 
 def _ts(moment: datetime) -> str:
-    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
+    return moment.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z"
 
 
 def _automation_prompt(goal_id: str, agent_id: str) -> str:
@@ -190,7 +190,7 @@ def _observers_and_expectations(interval_minutes: int = 20):
 
 def test_a_lane_past_its_window_is_reported_with_the_last_observed_tick(tmp_path: Path) -> None:
     home = _CodexHome(tmp_path / ".codex")
-    observed = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    observed = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     home.thread("thread-lane", [_event(_ts(observed), "task_complete")])
     now = observed + timedelta(hours=3)
     observers = {"codex-app": lambda ids: observe_codex_threads(ids, homes=[home.root])}
@@ -218,7 +218,7 @@ def test_a_lane_past_its_window_is_reported_with_the_last_observed_tick(tmp_path
 
 def test_a_lane_inside_its_window_is_quiet(tmp_path: Path) -> None:
     home = _CodexHome(tmp_path / ".codex")
-    observed = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    observed = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     home.thread("thread-lane", [_event(_ts(observed), "task_complete")])
     observers = {"codex-app": lambda ids: observe_codex_threads(ids, homes=[home.root])}
 
@@ -259,7 +259,7 @@ def test_a_recent_empty_turn_is_unverified_and_keeps_its_activity_time(
 ) -> None:
     # The empty turn #3927 describes: the host started and finished a turn with
     # no message at all. Nothing in it can be attributed to the scheduled prompt.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -281,7 +281,7 @@ def test_a_recent_empty_turn_is_unverified_and_keeps_its_activity_time(
 
 
 def test_a_recent_manual_message_is_not_a_scheduled_delivery(tmp_path: Path) -> None:
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -301,7 +301,7 @@ def test_a_recent_manual_message_is_not_a_scheduled_delivery(tmp_path: Path) -> 
 
 
 def test_a_delivered_scheduled_prompt_is_fresh(tmp_path: Path) -> None:
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -326,7 +326,7 @@ def test_a_manual_retelling_of_the_prompt_is_not_a_scheduled_delivery(
     # The prompt text is public in the manifest; a person can paste it, and a
     # workspace whose automation is broken can look busy because of it. Only the
     # host's own turn attribution proves the scheduler delivered anything.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -351,7 +351,7 @@ def test_a_manual_retelling_of_the_prompt_is_not_a_scheduled_delivery(
 def test_a_manual_retelling_of_the_envelope_is_not_a_scheduled_delivery(
     tmp_path: Path,
 ) -> None:
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -391,7 +391,7 @@ def test_a_heartbeat_turn_carrying_another_automations_envelope_is_unverified(
 ) -> None:
     # Two automations can hold the same body in different envelopes; the id is
     # what says whose tick this is.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     envelope = _heartbeat_envelope(
         _automation_prompt("release-work", "operations")
@@ -413,7 +413,7 @@ def test_a_heartbeat_trigger_with_a_non_user_transport_is_unverified(
     # The trigger alone is not the contract: the same routing contract requires a
     # ``heartbeat_xml`` user message, so a turn that says it delivered the prompt
     # as tool output is not this lane's scheduled delivery.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -434,7 +434,7 @@ def test_a_heartbeat_trigger_with_a_non_user_transport_is_unverified(
 def test_a_turn_without_attribution_cannot_prove_a_delivery(tmp_path: Path) -> None:
     # Older rollouts and the resumed record shape report no attribution at all;
     # text inside them stays a pointer until the host names the trigger.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -457,7 +457,7 @@ def test_an_envelope_without_an_automation_id_falls_back_to_the_body(
 ) -> None:
     # Older envelopes name no installation; the attributed turn plus the body
     # still prove this lane's tick received its installed prompt.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     envelope = _heartbeat_envelope(
         _automation_prompt("release-work", "operations")
@@ -473,7 +473,7 @@ def test_an_envelope_with_an_unreadable_automation_id_is_unverified(
 ) -> None:
     # An empty element names an automation the lane cannot be; it must not be
     # read as "no id" and fall back to the body.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     envelope = _heartbeat_envelope(
         _automation_prompt("release-work", "operations")
@@ -492,7 +492,7 @@ def test_the_trigger_a_current_rollout_records_for_a_scheduled_turn_is_accepted(
     # rollout writes ``automation_heartbeat_scheduled`` for the same delivery.
     # Reading only the contract's spelling would report every real tick as
     # unverified.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -517,7 +517,7 @@ def test_the_trigger_a_current_rollout_records_for_a_scheduled_turn_is_accepted(
 def test_a_trigger_this_adapter_has_not_seen_is_unverified(tmp_path: Path) -> None:
     # A new host value could be a scheduled tick or could not. Reporting
     # unverified keeps the fault visible; guessing ``fresh`` would hide it.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -544,7 +544,7 @@ def test_the_recorded_trigger_still_rejects_a_manual_message(
 ) -> None:
     # Resuming acceptance of the recorded trigger must not reopen the manual
     # path: a composer turn with the same text stays unverified.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -568,7 +568,7 @@ def test_the_recorded_trigger_still_rejects_a_manual_message(
 def test_a_long_quiet_lane_stays_stale_without_delivery_evidence(tmp_path: Path) -> None:
     # A missed window is still a missed window: requiring evidence must not turn
     # a silent lane into an unverified one.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     _home, diagnosis = _proof(
         tmp_path, [_event(_ts(old), "task_complete")], now=old + timedelta(hours=3)
     )
@@ -597,7 +597,7 @@ def test_a_heartbeat_envelope_delivery_is_attributed_to_the_installed_prompt(
     # The host injects the installed body inside its envelope; comparing the
     # message text verbatim to the manifest prompt would leave every real
     # scheduled turn unverified and the check permanently amber.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -623,7 +623,7 @@ def test_a_delivered_prompt_survives_a_long_turn_ahead_of_it(tmp_path: Path) -> 
     # One heartbeat turn appends far more than a few dozen records: tool calls,
     # reasoning and token counts. A record-count bound would exhaust itself on
     # the newest turn and report a delivered lane as unverified forever.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     noisy = [
         _task_started(_ts(recent)),
@@ -649,7 +649,7 @@ def test_a_delivered_prompt_survives_a_long_turn_ahead_of_it(tmp_path: Path) -> 
 def test_a_prompt_matched_before_that_turn_does_not_prove_this_turn(tmp_path: Path) -> None:
     # The newest turn is what is in question. An earlier delivered prompt is
     # outside the window, so it cannot make the lane fresh now.
-    old = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    old = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     recent = old + timedelta(hours=3)
     _home, diagnosis = _proof(
         tmp_path,
@@ -670,7 +670,7 @@ def test_a_prompt_matched_before_that_turn_does_not_prove_this_turn(tmp_path: Pa
 
 def test_a_lane_without_a_cadence_is_unverified_not_healthy(tmp_path: Path) -> None:
     home = _CodexHome(tmp_path / ".codex")
-    observed = datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc)
+    observed = datetime(2026, 9, 25, 10, 0, tzinfo=UTC)
     home.thread("thread-lane", [_event(_ts(observed), "task_complete")])
     observers = {"codex-app": lambda ids: observe_codex_threads(ids, homes=[home.root])}
 
@@ -769,7 +769,7 @@ def test_an_unreadable_activation_record_does_not_read_fresh() -> None:
     def observe(thread_ids):
         return {
             thread_id: HostThreadActivity(
-                HostThreadState.IDLE, last_event_at=_ts(datetime.now(timezone.utc))
+                HostThreadState.IDLE, last_event_at=_ts(datetime.now(UTC))
             )
             for thread_id in thread_ids
         }
@@ -848,7 +848,7 @@ def test_a_duplicate_binding_stays_ambiguous_wherever_it_sits(duplicate_at: int)
     # The same 65 bindings, only moving the duplicate from position 2 to 65. The
     # lane has no single identity in either case, so neither may be measured as
     # a confirmed miss by the survivor that happened to fit the lane bound.
-    observed = _ts(datetime(2026, 9, 25, 10, 0, tzinfo=timezone.utc))
+    observed = _ts(datetime(2026, 9, 25, 10, 0, tzinfo=UTC))
 
     def observe(thread_ids):
         return {
@@ -860,7 +860,7 @@ def test_a_duplicate_binding_stays_ambiguous_wherever_it_sits(duplicate_at: int)
         [_wide_goal(duplicate_at)],
         observers={"codex-app": observe},
         expectations=_observers_and_expectations()[1],
-        now=datetime(2026, 9, 27, 10, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 27, 10, 0, tzinfo=UTC),
     )
 
     assert diagnosis["truncated"] is True
@@ -953,7 +953,7 @@ def test_a_bounded_scan_does_not_claim_a_fresh_verdict() -> None:
     def observe(thread_ids):
         return {
             thread_id: HostThreadActivity(
-                HostThreadState.IDLE, last_event_at=_ts(datetime.now(timezone.utc))
+                HostThreadState.IDLE, last_event_at=_ts(datetime.now(UTC))
             )
             for thread_id in thread_ids
         }
@@ -1150,7 +1150,7 @@ def test_doctor_reports_the_missed_window_from_the_real_automation_manifest(
 ) -> None:
     codex_home, runtime = isolated_doctor
     home = _CodexHome(codex_home)
-    old_tick = _ts(datetime.now(timezone.utc) - timedelta(days=3))
+    old_tick = _ts(datetime.now(UTC) - timedelta(days=3))
     home.thread("thread-lane", [_event(old_tick, "task_complete")])
     home.automation(
         "nightly", goal_id="release-work", agent_id="operations", target_thread_id="thread-lane"
@@ -1177,7 +1177,7 @@ def test_doctor_keeps_a_quiet_workspace_healthy(
     home = _CodexHome(codex_home)
     # A quiet workspace is a lane whose scheduled prompt was delivered inside
     # its window: the turn carries the installed automation's own text.
-    tick = datetime.now(timezone.utc)
+    tick = datetime.now(UTC)
     home.thread(
         "thread-lane",
         [
@@ -1207,7 +1207,7 @@ def test_a_lane_bound_to_a_non_app_surface_is_not_reported_as_unverified(
     # an optional check stops being read at all.
     codex_home, runtime = isolated_doctor
     home = _CodexHome(codex_home)
-    home.thread("thread-lane", [_event(_ts(datetime.now(timezone.utc)), "task_complete")])
+    home.thread("thread-lane", [_event(_ts(datetime.now(UTC)), "task_complete")])
     goal = {
         "id": "release-work",
         "coordination": {
@@ -1238,7 +1238,7 @@ def test_an_explicit_registry_is_what_the_delivery_check_reads(
     # workspace reads `registry_empty` instead of its silent lane.
     codex_home, runtime = isolated_doctor
     home = _CodexHome(codex_home)
-    old_tick = _ts(datetime.now(timezone.utc) - timedelta(days=3))
+    old_tick = _ts(datetime.now(UTC) - timedelta(days=3))
     home.thread("thread-lane", [_event(old_tick, "task_complete")])
     home.automation(
         "nightly", goal_id="release-work", agent_id="operations", target_thread_id="thread-lane"
@@ -1268,7 +1268,7 @@ def test_a_missing_default_registry_does_not_hide_the_explicit_one(
 ) -> None:
     codex_home, runtime = isolated_doctor
     home = _CodexHome(codex_home)
-    recent = _ts(datetime.now(timezone.utc))
+    recent = _ts(datetime.now(UTC))
     home.thread("thread-lane", [_event(recent, "task_complete")])
     home.automation(
         "nightly", goal_id="release-work", agent_id="operations", target_thread_id="thread-lane"
@@ -1315,7 +1315,7 @@ def test_the_publish_guard_withholds_labels_instead_of_failing_the_run(
     # withheld. An optional check must never abort `loopx doctor`.
     codex_home, runtime = isolated_doctor
     home = _CodexHome(codex_home)
-    old_tick = _ts(datetime.now(timezone.utc) - timedelta(days=3))
+    old_tick = _ts(datetime.now(UTC) - timedelta(days=3))
     home.thread("thread-lane", [_event(old_tick, "task_complete")])
     home.automation(
         "nightly", goal_id="release-work", agent_id="operations", target_thread_id="thread-lane"

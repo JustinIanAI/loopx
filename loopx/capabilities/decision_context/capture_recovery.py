@@ -11,7 +11,7 @@ import json
 import sqlite3
 from contextlib import closing, nullcontext
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -443,7 +443,7 @@ def recover_capture_source(
                     new_id,
                     source_id,
                     action.value,
-                    datetime.now(timezone.utc).isoformat(),
+                    datetime.now(UTC).isoformat(),
                     json.dumps(saved),
                     _hash(_scope(db, source_id)),
                     json.dumps(files),

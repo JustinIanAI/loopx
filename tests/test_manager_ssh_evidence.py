@@ -4,7 +4,7 @@ import json
 import subprocess
 import shlex
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 
 import pytest
@@ -329,7 +329,7 @@ def test_remote_exact_todo_preserves_the_selector_as_one_quoted_argument(remote)
 
 
 def test_delivery_lookback_can_explain_stale_goals_without_redating_outcomes(tmp_path):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = (now - timedelta(days=4)).isoformat()
     index = tmp_path / "goals" / "remote-goal" / "runs" / "index.jsonl"
     index.parent.mkdir(parents=True)
@@ -518,7 +518,7 @@ def test_registered_source_is_read_once_then_served_from_the_cache(tmp_path):
     assert second["sources"][0]["status"] == "cached"
     assert second["rows"] == first["rows"]
 
-    expired = datetime.now(timezone.utc) + timedelta(
+    expired = datetime.now(UTC) + timedelta(
         seconds=MANAGER_REMOTE_EVIDENCE_TTL_SECONDS + 1
     )
     third = remote_evidence(
@@ -557,7 +557,7 @@ def test_failed_source_read_is_typed_and_never_claims_no_progress(tmp_path):
         calls.append((argv, kwargs))
         return SimpleNamespace(returncode=255, stdout="")
 
-    later = datetime.now(timezone.utc) + timedelta(
+    later = datetime.now(UTC) + timedelta(
         seconds=MANAGER_REMOTE_EVIDENCE_TTL_SECONDS + 1
     )
     result = remote_evidence(
@@ -726,7 +726,7 @@ def test_the_single_dial_rotates_to_the_source_read_longest_ago(tmp_path):
     read_first, deferred_first = (row["status"] for row in first["sources"])
     assert {read_first, deferred_first} == {"read", "deferred_budget"}
 
-    expired = datetime.now(timezone.utc) + timedelta(
+    expired = datetime.now(UTC) + timedelta(
         seconds=MANAGER_REMOTE_EVIDENCE_TTL_SECONDS + 1
     )
     second = remote_evidence(

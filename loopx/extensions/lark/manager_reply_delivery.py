@@ -7,7 +7,7 @@ import json
 import os
 import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -196,7 +196,7 @@ def pending_delivery(
         for value in normalized_proposal_ids
     ):
         raise ValueError("manager delivery proposal ids are invalid")
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     return {
         "schema_version": SCHEMA_VERSION,
         "message_id": str(event.get("message_id") or ""),

@@ -1,6 +1,6 @@
 """Worker returns use the original Core-bound private App, including recovery."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 
 import pytest
@@ -207,7 +207,7 @@ def test_production_pump_returns_to_original_private_source_after_restart(privat
     provider.verify_replies = True
     # Reload the actual Chat store; the persisted attempt drives read-only recovery.
     recovered = ChatSessionStore(store.root.parent)
-    drain(sender.root, controller.registry_path, recovered, sender, now=datetime.now(timezone.utc) + timedelta(minutes=10))
+    drain(sender.root, controller.registry_path, recovered, sender, now=datetime.now(UTC) + timedelta(minutes=10))
     assert reply_status(sender.root, route)[0]["status"] == "delivered"
     assert len(replies) == 1
     returned = [r for r in recovered.messages(session["session_id"]) if r.get("origin") == "manager_followup"]
@@ -280,7 +280,7 @@ def test_scheduled_native_return_verifies_original_app_transcript(private_return
     state = reply_status(sender.root, route)[0]
     restarted = ChatSessionStore(store.root.parent)
     assert drain(sender.root, controller.registry_path, restarted, sender,
-                 now=datetime.now(timezone.utc) + timedelta(minutes=10)) == (1 if case == "revoked" else 0)
+                 now=datetime.now(UTC) + timedelta(minutes=10)) == (1 if case == "revoked" else 0)
     assert replies == [] and len(provider.calls) == provider_count
     messages = project_chat_return_deliveries(sender.root, session_id, restarted.messages(session_id), source_store=restarted)
     followups = [item for item in messages if item.get("origin") == "manager_followup"]
@@ -334,7 +334,7 @@ def test_partial_return_survives_saved_attempt_recovery_until_final_delivery(pri
     recovered = ChatSessionStore(store.root.parent)
     resumed_sender = LarkManagerReturnTransport(sender.server, sender.root)
     provider.verify_replies = True
-    clock = datetime.now(timezone.utc) + timedelta(minutes=10)
+    clock = datetime.now(UTC) + timedelta(minutes=10)
     if revoke_before_recovery:
         policy_path = _root(sender.root) / "policy.json"
         policy = policy_path.read_bytes()
@@ -551,7 +551,7 @@ def test_web_result_adopts_original_mirror_and_recovers_readback_without_send(
         return runner(args, cwd, timeout)
 
     monkeypatch.setattr(transport, "runner", unavailable)
-    clock = datetime.now(timezone.utc) + timedelta(minutes=10)
+    clock = datetime.now(UTC) + timedelta(minutes=10)
     drain(sender.root, runtime.registry_path, store, sender, now=clock)
     state = _read_json(_root(sender.root) / "replies" / route["request_id"] / "conclusion.delivery.json")
     assert state["status"] == "verification_required" and state["attempt"] == phase["attempt"]
@@ -630,7 +630,7 @@ def test_web_result_recovers_negative_question_link_with_plain_text_downgrade(we
         return runner(args, cwd, timeout)
 
     monkeypatch.setattr(transport, "runner", unavailable)
-    clock = datetime.now(timezone.utc) + timedelta(minutes=10)
+    clock = datetime.now(UTC) + timedelta(minutes=10)
     drain(sender.root, runtime.registry_path, store, sender, now=clock)
     state = _read_json(_root(sender.root) / "replies" / route["request_id"] / "conclusion.delivery.json")
     assert state["status"] == "verification_required" and state["attempt"] == phase["attempt"]
@@ -706,7 +706,7 @@ def test_web_result_keeps_unknown_or_revoked_mirror_without_duplicate_delivery(w
         transport.reconcile()
         drain(sender.root, registry, ChatSessionStore(store.root.parent),
               LarkManagerReturnTransport(sender.server, sender.root),
-              now=datetime.now(timezone.utc) + timedelta(minutes=minutes))
+              now=datetime.now(UTC) + timedelta(minutes=minutes))
     assert provider.writes == writes
     assert reply_status(sender.root, route)[0]["status"] != "delivered"
     assert len([item for item in store.messages(session["session_id"])
@@ -724,7 +724,7 @@ def test_web_result_identical_updates_keep_distinct_mirrors_and_final_scope(web_
         body = "Repeated original observation" if index < 2 else "Original installation independently verified"
         report(sender.root, route["goal_id"], route["agent_id"], route["request_id"], "conclusion", body,
                remaining_work=remainder if index < 2 else None, update_id=update)
-        clock = datetime.now(timezone.utc) + timedelta(minutes=10 * (index + 1))
+        clock = datetime.now(UTC) + timedelta(minutes=10 * (index + 1))
         drain(sender.root, runtime.registry_path, store, sender, now=clock)
         returned = [item for item in store.messages(session["session_id"])
                     if item.get("origin") == "manager_followup" and item["turn_id"] == turn["turn_id"]]
@@ -815,7 +815,7 @@ def test_worker_return_lost_response_does_not_republish_after_restart(private_re
     provider.verify_replies = True
     recovered = ChatSessionStore(store.root.parent)
     drain(sender.root, controller.registry_path, recovered, LarkManagerReturnTransport(sender.server, sender.root),
-          now=datetime.now(timezone.utc) + timedelta(hours=2))
+          now=datetime.now(UTC) + timedelta(hours=2))
     after = reply_status(sender.root, route)[0]
     assert after["status"] == ("delivered" if fault in recovers_ack or fault == "rate_limit" else "explicit_unverified")
     assert len(replies) == 1 and len(wire_calls) == (1 if fault in suppresses_replay else 2)
@@ -860,7 +860,7 @@ def test_worker_restart_between_preview_and_locator(private_return, interrupted_
     recovered = LarkManagerReturnTransport(sender.server, sender.root)
     for minutes in (120, 125):
         drain(sender.root, controller.registry_path, reopened, recovered,
-              now=datetime.now(timezone.utc) + timedelta(minutes=minutes))
+              now=datetime.now(UTC) + timedelta(minutes=minutes))
     final = reply_status(sender.root, route)[0]
     assert final["status"] == ("explicit_unverified" if accepted else "delivered")
     if accepted:
@@ -911,7 +911,7 @@ def test_upgrade_of_uncheckpointed_worker_preserves_original_return(private_retu
         assert reply_status(sender.root, route)[0]["status"] == "retry_pending"
     for minutes in (120, 125):
         drain(sender.root, controller.registry_path, recovered, sender,
-              now=datetime.now(timezone.utc) + timedelta(minutes=minutes))
+              now=datetime.now(UTC) + timedelta(minutes=minutes))
     state = reply_status(sender.root, route)[0]
     assert (state["status"], state["error"]) == ("explicit_unverified", "provider_locator_unavailable")
     assert len(replies) == int(accepted)
@@ -942,7 +942,7 @@ def test_fresh_return_resumes_when_binding_observation_recovers(private_return, 
     assert reply_status(sender.root, route)[0]["status"] in {"queued", "retry_pending"} and replies == []
     for minutes in (120, 125):
         drain(sender.root, controller.registry_path, store, composition,
-              now=datetime.now(timezone.utc) + timedelta(minutes=minutes))
+              now=datetime.now(UTC) + timedelta(minutes=minutes))
     assert reply_status(sender.root, route)[0]["status"] == "delivered" and len(replies) == 1
     assert len([m for m in store.messages(session["session_id"]) if m.get("origin") == "manager_followup"]) == 1
 
@@ -971,7 +971,7 @@ def test_fresh_return_resumes_when_binding_index_read_recovers(private_return, m
 
     for minutes in (120, 125):
         drain(sender.root, controller.registry_path, store, composition,
-              now=datetime.now(timezone.utc) + timedelta(minutes=minutes))
+              now=datetime.now(UTC) + timedelta(minutes=minutes))
     assert reply_status(sender.root, route)[0]["status"] == "delivered" and len(replies) == 1
     followups = [m for m in store.messages(session["session_id"]) if m.get("origin") == "manager_followup"]
     assert len(followups) == 1

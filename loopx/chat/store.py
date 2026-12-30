@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import os
 from pathlib import Path
 import threading
@@ -83,7 +83,7 @@ def public_chat_turn(turn: dict[str, Any] | None) -> dict[str, Any] | None:
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _session_recency_key(session: dict[str, object]) -> tuple[int, datetime, str]:
@@ -465,7 +465,7 @@ class ChatSessionStore(ChatTurnCompletionMixin, ChatEventStreamMixin, ChatIngres
                 return None
             for turn in self._settle_expired_queued_turns(
                 session_id,
-                now=datetime.now(timezone.utc),
+                now=datetime.now(UTC),
                 recover_mutations=True,
                 held_lock_paths=(session_path,),
             ):

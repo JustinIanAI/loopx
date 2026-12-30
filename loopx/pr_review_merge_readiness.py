@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -270,7 +270,7 @@ def build_pr_merge_readiness_packet(
     wait_for_ci: bool = True,
 ) -> dict[str, Any]:
     generated_at_text = _resolve("_now_iso")()
-    generated_at = _resolve("_parse_timestamp")(generated_at_text) or datetime.now(timezone.utc)
+    generated_at = _resolve("_parse_timestamp")(generated_at_text) or datetime.now(UTC)
     item = _resolve("_normalize_pr")(
         pull_request,
         reviewer_login=reviewer_login,

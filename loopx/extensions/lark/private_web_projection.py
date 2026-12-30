@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from functools import partial
 import hashlib
 import json
@@ -68,7 +68,7 @@ def _history_timestamp(value: Any) -> datetime:
     stamp = datetime.fromisoformat(value)
     if stamp.tzinfo is None:
         raise ValueError("unqualified history time")
-    return stamp.astimezone(timezone.utc)
+    return stamp.astimezone(UTC)
 
 
 class PrivateUnsupportedMediaHistory:
@@ -176,7 +176,7 @@ class PrivateUnsupportedMediaHistory:
                         or "turn_id" not in native or native["turn_id"] is not None):
                     continue
                 epoch = str(event.get("create_time") or "")
-                stamp = (datetime.fromtimestamp(int(epoch) / 1000, timezone.utc)
+                stamp = (datetime.fromtimestamp(int(epoch) / 1000, UTC)
                          if re.fullmatch(r"[0-9]{13}", epoch) else _history_timestamp(native.get("created_at")))
                 markers.append({"schema_version": CHAT_MESSAGE_SCHEMA_VERSION,
                     "message_id": f"lark.unsupported.{path.stem}", "turn_id": None, "role": "error", "origin": "lark",

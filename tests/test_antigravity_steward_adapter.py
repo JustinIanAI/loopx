@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from copy import deepcopy
 import json
 import subprocess
@@ -103,7 +103,7 @@ def language_server(monkeypatch):
                     for tier, number in (("high", 417), ("medium", 418), ("low", 419))])}
             elif method == "GetUserStatus":
                 from datetime import timedelta
-                reset = state.setdefault("quota_reset", (datetime.now(timezone.utc) + timedelta(days=7)).isoformat())
+                reset = state.setdefault("quota_reset", (datetime.now(UTC) + timedelta(days=7)).isoformat())
                 response = state["user_status_response"] if "user_status_response" in state else {
                     "userStatus": {"email": state.get("quota_account", "synthetic@invalid.example"),
                     "cascadeModelConfigData": {"clientModelConfigs": [{
@@ -155,7 +155,7 @@ def language_server(monkeypatch):
                 ):
                     inputs_list[-1].setdefault("steered", []).append({
                         "text": body["items"][0]["text"],
-                        "created_at": datetime.now(timezone.utc).isoformat(),
+                        "created_at": datetime.now(UTC).isoformat(),
                     })
                     state.setdefault("steered_events", []).append(body["items"][0]["text"])
                     steered_event = state.get("steered_event")
@@ -165,7 +165,7 @@ def language_server(monkeypatch):
                     state["sent_count"] += 1
                     inputs_list.append({
                         "text": body["items"][0]["text"],
-                        "created_at": datetime.now(timezone.utc).isoformat(),
+                        "created_at": datetime.now(UTC).isoformat(),
                         "steered": [],
                     })
                     state["active"] = True
@@ -1222,7 +1222,7 @@ def test_capacity_observation_matches_model_or_alias_without_model_id(tmp_path, 
             "plannerResponse": {"response": "Carbon answer", "stopReason": "STOP_REASON_STOP_PATTERN"},
         },
     ]
-    reset = (datetime.now(timezone.utc) + timedelta(days=3)).isoformat()
+    reset = (datetime.now(UTC) + timedelta(days=3)).isoformat()
     language_server["user_status_response"] = {
         "userStatus": {
             "email": "synthetic@invalid.example",
@@ -1276,7 +1276,7 @@ def test_antigravity_endpoint_model_capacity_resolves_short_aliases_and_rejects_
 ) -> None:
     from datetime import timedelta
 
-    reset = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    reset = (datetime.now(UTC) + timedelta(days=7)).isoformat()
     language_server["user_status_response"] = {
         "userStatus": {
             "email": "synthetic@invalid.example",

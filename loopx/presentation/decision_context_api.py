@@ -1,7 +1,7 @@
 """Loopback-only, transient UI adapter to the existing Decision Context owner."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 from urllib.parse import urlparse
 
@@ -64,7 +64,7 @@ class DecisionContextRequestMixin:
                 query=body["query"],
                 # The private query never becomes the public receipt summary.
                 query_summary="Decision evidence requested in the local workspace",
-                observed_at=datetime.now(timezone.utc).isoformat(),
+                observed_at=datetime.now(UTC).isoformat(),
                 max_results=body.get("max_results"),
                 runtime_root=self.server.runtime_root,
             ))

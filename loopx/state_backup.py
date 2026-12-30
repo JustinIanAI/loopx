@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import errno
 import hashlib
 import io
@@ -41,7 +41,7 @@ STAT_FIELDS = ("paths", "files", "directories", "symlinks", "bytes")
 
 
 def _utc_timestamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
 
 
 def _codex_home() -> Path:
@@ -500,7 +500,7 @@ def build_state_backup_plan(
         else resolved_project / ".loopx/registry.json"
     )
     source_snapshots: dict[Path, bytes | None] = {}
-    discovery_started_at = datetime.now(timezone.utc).isoformat()
+    discovery_started_at = datetime.now(UTC).isoformat()
     targets, missing, warnings, registry_discovery = _discover_targets(
         project=resolved_project,
         runtime_root=resolved_runtime_root,
@@ -513,7 +513,7 @@ def build_state_backup_plan(
     )
     registry_discovery["source_capture"] = {
         "started_at": discovery_started_at,
-        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(UTC).isoformat(),
         "source_revisions": _source_revisions(source_snapshots, targets),
     }
     total_stats = _sum_target_stats(targets)
@@ -524,7 +524,7 @@ def build_state_backup_plan(
         "mode": "state_backup",
         "dry_run": True,
         "execute_requested": False,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "backup_id": resolved_backup_id,
         "project": str(resolved_project),
         "runtime_root": str(resolved_runtime_root),
@@ -596,7 +596,7 @@ def build_scoped_state_backup_plan(
     return {
         "ok": True, "schema_version": STATE_BACKUP_SCHEMA_VERSION,
         "backup_profile": backup_profile, "mode": "state_backup", "dry_run": True,
-        "execute_requested": False, "created_at": datetime.now(timezone.utc).isoformat(),
+        "execute_requested": False, "created_at": datetime.now(UTC).isoformat(),
         "backup_id": backup_id, "project": str(resolved_project),
         "runtime_root": str(resolved_runtime_root),
         "configuration_source_registry": str(registry_path),
@@ -862,7 +862,7 @@ def execute_state_backup_plan(payload: dict[str, Any]) -> dict[str, Any]:
                 verify_configuration_backup,
             )
             source_snapshots: dict[Path, bytes | None] = {}
-            configuration_started_at = datetime.now(timezone.utc).isoformat()
+            configuration_started_at = datetime.now(UTC).isoformat()
             configuration = capture_configuration_backup(
                 registry_path=Path(payload["configuration_source_registry"]),
                 runtime_root=Path(payload["runtime_root"]),
@@ -872,7 +872,7 @@ def execute_state_backup_plan(payload: dict[str, Any]) -> dict[str, Any]:
             if tar.record_file_members:
                 updated["execution"]["configuration_capture"] = {
                     "started_at": configuration_started_at,
-                    "completed_at": datetime.now(timezone.utc).isoformat(),
+                    "completed_at": datetime.now(UTC).isoformat(),
                     "source_revisions": _copied_source_witnesses(
                         _source_revisions(source_snapshots, included), tar.file_members,
                         tar.getmembers(), source_kind="configuration"),
@@ -918,7 +918,7 @@ def execute_state_backup_plan(payload: dict[str, Any]) -> dict[str, Any]:
             manifest_bytes = json.dumps(updated, ensure_ascii=False, indent=2).encode("utf-8")
             info = tarfile.TarInfo("manifest.json")
             info.size = len(manifest_bytes)
-            info.mtime = int(datetime.now(timezone.utc).timestamp())
+            info.mtime = int(datetime.now(UTC).timestamp())
             tar.addfile(info, io.BytesIO(manifest_bytes))
 
         execution = dict(updated["execution"])

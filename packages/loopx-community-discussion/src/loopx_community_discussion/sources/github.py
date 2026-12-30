@@ -166,7 +166,7 @@ def _min_remaining(current: int | None, raw: str | None) -> int | None:
 
 
 def collect_github(owner: str, repo: str, days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    since = (dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rate_bucket: dict[str, Any] = {"rate_limit_remaining": None}
     warnings: list[str] = []
     facts: list[dict[str, Any]] = []

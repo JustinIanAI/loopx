@@ -7,7 +7,7 @@ import inspect
 import json
 from collections.abc import Callable, Mapping
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from functools import wraps
 from pathlib import Path
@@ -384,7 +384,7 @@ def provider_idempotency_key(receipt: str) -> str:
 
 
 def now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def parse_time(value: object) -> datetime | None:
@@ -392,7 +392,7 @@ def parse_time(value: object) -> datetime | None:
         parsed = datetime.fromisoformat(str(value or ""))
     except ValueError:
         return None
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def operation_packet(

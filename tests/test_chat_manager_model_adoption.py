@@ -28,6 +28,7 @@ from loopx.chat.manager import (
 from loopx.chat.runtime import ChatRuntimeController, CodexAppServerAdapter
 from loopx.chat.store import ChatSessionStore
 from loopx.extensions.lark.conversation_identity import identity_ref
+from datetime import UTC
 
 
 def configure(root, *, model, effort, endpoint="codex", policy="preferred", endpoint_models=None):
@@ -762,7 +763,7 @@ def test_manager_session_model_allocation_ignores_partial_pre_v0_record(conversa
 
 def test_codex_primary_flexible_quota_route_selects_carbon_and_restores_codex(conversation, monkeypatch):
     import sys
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import ModuleType
     from loopx.capabilities.native_chat.antigravity_adapter import AntigravityAdapter
     from loopx.chat.manager import manager_session_quota_route
@@ -807,7 +808,7 @@ def test_codex_primary_flexible_quota_route_selects_carbon_and_restores_codex(co
             "model_id": model_id,
             "execution_id": "probe-1",
             "remaining_fraction": 0.99,
-            "reset_time": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            "reset_time": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
             "quota_exhausted": False,
             "normal_completion": True,
         }),
@@ -904,7 +905,7 @@ def test_codex_primary_flexible_quota_route_selects_carbon_and_restores_codex(co
 
 def test_codex_to_antigravity_failover_resolves_short_alias_endpoint_model(conversation, monkeypatch):
     import sys
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import ModuleType
     from loopx.capabilities.native_chat import antigravity_adapter
     from loopx.chat.manager import manager_session_quota_route
@@ -940,7 +941,7 @@ def test_codex_to_antigravity_failover_resolves_short_alias_endpoint_model(conve
         {"agent_id": "codex", "available": True},
         {"agent_id": "antigravity", "available": True},
     ])
-    reset = (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()
+    reset = (datetime.now(UTC) + timedelta(days=1)).isoformat()
     monkeypatch.setattr(
         antigravity_adapter,
         "discover_antigravity_language_server",
@@ -1010,7 +1011,7 @@ def test_antigravity_primary_switch_probes_configured_model_and_clears_stale_arg
     conversation, monkeypatch,
 ):
     import sys
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import ModuleType
     from loopx.capabilities.native_chat.antigravity_adapter import AntigravityAdapter
     from loopx.chat.manager import manager_session_quota_route
@@ -1072,7 +1073,7 @@ def test_antigravity_primary_switch_probes_configured_model_and_clears_stale_arg
             "model_id": model_id,
             "account_ref": "a" * 64,
             "remaining_fraction": 0.85,
-            "reset_time": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            "reset_time": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
             "observed_at": 1767225500.0,
             "quota_exhausted": True,
             "normal_completion": False,
@@ -1088,7 +1089,7 @@ def test_antigravity_primary_switch_probes_configured_model_and_clears_stale_arg
             "model_id": model_id,
             "execution_id": "probe-carbon",
             "remaining_fraction": 0.92,
-            "reset_time": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            "reset_time": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
             "quota_exhausted": False,
             "normal_completion": True,
         }
@@ -1161,7 +1162,7 @@ def test_antigravity_primary_switch_probes_configured_model_and_clears_stale_arg
 def test_live_carbon_alias_session_reads_configured_effort_quota(conversation, monkeypatch):
     """A live Carbon-medium session configured as the carbon alias must not be judged on Carbon-high."""
     import sys
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import ModuleType
     from loopx.capabilities.native_chat.antigravity_adapter import AntigravityAdapter
     from loopx.capabilities.native_chat.antigravity_discovery import (
@@ -1220,7 +1221,7 @@ def test_live_carbon_alias_session_reads_configured_effort_quota(conversation, m
             "model_id": canonical,
             "account_ref": "a" * 64,
             "remaining_fraction": 0.0 if exhausted else 0.81,
-            "reset_time": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat(),
+            "reset_time": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
             "observed_at": 1767225500.0,
             "quota_exhausted": exhausted,
             "normal_completion": not exhausted,

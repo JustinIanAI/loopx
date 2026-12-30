@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 import sys
 
@@ -20,7 +20,7 @@ from loopx_finance_execution.transient_retry import (  # noqa: E402
 )
 
 
-NOW = datetime(2026, 10, 17, 4, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 10, 17, 4, 0, tzinfo=UTC)
 POLICY = RetryPolicy()
 
 

@@ -14,6 +14,7 @@ from tests.capabilities.test_managed_turn_operator_inbox import _deliver, _worke
 from tests.control_plane.test_managed_turn_oar_agy import _FakeOarClient, _install_fake_cli
 from tests.test_native_steward_private import finish, steward as steward
 from tests.test_native_steward_turn_host import cli
+from datetime import UTC
 
 
 def _source(steward, tmp_path, monkeypatch, provider, *, delivery=True):
@@ -1152,7 +1153,7 @@ def test_restart_retry_respects_durable_stop_after_handoff(steward, tmp_path, mo
 def test_receiver_quota_retry_honors_legacy_reset_at_managed_admission(steward, tmp_path, monkeypatch, provider):
     """After handoff, a retry of a selection must honor the same reset as the first attempt."""
     from dataclasses import replace
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from loopx.capabilities.native_chat import managed_retry as retry
     from loopx.capabilities.turn_start import attach_turn_start_effects
@@ -1173,7 +1174,7 @@ def test_receiver_quota_retry_honors_legacy_reset_at_managed_admission(steward, 
         sid, client_turn_id="managed." + op, message="advance", display_message="Advance",
         origin="native_loopx", loopx_execution=True, automatic_continuation=True, loopx_request=request,
     ).turn
-    completed = datetime(2026, 1, 15, 10, tzinfo=timezone.utc)
+    completed = datetime(2026, 1, 15, 10, tzinfo=UTC)
     native = {
         "ok": False, "schema_version": "loopx_turn_execution_v0", "mode": "run_once",
         "effects": {"host_invoked": True, "state_written": False, "scheduler_acknowledged": False, "quota_spent": False},
@@ -1655,7 +1656,7 @@ def test_unlisted_handoff_after_unstarted_review(steward, tmp_path, monkeypatch,
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_choice_before_selection_uses_same_backoff_as_bound_work(steward, tmp_path, monkeypatch, provider):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from loopx.capabilities.native_chat import managed_retry as retry
     from loopx.capabilities.native_chat.managed_goal_continuation import _next_advancement
@@ -1673,7 +1674,7 @@ def test_choice_before_selection_uses_same_backoff_as_bound_work(steward, tmp_pa
         sid, client_turn_id="managed." + slot, message="advance", display_message="Advance",
         origin="native_loopx", loopx_execution=True, automatic_continuation=True, loopx_request=request,
     ).turn
-    completed = datetime(2026, 1, 15, 10, tzinfo=timezone.utc)
+    completed = datetime(2026, 1, 15, 10, tzinfo=UTC)
     effects = dict(host_invoked=False, state_written=False, quota_spent=False, scheduler_acknowledged=False)
     native = dict(ok=False, schema_version="loopx_turn_execution_v0", mode="run_once",
                   effects=effects, effects_scope="current_invocation")

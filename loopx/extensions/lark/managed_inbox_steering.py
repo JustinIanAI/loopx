@@ -21,7 +21,7 @@ import shlex
 import shutil
 import time
 from collections.abc import Iterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -689,7 +689,7 @@ def steer_running_inbox(
         return
 
     started = datetime.fromisoformat(str(turn["started_at"]).replace("Z", "+00:00"))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     complete = True
     for _, (route, registry, runtime, goal, project, target) in route_targets:
@@ -1467,7 +1467,7 @@ def finalize_managed_inbox_mention_turn(
                 if acknowledged:
                     _clear_pending_grant(config, message_id)
                 entry.update(
-                    delivered_at=datetime.now(timezone.utc).isoformat(),
+                    delivered_at=datetime.now(UTC).isoformat(),
                     source_acknowledged=acknowledged, reaction_cleanup_verified=cleanup_ok,
                 )
                 if acknowledged:

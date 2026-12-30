@@ -11,7 +11,7 @@ from collections import Counter
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -727,7 +727,7 @@ def build_goal_portfolio(
         raise ValueError("include_goal_lifecycle must be a boolean")
     if type(include_goal_instance_id) is not bool:
         raise ValueError("include_goal_instance_id must be a boolean")
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if now.tzinfo is None:
         raise ValueError("collection time must include a timezone")
     try:
@@ -866,7 +866,7 @@ def build_goal_portfolio(
         "ok": True,
         "schema_version": "goal_portfolio_v0",
         "collected_at": now.isoformat(),
-        "collection_completed_at": datetime.now(timezone.utc).isoformat(),
+        "collection_completed_at": datetime.now(UTC).isoformat(),
         "inventory_revision": "sha256:" + hashlib.sha256(registry_bytes).hexdigest(),
         **(
             {"inventory_semantic_revision": semantic_revision}

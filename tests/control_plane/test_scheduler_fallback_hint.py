@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -149,7 +149,7 @@ def test_apply_needed_without_automation_id_projects_deterministic_fallback() ->
 
 
 def test_settled_cadence_omits_fallback_hint(tmp_path: Path) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     first = _hint(_active_decision(), automation_id="loopx")
     applied_rrule = first["app_automation"]["recommended_rrule"]
     settled = _ack_state(

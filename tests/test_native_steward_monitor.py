@@ -1,6 +1,6 @@
 """Actual native Todo/deadline/Chat worker/poll path; no model is needed to observe."""
 from contextlib import closing
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import time
 
 import pytest
@@ -31,7 +31,7 @@ def local_watch(steward, tmp_path, monkeypatch, provider="sqlite"):
         "--action-kind", "local_runtime_observe", "--continuation-policy", "same_agent_non_delivery",
         "--required-capability", "filesystem", "--target-key", "managed-session-watch." + session["session_id"],
         "--watch-only", "--cadence", "30m", "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat(), "--execute")
+        (datetime.now(UTC) - timedelta(seconds=2)).isoformat(), "--execute")
     return service, session, actor, added["todo_id"], capture
 
 
@@ -114,7 +114,7 @@ def test_local_managed_watch_uses_existing_idle_worker_without_private_binding(s
     assert native["monitor"]["observed_task_count"] >= 1  # unrelated P1 validation work remains runnable
     after = local_watch_row(runtime, actor, todo_id)
     assert after["result_hash"] == native["monitor"]["result_hash"]
-    assert datetime.fromisoformat(after["next_due_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
+    assert datetime.fromisoformat(after["next_due_at"].replace("Z", "+00:00")) > datetime.now(UTC)
     assert store.messages(session["session_id"])[:len(history)] == history
     assert capture.read_bytes() == before and spent_slots(StewardMonitor(runtime), actor) == quota
     assert len(turns) == 1 and not pump_steward_monitors(runtime)
@@ -216,7 +216,7 @@ def test_local_native_watch_denials_keep_original_deadline_and_invoke_no_model(s
     service, session, actor, todo_id, capture = local_watch(steward, tmp_path, monkeypatch)
     store, runtime, *_ = steward
     if fault in {"not_due", "paused", "wrong_session", "not_watch"}:
-        changes = {"not_due": ["--next-due-at", (datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()],
+        changes = {"not_due": ["--next-due-at", (datetime.now(UTC)+timedelta(hours=1)).isoformat()],
             "paused": ["--status", "blocked", "--clear-resume-when"],
             "wrong_session": ["--target-key", "managed-session-watch." + "0"*32],
             "not_watch": ["--action-kind", "different_source"]}[fault]
@@ -322,7 +322,7 @@ def test_due_native_monitor_uses_original_worker_and_once_only_native_poll(stewa
     assert native["status"] == "observed" and native["model_invoked"] is False and native["quota_spent"] is False
     after = monitor.current(actor)
     assert after["result_hash"] == native["monitor"]["result_hash"]
-    assert datetime.fromisoformat(after["next_due_at"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
+    assert datetime.fromisoformat(after["next_due_at"].replace("Z", "+00:00")) > datetime.now(UTC)
     assert capture.read_bytes() == before  # no resume/start/inject/model call
     assert not pump_steward_monitors(runtime)
     # A fresh host object reads the native deadline, not a shadow timer file.
@@ -640,7 +640,7 @@ def test_restart_before_observation_recovers_the_original_due_watch_once(
     assert len([row for row in rows if row.get("classification") == "quota_monitor_poll"
         and row.get("turn_instance_id") == retained["loopx_request"]["turn_instance_id"]]) == 1
     wait_for_next_observation_tick(after)
-    edit_local_watch(runtime, actor, todo_id, "--next-due-at", (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat())
+    edit_local_watch(runtime, actor, todo_id, "--next-due-at", (datetime.now(UTC) - timedelta(seconds=2)).isoformat())
     following = pump_steward_monitors(runtime)
     assert len(following) == 1
     next_observation = finish(runtime, following[0])
@@ -902,7 +902,7 @@ def test_rejected_poll_reuses_the_due_watch_after_release(steward, tmp_path, mon
     if chained:
         assert failed["loopx_request"]["monitor_restart_recovery"]["original_turn_id"] == outage["turn_id"]
         assert not wake()
-        store.update_turn(sid, tid, completed_at=(datetime.now(timezone.utc) - timedelta(minutes=6)).isoformat())
+        store.update_turn(sid, tid, completed_at=(datetime.now(UTC) - timedelta(minutes=6)).isoformat())
     retained = store.load_turn(sid, tid)
     recovered, = wake()
     request = recovered["loopx_request"]
@@ -938,7 +938,7 @@ def test_transient_zero_effect_monitor_failures_recover_once(
     _, actor, monitor = prepared(steward, tmp_path, monkeypatch, "sqlite")
     default_watch = monitor.current(actor)
     todo_id = default_watch["todo_id"]
-    due = (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat()
+    due = (datetime.now(UTC) - timedelta(seconds=2)).isoformat()
     edit_local_watch(runtime, actor, todo_id, "--next-due-at", due)
     with monkeypatch.context() as paused:
         paused.setattr(runtime, "_start_accepted_turn_worker", lambda **_kw: True)
@@ -993,7 +993,7 @@ def test_configure_rejects_malformed_plan_todo_and_preserves_due_open_watch(
     _, runtime, _, _, binding, _, _ = steward
     _, actor, monitor = prepared(steward, tmp_path, monkeypatch, provider)
     todo_id = monitor.current(actor)["todo_id"]
-    due = (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat()
+    due = (datetime.now(UTC) - timedelta(seconds=2)).isoformat()
     edit_local_watch(runtime, actor, todo_id, "--next-due-at", due)
     assert local_watch_row(runtime, actor, todo_id)["next_due_at"] == due
     assert [row["todo_id"] for row in monitor.due_monitors(actor)] == [todo_id]
@@ -1241,7 +1241,7 @@ def test_real_archive_blocks_steward_self_heal_while_preserving_prefix_and_lifec
     coord_root = runtime.coordination_runtime_root
     managed = StewardManagedMode(runtime, runtime.project_contexts.conversation_bindings)
 
-    future_due = (datetime.now(timezone.utc) + timedelta(minutes=30)).isoformat()
+    future_due = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
     for watch in monitor.todos(actor):
         edit_local_watch(runtime, actor, watch["todo_id"], "--next-due-at", future_due)
 

@@ -9,7 +9,7 @@ the original Core operation and consumption receipt and the venue attempt.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from decimal import Context, Decimal, InvalidOperation
 from typing import Any
 
@@ -93,7 +93,7 @@ def _time(value: object, name: str) -> datetime:
     result = datetime.fromisoformat(value.replace("Z", "+00:00"))
     if result.tzinfo is None or result.utcoffset() is None:
         raise ValueError(f"{name} requires an aware timestamp")
-    return result.astimezone(timezone.utc)
+    return result.astimezone(UTC)
 
 
 def _order(value: object, schema: str) -> dict[str, Any]:

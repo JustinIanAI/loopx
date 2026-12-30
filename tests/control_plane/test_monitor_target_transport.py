@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 
 import pytest
@@ -170,7 +170,7 @@ def test_original_schedule_and_wait_fields_still_control_due(tmp_path, monkeypat
     source = [_monitor(**overrides)]
     monkeypatch.setattr(monitor_poll_writeback, "read_canonical_todos_if_promoted",
                         lambda **_: {"todos": source})
-    monkeypatch.setattr(monitor_todo, "now_utc", lambda: datetime(2030, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(monitor_todo, "now_utc", lambda: datetime(2030, 1, 1, tzinfo=UTC))
     assert resolve_due_monitor_candidate(registry_path=tmp_path / "registry.json",
         runtime_root=tmp_path, goal_id=GOAL_ID, todo_id="todo_transport_watch", target_key=None) == {}
 

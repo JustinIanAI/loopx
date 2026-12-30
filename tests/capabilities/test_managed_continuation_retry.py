@@ -1,7 +1,7 @@
 """A shared Goal launch may wait for a sibling. A lost start reply is never a retry permit."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from types import SimpleNamespace
@@ -23,7 +23,7 @@ from loopx.hosts.codex_rollout_file import codex_thread_idle_during
 def test_codex_idle_requires_original_rollout_no_start_in_failure_window(tmp_path, monkeypatch, terminal):
     path = tmp_path / "native.jsonl"
     thread = "native"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     monkeypatch.setattr(codex_app_thread_activity, "indexed_active_codex_rollout", lambda *_: path)
 
     def record(seconds, kind, **fields):
@@ -56,7 +56,7 @@ def test_codex_idle_requires_original_rollout_no_start_in_failure_window(tmp_pat
 def test_long_codex_session_checks_the_whole_failure_window(tmp_path, monkeypatch):
     path = tmp_path / "long.jsonl"
     monkeypatch.setattr(codex_app_thread_activity, "indexed_active_codex_rollout", lambda *_: path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     def record(offset, kind, **payload):
         return json.dumps({"timestamp": (now + timedelta(seconds=offset)).isoformat(),
@@ -117,7 +117,7 @@ def test_only_shared_launch_resources_stagger(monkeypatch, tmp_path):
     assert [t["session_id"] for t in pump.pump_managed_session_monitors(runtime)] == ["a", "b"]
     rows[0]["active_turn_id"] = "starting"
     runtime.store.load_turn.return_value = {"origin": "native_loopx", "status": "starting",
-                                            "created_at": datetime.now(timezone.utc).isoformat()}
+                                            "created_at": datetime.now(UTC).isoformat()}
     assert not pump.pump_managed_session_monitors(runtime)
     runtime.store.load_turn.return_value["upstream_turn_id"] = "connected"
     assert pump.pump_managed_session_monitors(runtime) == [{"session_id": "c"}]
@@ -125,7 +125,7 @@ def test_only_shared_launch_resources_stagger(monkeypatch, tmp_path):
 
 def test_stagger_unknown_directory_until_start_and_leave_other_goals_alone(monkeypatch):
     runtime, rows = _managed_poll(monkeypatch, [("first", "a"), ("first", "b"), ("second", "c")])
-    store, now = runtime.store, datetime.now(timezone.utc)
+    store, now = runtime.store, datetime.now(UTC)
     assert [t["session_id"] for t in pump.pump_managed_session_monitors(runtime)] == ["a", "c"]
     assert continuation.continuation_status(runtime, rows[1])["state"] == "checking"
     rows[0]["active_turn_id"] = "accepted"
@@ -151,7 +151,7 @@ def test_deferred_order_survives_the_minute_boundary_and_fast_rewake(monkeypatch
     clock = [0.0]
     monkeypatch.setattr(pump, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     runtime.store.load_turn.return_value = {
-        "status": "starting", "origin": "native_loopx", "created_at": datetime.now(timezone.utc).isoformat(),
+        "status": "starting", "origin": "native_loopx", "created_at": datetime.now(UTC).isoformat(),
     }
     finished = {"status": "completed", "client_turn_id": "managed.advancement.example",
                 "_automatic_continuation": True, "response": {"native_loopx": {
@@ -192,14 +192,14 @@ def test_deferred_sibling_uses_first_free_tick_without_repeating_other_lanes(mon
 
     monkeypatch.setattr(continuation, "advance_idle_session", advance)
     tick = pump.pump_managed_session_monitors
-    future = int(datetime.now(timezone.utc).timestamp() * 1000) + 43200000
+    future = int(datetime.now(UTC).timestamp() * 1000) + 43200000
     if outcome == "scheduled":
         continuation.record_check(runtime, "second", "scheduled", next_eligible_at_ms=future)
     assert tick(runtime) == [{"session_id": "first"}]
     if outcome == "scheduled":
         assert continuation.continuation_status(runtime, rows[1])["next_eligible_at_ms"] == future
     rows[0]["active_turn_id"] = "accepted"
-    turn = {"status": "starting", "origin": "native_loopx", "created_at": datetime.now(timezone.utc).isoformat()}
+    turn = {"status": "starting", "origin": "native_loopx", "created_at": datetime.now(UTC).isoformat()}
     store.load_turn.return_value = turn
     clock[0] += 1
     assert not tick(runtime) and not tick(runtime) and attempts == ["first"]
@@ -740,7 +740,7 @@ def test_unbound_choice_quota_exhausted_with_local_hook_observation_recovers(suf
     admit, base_op, op, session, goal, request, prior, native = _unbound_choice_fixture(
         suffix=suffix, error_code="quota_exhausted", local_hook_write=True,
     )
-    now_ms = int(datetime(2026, 12, 24, 17, 0, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    now_ms = int(datetime(2026, 12, 24, 17, 0, 0, tzinfo=UTC).timestamp() * 1000)
     res = admit("collaboration.session.managed_turn.admit", {
         "session": session, "goal": goal, "goal_active": True, "queued_turn_count": 0, "request": request,
         "continuation_retry": {
@@ -788,7 +788,7 @@ def test_stale_selection_requires_unbound_offer_and_exact_trace_for_delayed_retr
         suffix=".precommit-retry", error_code="quota_canonical_source_changed", local_hook_write=False,
     )
     native["agent_selection"]["todo_id"] = "todo_alpha"
-    early = int(datetime(2026, 12, 24, 16, 1, tzinfo=timezone.utc).timestamp() * 1000)
+    early = int(datetime(2026, 12, 24, 16, 1, tzinfo=UTC).timestamp() * 1000)
 
     def check(**facts):
         return admit("collaboration.session.managed_turn.admit", {
@@ -824,7 +824,7 @@ def test_unbound_choice_selection_rejected_recovers_with_backoff_and_fails_close
         rejected_todo_id="todo_hallucinated",
     )
     # Before 120s backoff (attempt 2): deferred with next_eligible_at_ms.
-    early_ms = int(datetime(2026, 12, 24, 16, 1, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    early_ms = int(datetime(2026, 12, 24, 16, 1, 0, tzinfo=UTC).timestamp() * 1000)
     early = admit("collaboration.session.managed_turn.admit", {
         "session": session, "goal": goal, "goal_active": True, "queued_turn_count": 0, "request": request,
         "continuation_retry": {
@@ -835,7 +835,7 @@ def test_unbound_choice_selection_rejected_recovers_with_backoff_and_fails_close
     assert early["next_eligible_at_ms"] > early_ms
 
     # After backoff: admitted as .quota-retry.1.
-    due_ms = int(datetime(2026, 12, 24, 16, 5, 0, tzinfo=timezone.utc).timestamp() * 1000)
+    due_ms = int(datetime(2026, 12, 24, 16, 5, 0, tzinfo=UTC).timestamp() * 1000)
     due = admit("collaboration.session.managed_turn.admit", {
         "session": session, "goal": goal, "goal_active": True, "queued_turn_count": 0, "request": request,
         "continuation_retry": {
@@ -1062,7 +1062,7 @@ def test_quota_recovery_distinguishes_partial_observation_from_uncertain_effects
     hook.update(status="partial", error_code="dependency_observation_unavailable", agent_read_required=False)
     hook["readback"].update(degraded=True, results=[{"private": "omit"}])
 
-    now_ms = int(datetime(2026, 12, 25, tzinfo=timezone.utc).timestamp() * 1000)
+    now_ms = int(datetime(2026, 12, 25, tzinfo=UTC).timestamp() * 1000)
 
     def retry(**changes):
         event = managed_retry._retry_result(native)

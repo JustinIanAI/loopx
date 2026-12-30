@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from typing import Any
 
@@ -117,7 +117,7 @@ def attach_host_thread_activity(
         host_surface: observers[host_surface](sorted(thread_ids))
         for host_surface, thread_ids in requested.items()
     }
-    observed_at = (now or datetime.now(timezone.utc)).isoformat()
+    observed_at = (now or datetime.now(UTC)).isoformat()
     for goal, bindings in bindings_by_goal:
         if not bindings:
             continue
@@ -263,8 +263,8 @@ def _parse_observation_time(value: str | None) -> datetime | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
+    return parsed.astimezone(UTC)
 
 
 def build_host_delivery_window(
@@ -306,7 +306,7 @@ def build_host_delivery_window(
             source=expectation.source,
         )
     window_minutes = expectation.expected_interval_minutes * tolerance
-    reference = now or datetime.now(timezone.utc)
+    reference = now or datetime.now(UTC)
     age_seconds = int((reference - observed).total_seconds()) if observed <= reference else None
     evidence = _parse_observation_time(delivered_at) if require_evidence else None
     evidenced = (

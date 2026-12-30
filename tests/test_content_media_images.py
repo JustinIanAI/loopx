@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import http.client
 import importlib.util
@@ -68,7 +68,7 @@ def brief():
         "watermark": True,
         "quote": {
             "cny_per_image": 0.3,
-            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checked_at": datetime.now(UTC).isoformat(),
             "source_url": "https://ark.volcengine.com/docs/model-pricing",
             "max_estimated_cny": 0.4,
         },

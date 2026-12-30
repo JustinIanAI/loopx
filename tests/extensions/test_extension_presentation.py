@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
@@ -452,7 +452,7 @@ def test_active_presentation_surfaces_project_empty_ready_and_review_due(
 
     empty = collect_active_extension_presentation_surfaces(
         state_file=state_file,
-        now=datetime(2026, 1, 20, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 20, tzinfo=UTC),
     )
     assert empty["count"] == 1
     assert empty["empty_count"] == 1
@@ -469,7 +469,7 @@ def test_active_presentation_surfaces_project_empty_ready_and_review_due(
     persisted = json.loads(projection_file.read_text(encoding="utf-8"))
     ready = collect_active_extension_presentation_surfaces(
         state_file=state_file,
-        now=datetime(2026, 1, 20, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 20, tzinfo=UTC),
     )
     assert ready["ready_count"] == 1
     assert ready["items"][0]["state"] == "ready"
@@ -485,7 +485,7 @@ def test_active_presentation_surfaces_project_empty_ready_and_review_due(
 
     review_due = collect_active_extension_presentation_surfaces(
         state_file=state_file,
-        now=datetime(2026, 2, 16, tzinfo=timezone.utc),
+        now=datetime(2026, 2, 16, tzinfo=UTC),
     )
     assert review_due["review_due_count"] == 1
     assert review_due["items"][0]["state"] == "review_due"
@@ -517,7 +517,7 @@ def test_active_presentation_surfaces_hide_disabled_or_stale_extension(
     )
     assert collect_active_extension_presentation_surfaces(
         state_file=state_file,
-        now=datetime(2026, 1, 20, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 20, tzinfo=UTC),
     )["ready_count"] == 1
 
     provider = tmp_path / "provider"

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -217,7 +217,7 @@ def test_monitor_retry_keeps_intent_when_clock_moves(tmp_path, monkeypatch):
                       lambda **kwargs: (_ for _ in ()).throw(OSError("display unavailable")))
         assert service.apply(proposal["proposal_id"])["proposal"]["status"] == "failed"
     before = records(registry)
-    monkeypatch.setattr("loopx.chat.actions.now_utc", lambda: datetime(2040, 1, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr("loopx.chat.actions.now_utc", lambda: datetime(2040, 1, 1, tzinfo=UTC))
     recovered = service.apply(proposal["proposal_id"])["proposal"]
     assert recovered["status"] == "applied"
     assert recovered["receipt"]["canonical_status"] == "replayed"

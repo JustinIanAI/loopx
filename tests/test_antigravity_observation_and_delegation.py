@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from argparse import Namespace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -745,7 +745,7 @@ def test_antigravity_watchdog_delivery_windows_and_doctor(
     monkeypatch.setenv(ANTIGRAVITY_LAUNCH_AGENTS_DIR_ENV, str(launch_dir))
     monkeypatch.setenv("LOOPX_CODEX_HOMES", str(codex_home))
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     now_epoch = now.timestamp()
     recent_epoch = now_epoch - 300.0
     recent_iso = (now - timedelta(minutes=5)).isoformat().replace("+00:00", "Z")
@@ -1120,7 +1120,7 @@ def test_heartbeat_tick_wakes_immediately_on_new_inbox_delegation_and_dedups(
     # Simulate host actually having recorded the sent prompt in transcript.jsonl ->
     # next tick verifies receipt and promotes digest-req-2 to committed without resending!
     receipt_iso = (
-        datetime.fromtimestamp(inflight["reserved_at"] + 10.0, tz=timezone.utc)
+        datetime.fromtimestamp(inflight["reserved_at"] + 10.0, tz=UTC)
         .isoformat()
         .replace("+00:00", "Z")
     )
@@ -1339,13 +1339,13 @@ def test_restart_wake_reserves_peer_mail_arriving_during_admission(tmp_path, mon
             visible[receipt_step] = {
                 "type": "CORTEX_STEP_TYPE_USER_INPUT", "userInput": {"userResponse": sent[0]},
                 "metadata": {"sourceTrajectoryStepInfo": {"stepIndex": receipt_step},
-                             "createdAt": datetime.fromtimestamp(clock[0], tz=timezone.utc).isoformat()},
+                             "createdAt": datetime.fromtimestamp(clock[0], tz=UTC).isoformat()},
             }
             if total_steps > 140:
                 visible[2] = {
                     **visible[receipt_step],
                     "metadata": {"sourceTrajectoryStepInfo": {"stepIndex": 2},
-                                 "createdAt": datetime.fromtimestamp(clock[0] - 20, tz=timezone.utc).isoformat()},
+                                 "createdAt": datetime.fromtimestamp(clock[0] - 20, tz=UTC).isoformat()},
                 }
             for _ in range(8):
                 before = len(page_requests)
@@ -1581,7 +1581,7 @@ def test_real_cli_antigravity_delegation_request_and_turn_bound_inbox_consume(
     accepted_prompts: list[str] = []
     visible_steps: list[dict[str, Any]] = []
     last_turn = time.time() - 120
-    last_turn_iso = datetime.fromtimestamp(last_turn, tz=timezone.utc).isoformat()
+    last_turn_iso = datetime.fromtimestamp(last_turn, tz=UTC).isoformat()
 
     class LanguageServer(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
@@ -1663,7 +1663,7 @@ print(json.dumps(host_runtime.heartbeat_tick(Namespace(**packet['args']))))
 
             visible_steps.append({
                 "type": "CORTEX_STEP_TYPE_USER_INPUT", "userInput": {"userResponse": accepted_prompts[0]},
-                "metadata": {"createdAt": datetime.now(timezone.utc).isoformat()},
+                "metadata": {"createdAt": datetime.now(UTC).isoformat()},
             })
             args.agent_id = reviewer
             assert tick()["action"] == "skipped"

@@ -12,7 +12,7 @@ import sqlite3
 from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -280,7 +280,7 @@ def capture_profile_sources(
         )
     if not execute and not spool_path.exists():
         return {"activation": activation, "status": "not_started", "executed": False}
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     sources = tuple(
         source
         for source in profile.sources
@@ -616,7 +616,7 @@ def assemble_captured_decision_evidence(
     assembly = assemble_decision_evidence(
         goal_id=goal_id,
         decision_id=decision_id,
-        observed_at=datetime.now(timezone.utc).isoformat(),
+        observed_at=datetime.now(UTC).isoformat(),
         before=batch["before_time"],
         sources=(source,),
         source_providers=_build_source_providers(

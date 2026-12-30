@@ -14,6 +14,7 @@ from loopx.capabilities.native_chat.external_conversations import ChatExternalCo
 from loopx.chat.store import _atomic_write_json, _read_json as store_read_json
 from loopx.extensions.lark.owner_attention import LarkOwnerAttention
 from loopx.extensions.lark.private_ingress import PrivateIngressObserver
+from datetime import UTC
 
 
 def _hex_ref(index: int) -> str:
@@ -1484,7 +1485,7 @@ def test_discovery_scandir_reuses_scanned_rows_for_web_projections_and_deduplica
 def test_deliver_completed_answer_image_retries_backoff_and_skip_impossible_remote_urls(
     tmp_path, monkeypatch
 ):
-    from datetime import datetime as real_datetime, timezone as real_timezone
+    from datetime import datetime as real_datetime
     from loopx.extensions.lark import private_conversations as private
 
     deliv_dir = tmp_path / "lark-private-deliveries"
@@ -1498,7 +1499,7 @@ def test_deliver_completed_answer_image_retries_backoff_and_skip_impossible_remo
     class _FakeDateTime:
         @staticmethod
         def now(_tz=None):
-            return real_datetime.fromtimestamp(now_ts[0], tz=real_timezone.utc)
+            return real_datetime.fromtimestamp(now_ts[0], tz=UTC)
 
     monkeypatch.setattr(private, "datetime", _FakeDateTime)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import os
 import stat
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import re
 from pathlib import Path
 from typing import Any
@@ -237,6 +237,6 @@ def read_bounded_material_file(path: Path, max_bytes: int) -> tuple[Path, bytes,
     revision = hashlib.sha256(content).hexdigest()
     observed_at = datetime.fromtimestamp(
         before.st_mtime,
-        tz=timezone.utc,
+        tz=UTC,
     ).isoformat()
     return resolved, content, revision, observed_at

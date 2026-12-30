@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import TypedDict
 
@@ -100,7 +100,7 @@ class ManagerPartDeliveryPendingResult(TypedDict):
 def utc_now_iso() -> str:
     """Return the current UTC timestamp in ISO-8601 format."""
 
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _strict_int(value: object) -> int | None:

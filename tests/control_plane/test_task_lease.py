@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -127,7 +127,7 @@ def test_lifecycle_mutation_fails_closed_without_registry(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    now = datetime(2026, 7, 13, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 13, tzinfo=UTC)
     monkeypatch.setattr(task_lease, "now_utc", lambda: now)
     runtime_root = tmp_path / "runtime"
     lease_path = task_lease.task_lease_path(
@@ -174,7 +174,7 @@ def test_legacy_generation_and_unrelated_ttl_do_not_block_release(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    now = datetime(2026, 7, 13, tzinfo=timezone.utc)
+    now = datetime(2026, 7, 13, tzinfo=UTC)
     monkeypatch.setattr(task_lease, "now_utc", lambda: now)
     runtime_root = tmp_path / "runtime"
     lease_path = task_lease.task_lease_path(

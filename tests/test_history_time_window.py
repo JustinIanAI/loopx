@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 import subprocess
 import sys
@@ -166,7 +166,7 @@ def test_window_does_not_hide_goal_wide_quota_integrity(history_source):
                 {
                     "goal_id": "sample",
                     "agent_id": "peer",
-                    "generated_at": datetime.now(timezone.utc).isoformat(),
+                    "generated_at": datetime.now(UTC).isoformat(),
                     "classification": QUOTA_SLOT_SPENT_CLASSIFICATION,
                 }
             )
@@ -194,7 +194,7 @@ def test_window_does_not_hide_goal_wide_quota_integrity(history_source):
 @pytest.mark.parametrize("agent_args", [[], ["--agent-id", "worker"]])
 def test_window_does_not_reactivate_superseded_retries(history_source, agent_args):
     _, index = history_source
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     due = (now + timedelta(minutes=5)).isoformat()
     rows = []
     for name, minutes, todo in [

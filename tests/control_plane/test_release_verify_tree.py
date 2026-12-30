@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
@@ -28,7 +28,7 @@ def _manifest() -> dict[str, Any]:
     evidence = {
         "schema_version": "exact_release_check_receipt_v0", "source": source,
         "status": "passed", "result_schema_version": "release_verify_tree_summary_v0",
-        "completed_at": datetime.now(timezone.utc).isoformat(), **verify_tree_fields("1" * 40),
+        "completed_at": datetime.now(UTC).isoformat(), **verify_tree_fields("1" * 40),
     }
     return {"schema_version": "exact_release_commit_qualification_manifest_v0", "candidate": source,
             "claims": {}, "qualifications": {"verify_tree": evidence}}

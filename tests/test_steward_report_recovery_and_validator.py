@@ -1,6 +1,6 @@
 """Focused regressions for report validator path portability and cancel recovery."""
 import contextlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import logging
 from pathlib import Path
@@ -54,7 +54,7 @@ def test_pump_tolerates_report_validator_python_upgrade_and_still_rejects_target
 
     store, runtime, *_ = steward
     sid, actor, reports, _ = configured(steward, tmp_path, monkeypatch, "sqlite")
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -112,7 +112,7 @@ def test_owner_cancel_retires_mid_turn_failed_report_without_editorial_response_
 
     store, runtime, bot, transport, binding, capture, _ = steward
     sid, actor, reports, schedule = configured(steward, tmp_path, monkeypatch, provider)
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -187,7 +187,7 @@ def test_selection_recovery_admission_resume_tolerates_validator_python_upgrade(
     from test_native_steward_reports import _REPORT_MODEL_SOURCE
 
     store, runtime, _, transport, binding, _, _ = steward
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -310,7 +310,7 @@ def test_frozen_report_recovers_host_result_contract_failure_without_model_call(
     from loopx.configure_goal import configure_goal
 
     _, runtime, _, transport, binding, _, _ = steward
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -629,7 +629,7 @@ def _antigravity_steward_harness(steward, tmp_path, monkeypatch, *, provider="sq
     from loopx.capabilities.native_chat.steward_monitor import pump_steward_monitors
     from loopx.chat.manager import steward_machine_defaults
 
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
     clock = {"now": point}
 
     class CalendarClock(datetime):
@@ -1126,7 +1126,7 @@ def test_cadence_journal_missed_bounds_preserves_exhausted_single_and_chained_wi
             goal_id="example",
             agent_id="reporter",
             subscription=subscription,
-            now=datetime(2026, 1, day, 3, tzinfo=timezone.utc),
+            now=datetime(2026, 1, day, 3, tzinfo=UTC),
             can_replace_failed_window=lambda _: True,
             **({"can_replace_exhausted_failed_window": lambda _: True} if allow_exhausted else {}),
         )
@@ -1405,7 +1405,7 @@ def test_validate_replan_surfaces_replan_writeback_rejected_reason_code(
                     ctx_obj["actor"],
                     mon_todo_id,
                     "--next-due-at",
-                    (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+                    (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
                 )
                 cur = local_watch_row(ctx_obj["runtime"], ctx_obj["actor"], mon_todo_id)
                 lease = mon._acquire(ctx_obj["actor"], cur, "concurrent-poll-1")["lease"]
@@ -1487,7 +1487,7 @@ def test_validate_replan_surfaces_replan_writeback_rejected_reason_code(
             ctx["actor"],
             mon_todo["todo_id"],
             "--next-due-at",
-            (datetime.now(timezone.utc) + timedelta(days=5)).isoformat(),
+            (datetime.now(UTC) + timedelta(days=5)).isoformat(),
         )
         assert configure_goal(
             registry_path=ctx["runtime"].registry_path,
@@ -1524,7 +1524,7 @@ def test_selection_recovery_admission_resume_recovers_after_task_postcondition_r
     from test_native_steward_reports import _REPORT_MODEL_SOURCE
 
     _, runtime, _, transport, binding, _, _ = steward
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=3)
 
     class CalendarClock(datetime):
         @classmethod

@@ -3,7 +3,7 @@
 import io
 import json
 import queue
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -733,7 +733,7 @@ def test_delivery_pages_cross_day_without_duplication(tmp_path):
             "alpha",
             limit=1,
             offset=i,
-            now=datetime(2026, 1, 2, 3, tzinfo=timezone.utc),
+            now=datetime(2026, 1, 2, 3, tzinfo=UTC),
         )
         for i in range(3)
     ]
@@ -1170,7 +1170,7 @@ def _torn_delivery_index(root, goal_id="alpha"):
 @pytest.mark.parametrize("window", [{}, _FIXED_WINDOW], ids=["rolling", "fixed"])
 def test_delivery_reads_stay_unavailable_when_a_row_cannot_be_decoded(tmp_path, window):
     path, intact = _torn_delivery_index(tmp_path)
-    now = datetime(2026, 1, 2, 3, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 2, 3, tzinfo=UTC)
     def read():
         return read_manager_delivery_history(tmp_path, "alpha", now=now, **window)
 

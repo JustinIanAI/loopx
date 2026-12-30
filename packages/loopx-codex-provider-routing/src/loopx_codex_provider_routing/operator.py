@@ -38,7 +38,7 @@ COMMANDS = (
 
 def snapshot(runtime: CPAOperator) -> str:
     """Snapshot only the fixed catalog and registered credentials, never task stores."""
-    snapshot_id = dt.datetime.now(dt.timezone.utc).strftime(
+    snapshot_id = dt.datetime.now(dt.UTC).strftime(
         "%Y%m%dT%H%M%SZ-"
     ) + secrets.token_hex(4)
     directory = runtime.STATE_DIR / "operator-backups" / snapshot_id
@@ -157,7 +157,7 @@ def enroll(runtime: CPAOperator, slot: str) -> None:
     account = identity.get("https://api.openai.com/auth", {}).get("chatgpt_account_id")
     if (
         account != tokens["account_id"]
-        or access.get("exp", 0) <= dt.datetime.now(dt.timezone.utc).timestamp()
+        or access.get("exp", 0) <= dt.datetime.now(dt.UTC).timestamp()
     ):
         raise ValueError(
             "login identity mismatch or expired access token; refresh the source login"
@@ -181,7 +181,7 @@ def enroll(runtime: CPAOperator, slot: str) -> None:
         type="codex",
         email=identity.get("email", ""),
         disabled=False,
-        expired=dt.datetime.fromtimestamp(access["exp"], dt.timezone.utc).isoformat(),
+        expired=dt.datetime.fromtimestamp(access["exp"], dt.UTC).isoformat(),
         last_refresh=auth.get("last_refresh"),
     )
     write_private(target, json.dumps(record, separators=(",", ":")))

@@ -12,7 +12,7 @@ inline event is exactly the shortcut that hides the failure.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -37,7 +37,7 @@ from loopx.quota import (
 
 
 GOAL_ID = "quota-ledger-integrity"
-NOW = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
 
 
 def _goal(*, allowed_slots: int = 60) -> dict[str, Any]:
@@ -218,7 +218,7 @@ def test_usage_summary_reports_the_same_unreadable_count(tmp_path: Path) -> None
     artifact = tmp_path / "runs" / "missing.json"
     # The usage summary windows are relative to the wall clock, so this row
     # has to sit inside the live 24h window rather than the fixed ledger one.
-    live_now = datetime.now(timezone.utc)
+    live_now = datetime.now(UTC)
     rows = [_spend_row(artifact, generated_at=live_now - timedelta(minutes=10))]
 
     ledger = _ledger(tmp_path, rows)

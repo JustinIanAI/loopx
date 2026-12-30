@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -434,7 +434,7 @@ def test_cached_start_and_file_mtime_do_not_refresh_the_event_clock(store):
     window = build_host_delivery_window(
         after,
         HostDeliveryExpectation(15, "agreed-cadence"),
-        now=datetime(2026, 1, 1, 12, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 12, tzinfo=UTC),
     )
     assert window.state is HostDeliveryWindowState.STALE
 

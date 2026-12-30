@@ -38,7 +38,7 @@ assertions so the exact suite can run unchanged against a next-gen rewrite
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from pathlib import Path
@@ -1321,7 +1321,7 @@ def test_vt_quota_settle_05_cadence_void_slot_blocked_pause_and_file_sqlite_pari
     assert rc_pg == 0 and p_guard["normal_delivery_allowed"] is True, (p_guard, p_pg.stderr)
 
     due_at = (
-        (datetime.now(timezone.utc) + timedelta(minutes=10))
+        (datetime.now(UTC) + timedelta(minutes=10))
         .replace(microsecond=0)
         .isoformat()
         .replace("+00:00", "Z")

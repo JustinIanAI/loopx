@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -756,7 +756,7 @@ def finalize_steward_execution_response(
                 "turn_instance_id": request["turn_instance_id"],
                 "todo_id": (managed_lease_request or request).get("todo_id"),
                 "markdown": owner_report,
-                "created_at": datetime.now(timezone.utc).isoformat(),
+                "created_at": datetime.now(UTC).isoformat(),
                 "delivery_status": "pending",
                 "deliveries": {},
             },

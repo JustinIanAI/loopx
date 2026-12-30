@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import ipaddress
 import json
@@ -231,7 +231,7 @@ def _normalise_event_timestamp(value: object, *, field: str) -> str:
         raise ValueError(
             f"maintainer correction {field} must be a timezone-aware ISO timestamp"
         )
-    return parsed.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return parsed.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def normalise_issue_fix_maintainer_correction_source_event(

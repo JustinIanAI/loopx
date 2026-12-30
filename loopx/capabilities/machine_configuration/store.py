@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -44,10 +44,10 @@ def _digest(value: object) -> str:
 
 
 def _now_iso(now: datetime | None = None) -> str:
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     if current.tzinfo is None:
         raise ValueError("now must include a timezone")
-    return current.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return current.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _runtime_root(runtime_root: Path) -> Path:

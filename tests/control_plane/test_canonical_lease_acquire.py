@@ -5,7 +5,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -69,7 +69,7 @@ def test_user_action_cannot_grant_execution_and_retained_lease_can_be_released(
         "id": goal, "repo": str(tmp_path), "state_file": state.name,
         "coordination": {"registered_agents": ["agent-a", "agent-b"]},
     }]}))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     leases = [{"schema_version": "task_lease_v0", "goal_id": goal, "todo_id": target,
         "owner": "agent-b", "idempotency_key": "retained-execution", "status": "active",
         "version": 3, "lease_epoch": 2, "write_scopes": [], "acquire_ttl_seconds": 600,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +32,7 @@ from loopx.control_plane.runtime.run_context_retention import (
 from loopx.history import load_index_snapshot
 from loopx.status import compact_run
 
-NOW = datetime(2026, 9, 10, 6, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 10, 6, tzinfo=UTC)
 
 
 def _write_index(path: Path, rows: list[dict[str, object]]) -> None:

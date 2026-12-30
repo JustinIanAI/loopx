@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import shlex
@@ -468,7 +468,7 @@ def read_decision_context_turn_context(
     )
     projected: dict[str, Any] | None = None
     for _attempt in range(3):
-        now = explicit_now or datetime.now(timezone.utc).isoformat()
+        now = explicit_now or datetime.now(UTC).isoformat()
         resolved = decision_context_hook_binding(
             registry_path=registry_path,
             runtime_root=runtime_root,

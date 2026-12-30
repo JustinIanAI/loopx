@@ -8,7 +8,7 @@ here as consent, a schedule or an executable command.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import re
@@ -318,7 +318,7 @@ class SessionCalendarTasks(ManagedSessionReports):
                     record_cadence_task_completion(runtime_root=root, goal_id=goal_id,
                         expected_window_id=str(journal_window["window_id"]), receipt=receipt)
         admitted = as_mapping(admit_cadence_window(runtime_root=root, goal_id=goal_id,
-            agent_id=agent_id, subscription=subscription, now=datetime.now(timezone.utc),
+            agent_id=agent_id, subscription=subscription, now=datetime.now(UTC),
             subscription_resolver=lambda: self.subscription(session_id)))
         if admitted["status"] != "pending":
             return None, False
@@ -406,7 +406,7 @@ class SessionCalendarTasks(ManagedSessionReports):
             schedule_cfg = dict(schedule_raw) if isinstance(schedule_raw, Mapping) else None
             return {"available": True, "configured": True, "enabled": bool(self.subscription(session_id)),
                 "schedule": schedule_raw, "task": config.get("task"),
-                "next_due_at": report_cadence_next_due_at(schedule_cfg, now=datetime.now(timezone.utc)) if config.get("enabled") and schedule_cfg is not None else None,
+                "next_due_at": report_cadence_next_due_at(schedule_cfg, now=datetime.now(UTC)) if config.get("enabled") and schedule_cfg is not None else None,
                 "retained_window_due_at": journal_window["due_at"] if journal_window else None,
                 "completion_verified": bool(receipt), "completion": receipt,
                 "task_id": request.get("todo_id"),

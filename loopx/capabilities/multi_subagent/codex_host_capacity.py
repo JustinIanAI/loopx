@@ -9,7 +9,7 @@ raise the host limit but never lowers an existing higher value.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import os
 from pathlib import Path
@@ -330,7 +330,7 @@ def apply_codex_subagent_capacity(
             ]
         )
         replacement = _replace_capacity(source, target)
-        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
         backup_path = None
         mode = config_path.stat().st_mode & 0o777 if config_path.exists() else 0o600
         if config_path.exists():

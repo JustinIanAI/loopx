@@ -4,7 +4,7 @@ These tests certify mechanics and original-audience readback, not the quality
 of a live Agent's report or a natural production deadline.
 """
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, UTC
 import inspect
 import json
 from pathlib import Path
@@ -174,7 +174,6 @@ def test_report_publication_recovery(steward, tmp_path, monkeypatch, provider, r
 
 
 def test_local_report_rejects_source_substitution_before_original_model(steward, tmp_path, monkeypatch):
-    from datetime import timezone
 
     from loopx.capabilities.periodic_report.cadence_journal import admit_cadence_window
     from loopx.capabilities.periodic_report.pending_intent import _canonical_digest
@@ -190,7 +189,7 @@ def test_local_report_rejects_source_substitution_before_original_model(steward,
     window = admit_cadence_window(
         runtime_root=reports.goal_runtime_root(actor["goal_id"]),
         goal_id=actor["goal_id"], agent_id=actor["agent_id"],
-        subscription=reports.subscription(sid), now=datetime.now(timezone.utc),
+        subscription=reports.subscription(sid), now=datetime.now(UTC),
     )["window"]
     request = {"actor": actor, "report_window_id": window["window_id"]}
     # The local Session must fall back to its shipped rules without a workspace override.
@@ -289,7 +288,6 @@ def test_local_agent_calendar_report_uses_original_worker_and_verified_core_retu
 
 
 def test_local_cancel_retires_only_a_known_failed_window_after_verified_apply(steward, tmp_path, monkeypatch):
-    from datetime import timezone
     from loopx.capabilities.native_chat.steward_monitor import StewardMonitor
     from loopx.capabilities.native_chat.steward_reports import session_report_configuration_guard
     from loopx.capabilities.periodic_report import cadence_runtime
@@ -298,7 +296,7 @@ def test_local_cancel_retires_only_a_known_failed_window_after_verified_apply(st
     session, reports, config, _ = configured_local_report(steward, tmp_path, monkeypatch)
     store, runtime, bot, _, _, capture, _ = steward
     sid, goal_id = session["session_id"], session["goal_id"]
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -478,11 +476,10 @@ def install_model(steward, tmp_path, sid, *, result_kind="validated_completion")
 
 @pytest.fixture
 def advance_report_day(monkeypatch):
-    from datetime import timezone
     from loopx.capabilities.periodic_report import cadence_runtime
     import loopx.capabilities.native_chat.steward_reports as report_host
 
-    point = datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -1034,12 +1031,11 @@ def test_finite_completion_is_opt_in_and_other_host_prompts_and_results_are_unch
 
 
 def _setup_missed_report_failure(steward, tmp_path, monkeypatch, provider, local_session, native_status="failed"):
-    from datetime import timezone
     from loopx.capabilities.native_chat import steward_reports as report_host
     from loopx.capabilities.periodic_report.cadence_journal import cadence_journal_path
     from loopx.control_plane.turn_driver.journal_store import turn_journal_path
 
-    clock = {"now": datetime.now(timezone.utc).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=5)}
+    clock = {"now": datetime.now(UTC).replace(hour=9, minute=1, second=0, microsecond=0) - timedelta(days=5)}
 
     class CalendarClock(datetime):
         @classmethod
@@ -1421,7 +1417,6 @@ def test_contradiction_write_failure_invalidates_prior_proof_across_restart(
 
 @pytest.mark.parametrize("previous_archive_uses_window_id", [False, True])
 def test_consecutive_missed_windows_keep_the_first_unreported_deadline(tmp_path, previous_archive_uses_window_id):
-    from datetime import timezone
     from loopx.capabilities.periodic_report.cadence_journal import admit_cadence_window, cadence_journal_path, missed_cadence_bounds
 
     schedule = {"schema_version": "periodic_report_schedule_v0", "schedule_id": "daily-report",
@@ -1431,7 +1426,7 @@ def test_consecutive_missed_windows_keep_the_first_unreported_deadline(tmp_path,
 
     def admit(day):
         return admit_cadence_window(runtime_root=tmp_path, goal_id="example", agent_id="reporter",
-            subscription=subscription, now=datetime(2026, 1, day, 3, tzinfo=timezone.utc),
+            subscription=subscription, now=datetime(2026, 1, day, 3, tzinfo=UTC),
             can_replace_failed_window=lambda _: True)["window"]
 
     first = admit(1)
@@ -1468,12 +1463,11 @@ def test_original_report_resumes_remaining_native_spend_after_generation_done_wi
     sid, actor, reports, _ = configured(steward, tmp_path, monkeypatch, provider)
     install_model(steward, tmp_path, sid)
     if fault == "writeback_rejected":
-        from datetime import timezone
         from loopx.capabilities.native_chat import steward_reports as report_host
         from loopx.capabilities.periodic_report import cadence_runtime
         # Keep both synthetic due windows in the past; the independent native
         # validator uses the real clock and must still reject future work.
-        point = datetime.now(timezone.utc) - timedelta(days=2)
+        point = datetime.now(UTC) - timedelta(days=2)
         class NextWindowClock(datetime):
             @classmethod
             def now(cls, tz=None):
@@ -1811,12 +1805,11 @@ def test_clearing_subscription_after_failed_preparation_retires_window_and_block
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_recurring_session_review_titles_stay_distinct_per_window(steward, tmp_path, monkeypatch, provider):
     """A recurring Session report keeps one review Todo per window even when its editorial title repeats."""
-    from datetime import timezone
     from loopx.capabilities.periodic_report import cadence_runtime, review
     from loopx.capabilities.periodic_report.incremental import read_periodic_report_publication_cursor
     import loopx.capabilities.native_chat.steward_reports as report_host
 
-    point = datetime.now(timezone.utc).replace(hour=9, minute=31, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=31, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod
@@ -1876,14 +1869,13 @@ def test_recurring_session_review_titles_stay_distinct_per_window(steward, tmp_p
 @pytest.mark.parametrize("provider", ["sqlite"])
 def test_terminally_failed_report_turn_with_done_todo_advances_instead_of_wedging(steward, tmp_path, monkeypatch, provider):
     """A frozen generation whose failed Turn needs a model again must retire its window, not loop the pump."""
-    from datetime import timezone
     from loopx.capabilities.native_chat import steward_turn as steward_turn_mod
     from loopx.capabilities.periodic_report import cadence_runtime
     from loopx.capabilities.periodic_report.incremental import read_periodic_report_publication_cursor
     from loopx.control_plane.turn_driver.journal_store import load_turn_journal, turn_journal_path
     import loopx.capabilities.native_chat.steward_reports as report_host
 
-    point = datetime.now(timezone.utc).replace(hour=9, minute=31, second=0, microsecond=0) - timedelta(days=2)
+    point = datetime.now(UTC).replace(hour=9, minute=31, second=0, microsecond=0) - timedelta(days=2)
 
     class CalendarClock(datetime):
         @classmethod

@@ -1,7 +1,7 @@
 """Deferred upgrade -> conditional read -> quiet, using isolated real host stores."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import shlex
 import sqlite3
@@ -178,7 +178,7 @@ def test_partial_reconciliation_preserves_other_pending_entries(tmp_path, monkey
 @pytest.mark.parametrize("route_source", ["quota_cli_invocation", "loopx_turn_run_once"])
 def test_upgrade_read_projection_preserves_work_authority(tmp_path, monkeypatch, route_source):
     home, path, database, registry, root, _, desired, _ = _deferred(tmp_path, monkeypatch)
-    now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, tzinfo=UTC)
     monkeypatch.setattr("loopx.control_plane.scheduler.scheduler_hint.now_utc", lambda: now)
     monkeypatch.setattr("loopx.control_plane.runtime.time.now_utc", lambda: now)
     status = quota_status_payload(goal_id="fixture-goal", status="active", recommended_action="Advance the selected work",

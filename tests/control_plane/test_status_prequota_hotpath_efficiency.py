@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable, Iterator
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from pathlib import Path
@@ -276,7 +276,7 @@ def _evidence_read_event(*, summary, recorded_at):
 
 def _append_unrelated_rollout_events(runtime: Path, count: int) -> None:
     log_path = rollout_event_log_path(runtime, GOAL_ID)
-    base = datetime(2026, 11, 24, 1, 0, tzinfo=timezone.utc)
+    base = datetime(2026, 11, 24, 1, 0, tzinfo=UTC)
     for idx in range(count):
         ts = (base + timedelta(minutes=idx)).isoformat().replace("+00:00", "Z")
         append_rollout_event(
@@ -1051,7 +1051,7 @@ def test_heartbeat_prequota_shares_todo_read_and_preserves_active_wait_and_ack_r
             classification="pr_wait_observation",
             status="OPEN",
             summary="Recent check within cooldown.",
-            recorded_at=datetime.now(timezone.utc)
+            recorded_at=datetime.now(UTC)
             .replace(microsecond=0)
             .isoformat()
             .replace("+00:00", "Z"),

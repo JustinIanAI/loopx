@@ -26,6 +26,7 @@ from loopx.control_plane.collaboration.links import link
 from loopx.capabilities.manager_context.inspection import ManagerInspection, TOOL_NAME
 from loopx.cli_commands.manager_inbox import handle_manager_inbox
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -147,11 +148,11 @@ def test_followup_marks_one_original_request_across_on_demand_and_scheduled_read
 
     # Adoption consumes the first reminder. A later stall gets one marker on
     # the compact agenda, without returning another full brief to the worker.
-    from datetime import timedelta, timezone
+    from datetime import timedelta
     from loopx.control_plane.collaboration.peers import read_inbox
 
     record_read(root, pending(root, "goal-a", "agent-a")["items"])
-    later = (datetime.now(timezone.utc) + timedelta(days=2)).isoformat()
+    later = (datetime.now(UTC) + timedelta(days=2)).isoformat()
     monkeypatch.setattr(tracking, "_now", lambda: later)
     phase_key = inspect()["followthrough"]["followup_key"]
     assert phase_key == rid + ".1.in_flight"

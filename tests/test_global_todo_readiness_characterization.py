@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -58,7 +58,7 @@ def observe(case, monkeypatch, tmp_path):
     global_calls = list(calls)
     calls.clear()
     portfolio_payload = portfolio.build_goal_portfolio(
-        registry_path=path, now=datetime.fromisoformat(NOW).astimezone(timezone.utc),
+        registry_path=path, now=datetime.fromisoformat(NOW).astimezone(UTC),
     )
     return {
         "global_json": json.dumps(global_payload, ensure_ascii=False, separators=(",", ":")),

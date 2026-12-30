@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
@@ -140,7 +140,7 @@ def execute_simulated_finance_operation(value: object) -> dict[str, Any]:
     if _digest(value.get("payload")) != payload_digest:
         raise ValueError("payload_digest does not match the finance order intent")
     notional = Decimal(order["quantity"]) * Decimal(order["limit_price"])
-    observed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    observed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     return {
         "ok": True,
         "schema_version": OUTCOME_SCHEMA_VERSION,

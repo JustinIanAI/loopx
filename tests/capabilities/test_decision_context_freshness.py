@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -66,7 +66,7 @@ def _row(report, source_id):
 
 def test_assembly_reports_every_enabled_source_and_alerts_unscanned(setup):
     args, _, _ = setup
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     _, assembly = assemble_profile_decision_evidence(
         goal_id=args["goal_id"],
         agent_id=args["agent_id"],
@@ -93,7 +93,7 @@ def test_assembly_reports_every_enabled_source_and_alerts_unscanned(setup):
 
 def test_assembly_failed_source_is_never_reported_fresh(setup):
     args, _, _ = setup
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     _, assembly = assemble_profile_decision_evidence(
         goal_id=args["goal_id"],
         agent_id=args["agent_id"],
@@ -146,7 +146,7 @@ def test_capture_failure_cannot_refresh_last_read(setup):
             again["source_freshness"], BASELINE
         )["alert_reasons"]
 
-    old = (datetime.now(timezone.utc) - timedelta(days=4)).isoformat()
+    old = (datetime.now(UTC) - timedelta(days=4)).isoformat()
     with sqlite3.connect(args["spool_path"]) as db:
         db.execute("UPDATE sources SET last_success_at=?", (old,))
     status = capture_profile_sources(**args)
@@ -158,7 +158,7 @@ def test_capture_failure_cannot_refresh_last_read(setup):
 
 def test_legacy_spool_is_readable_and_migrated(setup):
     args, _, _ = setup
-    checked = datetime.now(timezone.utc).isoformat()
+    checked = datetime.now(UTC).isoformat()
     with sqlite3.connect(args["spool_path"]) as db:
         db.executescript("""
             CREATE TABLE identity (goal TEXT, agent TEXT);
@@ -193,7 +193,7 @@ def test_doctor_host_diagnostics_detect_silent_and_failing_hosts(setup):
     assert collect_capture_host_diagnostics(runtime_root)["host_count"] == 0
 
     capture_profile_sources(**args, execute=True, health_runtime_root=runtime_root)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     healthy = collect_capture_host_diagnostics(runtime_root, now=now)
     assert healthy["healthy"] is True
     assert healthy["private_spools_opened"] is False

@@ -5,7 +5,7 @@ artifact. These cases do not qualify live-model understanding or production
 deadlines, and do not enroll any user's existing conversation.
 """
 from contextlib import closing, contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import http.client
 import json
 from pathlib import Path
@@ -130,7 +130,7 @@ def respond():
 
 def fixed_clock(monkeypatch):
     import loopx.capabilities.native_chat.session_calendar_tasks as module
-    point = [datetime(2020, 1, 1, 9, 0, 1, tzinfo=timezone.utc)]
+    point = [datetime(2020, 1, 1, 9, 0, 1, tzinfo=UTC)]
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -268,7 +268,7 @@ def test_calendar_executes_ordinary_task_and_returns_original_result(steward, tm
     session, actor, unrelated, capture, workspace, config = setup_task(steward, tmp_path, monkeypatch, provider)
     store, runtime, bot, *_ = steward
     sid = session["session_id"]
-    point = datetime(2020, 1, 1, 8, 59, 59, tzinfo=timezone.utc)
+    point = datetime(2020, 1, 1, 8, 59, 59, tzinfo=UTC)
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -459,7 +459,7 @@ def _resume_calendar_process(request):
     from loopx.capabilities.native_chat.project_context import ChatProjectContexts
     import loopx.capabilities.native_chat.session_calendar_tasks as calendar
 
-    point = datetime(2020, 1, request["day"], 9, 0, 1, tzinfo=timezone.utc)
+    point = datetime(2020, 1, request["day"], 9, 0, 1, tzinfo=UTC)
     class Clock(datetime):
         @classmethod
         def now(cls, tz=None):

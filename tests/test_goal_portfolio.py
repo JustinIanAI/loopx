@@ -4,7 +4,7 @@ import json
 import subprocess
 import sys
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -22,7 +22,7 @@ def _module_sqlite_runtime(tmp_path_factory):
     with managed_module_sqlite_runtime(tmp_path_factory, prefix="goal-portfolio-rt-"):
         yield
 
-NOW = datetime(2026, 9, 10, 6, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 10, 6, tzinfo=UTC)
 
 
 def registry(tmp_path, ids=("alpha", "beta", "gamma")):

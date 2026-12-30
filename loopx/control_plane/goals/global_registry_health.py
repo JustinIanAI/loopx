@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 import copy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any, Callable
 
@@ -533,9 +533,9 @@ def collect_global_registry_health(
             else:
                 synced_at = parse_timestamp(goal.get("synced_at"))
                 if synced_at:
-                    source_mtime = datetime.fromtimestamp(source_path.stat().st_mtime, tz=timezone.utc)
+                    source_mtime = datetime.fromtimestamp(source_path.stat().st_mtime, tz=UTC)
                     if (
-                        source_mtime > synced_at.astimezone(timezone.utc) + timedelta(seconds=5)
+                        source_mtime > synced_at.astimezone(UTC) + timedelta(seconds=5)
                         and not _multi_goal_source_entry_unchanged(
                             goal,
                             goal_id=goal_id,

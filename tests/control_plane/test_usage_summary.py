@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any
 
 import pytest
@@ -122,7 +122,7 @@ def test_build_usage_summary_fails_closed_on_non_finite_persisted_cost() -> None
     # aggregation, never propagate into summary totals.
     run = _run(
         "g1",
-        generated_at=datetime.now(timezone.utc),
+        generated_at=datetime.now(UTC),
         usage=_usage(cost_usd=float("inf")),
     )
     with pytest.raises(UsageRowError, match="cost_usd must be finite"):
@@ -161,7 +161,7 @@ def test_collect_usage_for_run_keeps_unmeasured_fields_unknown() -> None:
 
 
 def test_build_usage_summary_aggregates_usage_within_windows() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -203,7 +203,7 @@ def test_build_usage_summary_aggregates_usage_within_windows() -> None:
 
 
 def test_build_usage_summary_degrades_when_runs_report_no_usage() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {"runs": [_run("g1", generated_at=now)]}
     summary = build_usage_summary(history, parse_timestamp=_identity_parse)
     for bucket in (summary["totals"], summary["goals"][0]):
@@ -217,7 +217,7 @@ def test_build_usage_summary_degrades_when_runs_report_no_usage() -> None:
 
 
 def test_build_usage_summary_omits_unknown_optional_metrics() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -237,7 +237,7 @@ def test_build_usage_summary_omits_unknown_optional_metrics() -> None:
 
 
 def test_build_usage_summary_only_emits_windows_with_usage_samples() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -261,7 +261,7 @@ def test_build_usage_summary_only_emits_windows_with_usage_samples() -> None:
 
 
 def test_build_usage_summary_keeps_old_runs_out_of_usage_windows() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     old = now - timedelta(days=10)
     history = {
         "runs": [
@@ -283,7 +283,7 @@ def test_build_usage_summary_keeps_old_runs_out_of_usage_windows() -> None:
 
 
 def test_aged_out_void_does_not_reduce_a_later_window() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spent = _slot_run(
         "g1",
         generated_at=now - timedelta(days=2),
@@ -312,7 +312,7 @@ def test_aged_out_void_does_not_reduce_a_later_window() -> None:
 
 
 def test_spend_run_without_resolvable_quota_event_counts_no_slot() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             {
@@ -341,7 +341,7 @@ def test_spend_run_without_resolvable_quota_event_counts_no_slot() -> None:
 def test_window_slot_spend_matches_the_enforcement_ledger() -> None:
     """The reported 24h spend must equal the spend the ledger enforces."""
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spent = _slot_run(
         "g1",
         generated_at=now - timedelta(hours=2),
@@ -415,7 +415,7 @@ def test_window_slot_spend_matches_the_enforcement_ledger() -> None:
 
 
 def test_void_only_cancels_the_spend_it_targets() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _slot_run(
@@ -439,7 +439,7 @@ def test_void_only_cancels_the_spend_it_targets() -> None:
 
 
 def test_build_usage_summary_is_provider_neutral() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -471,7 +471,7 @@ def test_build_usage_summary_is_provider_neutral() -> None:
 
 
 def test_build_usage_summary_rounds_cost_to_avoid_float_drift() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -505,7 +505,7 @@ def test_build_usage_summary_rounds_cost_to_avoid_float_drift() -> None:
 
 
 def test_build_usage_summary_fails_closed_when_total_cost_overflows() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     history = {
         "runs": [
             _run(
@@ -802,7 +802,7 @@ def test_unparseable_quota_timestamp_is_reported_unreadable_not_zero_spend() -> 
 
     from loopx.control_plane.runtime.time import parse_timestamp
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spent = _slot_run(
         "g1",
         generated_at=now - timedelta(hours=1),
@@ -829,7 +829,7 @@ def test_unparseable_zero_slot_timestamp_stays_a_legal_zero_in_usage_summary() -
 
     from loopx.control_plane.runtime.time import parse_timestamp
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     spent = _slot_run(
         "g1",
         generated_at=now - timedelta(hours=1),

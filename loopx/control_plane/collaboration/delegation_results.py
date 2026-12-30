@@ -5,7 +5,7 @@ not promote a Goal or attest to a model's reasoning or the truth of an artifact.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -57,7 +57,7 @@ def accepted_result(service, binding):
             "binding": binding, "plan": validation["plan"],
             "before": [{"ref": row["ref"], "sha256": row["sha256"]} for row in before],
             "after": [{"ref": row["ref"], "sha256": row["sha256"]} for row in after],
-            "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            "checked_at": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
         })
         return {"artifacts": after, "validation": observation}
 

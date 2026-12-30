@@ -8,7 +8,7 @@ from __future__ import annotations
 import argparse
 import re
 from collections.abc import Callable, Mapping
-from datetime import timedelta, timezone
+from datetime import timedelta, UTC
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -695,7 +695,7 @@ class ExternalStewardCommissionMixin:
                 return host_reply
             context = selected["context"]
             if "todo_confirmation_created_at" not in row:
-                row["todo_confirmation_created_at"] = _ext.datetime.now(timezone.utc).isoformat()
+                row["todo_confirmation_created_at"] = _ext.datetime.now(UTC).isoformat()
                 _ext._atomic_write_json(path, row)
             created = row["todo_confirmation_created_at"]
             proposal_context = _steward_proposal_context(context, created, dt_cls=_ext.datetime)
@@ -710,7 +710,7 @@ class ExternalStewardCommissionMixin:
                                                   "priority": todo.get("priority", "P1")}}
                     self.bindings._core("collaboration.steward.authorize_creation", {
                         "context": context, "proposal": {**request, "created_at": created},
-                        "now": _ext.datetime.now(timezone.utc).isoformat(), "operation": "preview"})
+                        "now": _ext.datetime.now(UTC).isoformat(), "operation": "preview"})
                 except (OSError, ValueError, KeyError, RuntimeError):
                     lines.append("待办尚未写入：目标 Goal、当前授权或规范预览不可用；请在原对话核对目标后重新准备预览。")
                     continue

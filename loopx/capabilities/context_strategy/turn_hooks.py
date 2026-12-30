@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from glob import escape as escape_glob
 import hashlib
 import json
@@ -67,7 +67,7 @@ _READ_LIVE_BINDING = object()
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _sha256_text(text: str) -> str:

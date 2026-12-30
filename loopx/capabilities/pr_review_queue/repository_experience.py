@@ -7,7 +7,7 @@ decision.
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 from importlib.resources import files
 import json
@@ -164,7 +164,7 @@ def attach_repository_review_experience(
             surface_id=REPOSITORY_REVIEW_SURFACE_ID, base_output=[], workspace_ref=scope["workspace_ref"],
             project_ref=scope["project_ref"], peer_ref=scope["peer_ref"], revision_ref=f"git:{head}",
             queries=[{"query": query, "query_summary": "Current PR title and changed paths; no historical verdict."}],
-            observed_at=datetime.now(timezone.utc).isoformat(),
+            observed_at=datetime.now(UTC).isoformat(),
             freshness_context={"source_truth_current": True, "source_revision": f"git:{head}", "age_seconds": 0},
             conflict_state="clear", application_id=f"review:{item['number']}:{head}", artifact_ref=artifact,
             read_authority_checkpoints={REPOSITORY_REVIEW_CORPUS_ID: {"verified": True, "corpus_id": REPOSITORY_REVIEW_CORPUS_ID,
