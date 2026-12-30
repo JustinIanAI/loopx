@@ -335,3 +335,62 @@ test('reordering queued messages updates live queue, survives restart, and rejec
   await h.restart();
   assert.deepEqual(h.view().queued.map(q => q.id), [second, third, first, fourth]);
 });
+
+test('durable Feishu queued turns forward beforeStart on dequeue and preserve feishuMessageId across restart and reorder', async t => {
+  const h = await setup(t);
+  const boundInProcess: string[] = [];
+  const liveQueued = await h.manager.startTurn(
+    h.id,
+    { text: 'in-process feishu dm', queue: true, fromUser: true, feishuMessageId: 'om_inproc_1' },
+    undefined,
+    false,
+    undefined,
+    (turnId) => boundInProcess.push(turnId),
+  );
+  assert.ok('queued' in liveQueued);
+  assert.deepEqual(h.store.listQueuedUserText().map(row => ({ id: row.id, feishuMessageId: row.feishuMessageId })), [
+    { id: liveQueued.id, feishuMessageId: 'om_inproc_1' },
+  ]);
+
+  // Cancel the running turn while keeping the queue -> startNextQueued dequeues durable turn and invokes beforeStart(realTurnId).
+  await h.manager.cancelTurn(h.id, { keepQueue: true });
+  await waitFor(() => boundInProcess.length === 1 && h.view().status !== 'running');
+  assert.notEqual(boundInProcess[0], liveQueued.id);
+  const startedInProc = h.store.listEventsOfType(h.id, 'turn.started').find(e => e.turnId === boundInProcess[0]);
+  assert.equal(startedInProc?.data.feishuMessageId, 'om_inproc_1');
+  assert.deepEqual(h.store.listQueuedUserText(), []);
+
+  // Now queue two Feishu DMs behind a slow turn, reorder, restart, and verify feishuMessageId survives to turn.started on retry.
+  await h.manager.startTurn(h.id, { text: 'slow' });
+  await waitFor(() => h.manager.activeTurnId(h.id) !== null);
+  const q1 = await h.manager.startTurn(
+    h.id,
+    { text: 'first feishu after restart', queue: true, fromUser: true, feishuMessageId: 'om_restart_1' },
+    undefined,
+    false,
+    undefined,
+    () => {},
+  );
+  const q2 = await h.manager.startTurn(
+    h.id,
+    { text: 'second feishu after restart', queue: true, fromUser: true, feishuMessageId: 'om_restart_2' },
+    undefined,
+    false,
+    undefined,
+    () => {},
+  );
+  assert.ok('queued' in q1 && 'queued' in q2);
+  h.manager.reorderQueued(h.id, [q2.id, q1.id]);
+  assert.deepEqual(h.store.listQueuedUserText().map(row => [row.id, row.feishuMessageId]), [
+    [q2.id, 'om_restart_2'],
+    [q1.id, 'om_restart_1'],
+  ]);
+
+  await h.restart();
+  assert.deepEqual(h.view().queued.map(q => [q.id, q.recovered]), [[q2.id, true], [q1.id, true]]);
+  await h.manager.sendQueuedNow(h.id, q2.id);
+  await waitFor(() => h.starts().includes('second feishu after restart') && h.view().status !== 'running');
+  const retriedStart = h.store.listEventsOfType(h.id, 'turn.started').at(-1);
+  assert.equal(retriedStart?.data.text, 'second feishu after restart');
+  assert.equal(retriedStart?.data.feishuMessageId, 'om_restart_2');
+});

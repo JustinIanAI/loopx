@@ -2389,3 +2389,143 @@ test('a queued approval rechecks the current owner and enabled state before writ
     await h.close();
   }
 });
+
+test('pendingOwner and hinted survive daemon restart, clear on owner bind, and clear on startup when owner is already set', async () => {
+  const h = await setup();
+  let restartedChat: FeishuChat | null = null;
+  let restartedManager: ThreadManager | null = null;
+  let restartedStore: Store | null = null;
+  const openRestarted = () => {
+    const store = new Store(h.dir);
+    const adapters = new Map([['claude', new ClaudeAcpAdapter([process.execPath, resolve('test/fixtures/fake-acp.mjs')])]]);
+    const manager = new ThreadManager(store, adapters, new Workdirs([h.dir], join(h.dir, 'dirs')), new AttachmentStore(h.dir));
+    const chat = new FeishuChat(store, manager, {
+      executable: resolve('test/fixtures/fake-lark-feishu.mjs'),
+      timeoutMs: 1500,
+      leaseDir: h.dir,
+      retryMs: 20,
+      setupTimeoutMs: 3000,
+      env: {
+        ...process.env,
+        FAKE_LARK_LOG: join(h.dir, 'calls.ndjson'),
+        FAKE_LARK_CONFIG: join(h.dir, 'config.json'),
+        FAKE_LARK_EVENTS: join(h.dir, 'events.ndjson'),
+      },
+    });
+    return { store, manager, chat };
+  };
+  try {
+    h.settings({ owner: '' });
+    h.deliver(event('om_unbound_restart_1'));
+    await wait(async () => (await h.chat.status()).pendingOwner === 'ou_owner', 'initial pendingOwner');
+    await h.sent(1);
+    assert.equal(h.replies().length, 1);
+
+    // Simulate daemon restart before the user clicks "Bind this account".
+    h.chat.dispose();
+    await h.manager.shutdown();
+    h.store.close();
+
+    const second = openRestarted();
+    restartedStore = second.store;
+    restartedManager = second.manager;
+    restartedChat = second.chat;
+    void restartedChat.configure();
+
+    // pendingOwner survives restart so the Settings UI still renders the bind button.
+    assert.equal((await restartedChat.status()).pendingOwner, 'ou_owner');
+
+    // A second unbound DM from the same sender after restart does not re-send the hint.
+    h.deliver(event('om_unbound_restart_2'));
+    await wait(async () => (await restartedChat!.status()).records.some(row => row.key === 'om_unbound_restart_2'), 'second unbound after restart');
+    assert.equal(h.replies().length, 1);
+
+    // Binding the owner clears pendingOwner both in memory and in SQLite.
+    restartedChat.putSettings({ owner: 'ou_owner' });
+    assert.equal((await restartedChat.status()).pendingOwner, null);
+    assert.deepEqual(restartedStore.hubSetting('feishu.pairingState', {}), { pendingOwner: null, hinted: [] });
+
+    // If a leftover pendingOwner somehow exists in SQLite when owner is already configured, startup clears it.
+    restartedStore.saveHubSetting('feishu.pairingState', { pendingOwner: 'ou_stale', hinted: ['ou_stale'] });
+    restartedChat.dispose();
+    await restartedManager.shutdown();
+    restartedStore.close();
+
+    const third = openRestarted();
+    restartedStore = third.store;
+    restartedManager = third.manager;
+    restartedChat = third.chat;
+    assert.equal((await restartedChat.status()).pendingOwner, null);
+    assert.deepEqual(restartedStore.hubSetting('feishu.pairingState', {}), { pendingOwner: null, hinted: [] });
+  } finally {
+    restartedChat?.dispose();
+    if (restartedManager) await restartedManager.shutdown();
+    restartedStore?.close();
+    rmSync(h.dir, { recursive: true, force: true });
+  }
+});
+
+test('queued Feishu text DM survives daemon restart as a recovered draft and replies to the original message when retried', async () => {
+  const h = await setup();
+  let restartedChat: FeishuChat | null = null;
+  let restartedManager: ThreadManager | null = null;
+  let restartedStore: Store | null = null;
+  try {
+    h.settings();
+    h.deliver(event('om_active_before_restart', 'approve hold'));
+    await h.sent(1);
+    const thread = h.store.listThreads()[0];
+    assert.ok(thread);
+
+    // Queue a Feishu text DM while the active turn is waiting on approval.
+    h.deliver(event('om_queued_across_restart', 'queued across restart', { reply_to: 'om_active_before_restart' }));
+    await wait(() => h.manager.threadView(thread.id).queued.length === 1, 'queued Feishu DM');
+    const persisted = h.store.listQueuedUserText();
+    assert.equal(persisted.length, 1);
+    assert.equal(persisted[0]!.text, 'queued across restart');
+    assert.equal(persisted[0]!.feishuMessageId, 'om_queued_across_restart');
+    const queuedId = persisted[0]!.id;
+
+    // Simulate daemon restart while the first turn is running and the second DM is queued.
+    h.chat.dispose();
+    await h.manager.shutdown();
+    h.store.close();
+
+    restartedStore = new Store(h.dir);
+    const adapters = new Map([['claude', new ClaudeAcpAdapter([process.execPath, resolve('test/fixtures/fake-acp.mjs')])]]);
+    restartedManager = new ThreadManager(restartedStore, adapters, new Workdirs([h.dir], join(h.dir, 'dirs')), new AttachmentStore(h.dir));
+    restartedManager.recoverInterrupted();
+    restartedChat = new FeishuChat(restartedStore, restartedManager, {
+      executable: resolve('test/fixtures/fake-lark-feishu.mjs'),
+      timeoutMs: 1500,
+      leaseDir: h.dir,
+      retryMs: 20,
+      setupTimeoutMs: 3000,
+      env: {
+        ...process.env,
+        FAKE_LARK_LOG: join(h.dir, 'calls.ndjson'),
+        FAKE_LARK_CONFIG: join(h.dir, 'config.json'),
+        FAKE_LARK_EVENTS: join(h.dir, 'events.ndjson'),
+      },
+    });
+
+    // The queued Feishu DM is restored as a recovered draft.
+    const view = restartedManager.threadView(thread.id);
+    assert.equal(view.queued.length, 1);
+    assert.equal(view.queued[0]!.id, queuedId);
+    assert.equal(view.queued[0]!.recovered, true);
+
+    // Retrying the recovered draft re-binds the original Feishu message and delivers the reply to it.
+    await restartedManager.sendQueuedNow(thread.id, queuedId);
+    await wait(
+      () => h.replies().some(call => to(call) === 'om_queued_across_restart' && replyText(call).includes('echo:queued across restart')),
+      'Feishu reply to restored queued DM',
+    );
+    assert.deepEqual(restartedStore.listQueuedUserText(), []);
+  } finally {
+    restartedChat?.dispose();
+    if (restartedManager) await restartedManager.shutdown();
+    restartedStore?.close();
+    rmSync(h.dir, { recursive: true, force: true });
+  }
+});
