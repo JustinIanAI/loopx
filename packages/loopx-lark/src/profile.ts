@@ -1,4 +1,5 @@
 export const SAFE_LARK_PROFILE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+export const LARK_APP_ID_RE = /^cli_[A-Za-z0-9_-]{1,120}$/;
 
 export function isValidLarkProfile(profile: string): boolean {
   return SAFE_LARK_PROFILE_RE.test(profile);

@@ -71,7 +71,8 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   process.stderr.write('expected --profile loopx-workbench before command\n');
   process.exitCode = 2;
 } else if (command[0] === 'auth' && command[1] === 'status') {
-  if (c.authFail) fail();
+  if (c.authError) fail(c.authError);
+  else if (c.authFail) fail();
   else if (c.authTimeout) setTimeout(() => process.exit(0), 30_000);
   else {
     output({
@@ -86,6 +87,7 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   process.stdout.write('Open https://example.invalid/authorize?fixture=login to confirm your identity.\n');
   const finish = () => {
     const latest = config();
+    if (latest.loginError) { fail(latest.loginError); process.exitCode = latest.loginExit || 1; return; }
     if (latest.loginExit) { fail(); process.exitCode = latest.loginExit; return; }
     const user = { userAvailable: latest.loginNoUser !== true, openId: latest.loginOpenId ?? latest.openId ?? 'ou_owner' };
     writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, ...user }));
@@ -98,6 +100,7 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   process.stdout.write('Open https://example.invalid/authorize?fixture=loopx-workbench to create the bot.\n');
   const finish = () => {
     const latest = config();
+    if (latest.setupError) { fail(latest.setupError); return; }
     if (latest.setupExit) { fail(); return; }
     writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, configured: true }));
     output({ configured: true });

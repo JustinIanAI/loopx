@@ -1,4 +1,6 @@
 import type { LarkBotEventConflict, LarkBotEventOwner } from '@loopx/lark';
+import { recommendedBotScopeApplyUrl } from '@loopx/lark/bot-scopes';
+import { LARK_APP_ID_RE } from '@loopx/lark/profile';
 import type { FeishuRealtime, FeishuStatus } from './api';
 import { t } from './i18n';
 
@@ -50,7 +52,31 @@ export function feishuReason(value: string | null): string | null {
     case 'rate_limit': return t('feishu.reason.rateLimit');
     case 'console_off': return t('feishu.reason.consoleOff');
     case 'unsupported': return t('feishu.reason.unsupported');
+    case 'scope_missing': return t('feishu.reason.scopeMissing');
+    case 'invalid_credentials': return t('feishu.reason.invalidCredentials');
+    case 'network_error': return t('feishu.reason.networkError');
+    case 'auth_unavailable': return t('feishu.reason.authUnavailable');
+    case 'bus_busy': return t('feishu.reason.busBusy');
+    case 'invalid_status': return t('feishu.reason.invalidStatus');
     default: return value;
+  }
+}
+
+export function feishuNeedsScopeApply(reason: string | null | undefined): boolean {
+  return reason === 'scope_missing' || reason === 'bot_not_ready' || reason === 'lark_app_not_ready';
+}
+
+/** Build the official Feishu/Lark console scope-apply URL when a valid `cli_*` appId is known; never throws. */
+export function feishuScopeApplyUrl(
+  appId: string | null | undefined,
+  host: 'open.feishu.cn' | 'open.larkoffice.com' = 'open.feishu.cn',
+): string | null {
+  const normalized = typeof appId === 'string' ? appId.trim() : '';
+  if (!normalized || !LARK_APP_ID_RE.test(normalized)) return null;
+  try {
+    return recommendedBotScopeApplyUrl(normalized, host);
+  } catch {
+    return null;
   }
 }
 

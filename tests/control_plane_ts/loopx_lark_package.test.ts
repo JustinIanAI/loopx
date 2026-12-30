@@ -216,6 +216,12 @@ test("@loopx/lark cli-runner blocks all 11 inline credential flags and binds exp
   assert.deepEqual(built.argv, ["lark-cli", "--profile", "bot_a", "im", "+messages-send"]);
   assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, '{"code":230028}'), "sensitive_rejected");
   assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, '{"code":230099}'), "card_rejected");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, '{"code":99991672,"msg":"Access denied. One of the following scopes is required"}'), "scope_missing");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, "", "permission denied: missing required scope"), "scope_missing");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, '{"code":10014,"msg":"app secret invalid"}'), "invalid_credentials");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, "", "invalid app_id or app_secret"), "invalid_credentials");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail", code: "ECONNREFUSED" }), "network_error");
+  assert.equal(classifyLarkCliError({ name: "Error", message: "fail" }, "", "dial tcp: lookup open.feishu.cn: no such host"), "network_error");
   assert.ok(LARK_IDENTITY_SUCCESS_TTL_MS === 30_000);
   const transport = new LarkCliTransport();
   transport.invalidateIdentityCache();

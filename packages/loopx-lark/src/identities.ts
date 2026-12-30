@@ -1,4 +1,4 @@
-import { SAFE_LARK_PROFILE_RE } from "./profile.ts";
+import { LARK_APP_ID_RE, SAFE_LARK_PROFILE_RE } from "./profile.ts";
 import { createHash } from "node:crypto";
 
 export const LARK_EVENT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,200}$/;
@@ -6,7 +6,7 @@ export const LARK_MESSAGE_ID_PATTERN = /^om_[A-Za-z0-9_-]{1,120}$/;
 export const LARK_CHAT_ID_PATTERN = /^oc_[A-Za-z0-9_-]{1,120}$/;
 export const LARK_OPEN_ID_PATTERN = /^ou_[A-Za-z0-9_-]{1,120}$/;
 export const LARK_UNION_ID_PATTERN = /^on_[A-Za-z0-9_-]{1,120}$/;
-export const LARK_APP_ID_RE = /^cli_[A-Za-z0-9_-]{1,120}$/;
+export { LARK_APP_ID_RE };
 export const LARK_APP_ID_PATTERN = LARK_APP_ID_RE;
 export { SAFE_LARK_PROFILE_RE };
 export const SAFE_LARK_PROFILE_PATTERN = SAFE_LARK_PROFILE_RE;

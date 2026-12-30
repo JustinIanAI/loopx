@@ -41,6 +41,7 @@ import {
   type TrackedApprovalCard,
   type TrackedInputCard,
   cardActionOf,
+  classifyLarkCliError,
   detectBotEventBusConflict,
   workbenchBotConsumer,
   matchApprovalTextReply,
@@ -675,8 +676,9 @@ export class FeishuChat {
 
   private async identity(): Promise<{ cli: boolean; configured: boolean; appId: string | null; botReady: boolean; user: string; reason: string | null }> {
     try {
-      const auth = readLarkAuthStatus(JSON.parse(await this.run(['auth', 'status'])));
-      if (auth.reason === 'cli_failed') throw new Error('cli_failed');
+      const raw = await this.run(['auth', 'status']);
+      const auth = readLarkAuthStatus(JSON.parse(raw));
+      if (auth.reason === 'cli_failed') throw new Error(classifyLarkCliError(new Error('auth_status_failed'), raw, ''));
       const { appId, userOpenId: user } = auth;
       // This dedicated bot needs its own App, even when a user login exists.
       const configured = appId !== null;
@@ -719,7 +721,7 @@ export class FeishuChat {
       }
     }
     return {
-      cli: id.cli, configured: id.configured, profile: FEISHU_PROFILE,
+      cli: id.cli, configured: id.configured, appId: id.appId, profile: FEISHU_PROFILE,
       botReady: id.botReady, reason: id.reason,
       realtime: this.realtime, botConflict,
       setup: { ...this.setup }, pendingOwner: this.pendingOwner,
@@ -759,16 +761,22 @@ export class FeishuChat {
     let notify!: () => void;
     const ready = new Promise<void>(resolve => { notify = resolve; });
     let text = '';
-    const take = (chunk: Buffer) => {
+    let stdoutText = '';
+    let stderrText = '';
+    let timedOut = false;
+    const take = (stream: 'stdout' | 'stderr') => (chunk: Buffer) => {
       if (this.setupChild !== child) return;
-      text = (text + String(chunk)).slice(-16_000);
+      const part = String(chunk);
+      if (stream === 'stdout') stdoutText = (stdoutText + part).slice(-16_000);
+      else stderrText = (stderrText + part).slice(-16_000);
+      text = (text + part).slice(-16_000);
       if (!this.setup.url) {
         const url = /https:\/\/[^\s"'<>　]+/.exec(text)?.[0].replace(/[).,，。]+$/, '');
         if (url) { this.setup = { ...this.setup, url }; notify(); }
       }
     };
-    child.stdout!.on('data', take); child.stderr!.on('data', take);
-    const timer = setTimeout(() => child.kill('SIGTERM'), this.options.setupTimeoutMs ?? SETUP_TIMEOUT_MS);
+    child.stdout!.on('data', take('stdout')); child.stderr!.on('data', take('stderr'));
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGTERM'); }, this.options.setupTimeoutMs ?? SETUP_TIMEOUT_MS);
     timer.unref();
     child.on('error', e => {
       clearTimeout(timer);
@@ -776,23 +784,29 @@ export class FeishuChat {
       if (this.setupChild !== child) return;
       this.setupChild = null;
       this.setupFlight = undefined;
-      this.setup = { state: 'failed', url: null, reason: (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'cli_missing' : 'cli_failed', kind };
+      this.setup = { state: 'failed', url: null, reason: classifyLarkCliError(e as NodeJS.ErrnoException, stdoutText, stderrText), kind };
     });
-    child.on('close', code => {
+    child.on('close', (code, signal) => {
       clearTimeout(timer);
       notify();
       if (this.setupChild !== child || this.stopped) return;
-      if (code !== 0) {
+      if (timedOut || code !== 0) {
         this.setupChild = null;
         this.setupFlight = undefined;
-        this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind };
+        const err = Object.assign(new Error('setup_failed'), {
+          killed: timedOut || signal === 'SIGTERM' || signal === 'SIGKILL',
+        }) as NodeJS.ErrnoException & { killed?: boolean };
+        this.setup = { state: 'failed', url: null, reason: classifyLarkCliError(err, stdoutText, stderrText), kind };
         return;
       }
       void this.identity().then(after => {
         if (this.stopped || this.setupChild !== child) return;
         this.setupChild = null;
         this.setupFlight = undefined;
-        if (!after.configured || kind === 'login' && !after.user) { this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind }; return; }
+        if (!after.configured || kind === 'login' && !after.user) {
+          this.setup = { state: 'failed', url: null, reason: after.reason ?? 'cli_failed', kind };
+          return;
+        }
         // The person who approved is the one the bot should listen to; signing in again is a deliberate change of owner.
         const settings = this.getSettings();
         if (after.user && (!settings.owner || kind === 'login')) this.store.saveHubSetting('feishu', { ...settings, owner: after.user });

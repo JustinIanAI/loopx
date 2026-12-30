@@ -1,8 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy } from '../src/feishu.js';
-import { setLocale } from '../src/i18n/index.js';
-import type { FeishuStatus } from '../src/api.js';
+import * as React from 'react';
+import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import {
+  feishuBotConflictText,
+  feishuLine,
+  feishuLoginPending,
+  feishuNeedsScopeApply,
+  feishuReason,
+  feishuResult,
+  feishuScopeApplyUrl,
+  feishuSetupCopy,
+} from '../src/feishu.js';
+import { FeishuSettingsDialog } from '../src/components/FeishuSettingsDialog.js';
+import { setLocale, t } from '../src/i18n/index.js';
+import type { Api, FeishuRecord, FeishuSettings, FeishuStatus } from '../src/api.js';
+
+(globalThis as unknown as { React: typeof React }).React = React;
+const textOf = (node: ReactTestInstance | string): string => typeof node === 'string' ? node : node.children.map(textOf).join('');
 
 const status = (patch: Partial<FeishuStatus> = {}): FeishuStatus => ({
   cli: true, configured: true, botReady: true, realtime: 'live', reason: null, pendingOwner: null,
@@ -42,6 +57,12 @@ test('reason codes become words; an unknown code passes through instead of hidin
   assert.equal(feishuReason('rate_limit'), '发送太频繁');
   assert.equal(feishuReason('console_off'), '开放平台未开启事件订阅');
   assert.equal(feishuReason('unsupported'), '不支持的消息类型');
+  assert.equal(feishuReason('scope_missing'), '缺少必需的飞书机器人权限范围');
+  assert.equal(feishuReason('invalid_credentials'), '飞书应用凭据无效');
+  assert.equal(feishuReason('network_error'), '连接飞书服务网络出错');
+  assert.equal(feishuReason('auth_unavailable'), '飞书登录态不可用，请重新授权');
+  assert.equal(feishuReason('bus_busy'), '事件连接已被其他进程占用');
+  assert.equal(feishuReason('invalid_status'), '无法解析 lark-cli 认证状态');
   assert.equal(feishuReason('new_code'), 'new_code');
 });
 
@@ -91,5 +112,81 @@ test('feishuBotConflictText names the sibling owner holding the shared Feishu ap
     assert.match(feishuBotConflictText(conflict)!, /Steward・ワークスペースブリッジ/);
   } finally {
     setLocale('zh');
+  }
+});
+
+test('feishuScopeApplyUrl builds the Feishu console apply URL for valid cli_* app IDs and omits invalid ones without throwing', () => {
+  assert.equal(feishuNeedsScopeApply('scope_missing'), true);
+  assert.equal(feishuNeedsScopeApply('bot_not_ready'), true);
+  assert.equal(feishuNeedsScopeApply('cli_failed'), false);
+  assert.equal(feishuScopeApplyUrl(null), null);
+  assert.equal(feishuScopeApplyUrl(undefined), null);
+  assert.equal(feishuScopeApplyUrl('not-a-cli-id'), null);
+  const url = feishuScopeApplyUrl('cli_a1b2c3d4e5');
+  assert.ok(url);
+  assert.match(url, /^https:\/\/open\.feishu\.cn\/page\/scope-apply\?clientID=cli_a1b2c3d4e5&scopes=/);
+  const larkUrl = feishuScopeApplyUrl('cli_a1b2c3d4e5', 'open.larkoffice.com');
+  assert.ok(larkUrl?.startsWith('https://open.larkoffice.com/page/scope-apply?clientID=cli_a1b2c3d4e5&scopes='));
+});
+
+test('FeishuSettingsDialog disables Create when CLI is missing, reports failed test sends accurately, and renders scope-apply link', async () => {
+  const savedWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      setInterval,
+      clearInterval,
+      setTimeout,
+      clearTimeout,
+    },
+  });
+  let renderer: ReactTestRenderer | undefined;
+  const makeApi = (st: FeishuStatus, testRecord?: FeishuRecord): Api => ({
+    feishuSettings: async (): Promise<FeishuSettings> => ({ enabled: true, agent: 'claude', cwd: '/tmp', owner: 'ou_owner', echoWeb: false }),
+    feishuStatus: async () => st,
+    workdirs: async () => ({ workdirs: ['/tmp'] }),
+    testFeishu: async () => testRecord ?? { key: 'k1', at: '2026-01-01T00:00:00Z', direction: 'out', threadId: null, title: 'LoopX', result: 'sent', reason: null },
+  } as unknown as Api);
+  try {
+    await act(async () => {
+      renderer = create(React.createElement(FeishuSettingsDialog, {
+        api: makeApi(status({ cli: false, configured: false, botReady: false, reason: 'cli_missing' })),
+        agents: [],
+      }));
+    });
+    const createBtn = renderer!.root.findAllByType('button').find(b => textOf(b) === t('feishu.create'));
+    assert.ok(createBtn, 'create button rendered');
+    assert.equal(createBtn!.props.disabled, true, 'create button disabled when lark-cli is missing');
+    await act(async () => renderer!.unmount());
+
+    const failedRecord: FeishuRecord = {
+      key: 'k_fail',
+      at: '2026-01-01T00:00:00Z',
+      direction: 'out',
+      threadId: null,
+      title: 'LoopX',
+      result: 'failed',
+      reason: 'scope_missing',
+    };
+    await act(async () => {
+      renderer = create(React.createElement(FeishuSettingsDialog, {
+        api: makeApi(status({ configured: true, botReady: true, appId: 'cli_a1b2c3d4e5', reason: null }), failedRecord),
+        agents: [],
+      }));
+    });
+    const testBtn = renderer!.root.findAllByType('button').find(b => textOf(b) === t('feishu.test'))!;
+    await act(async () => { testBtn.props.onClick(); });
+    const fullText = textOf(renderer!.root);
+    assert.ok(!fullText.includes(t('feishu.testSent')), 'failed test send must not display Test sent');
+    assert.ok(fullText.includes(t('feishu.testFailed')), 'failed test send displays failure warning');
+    assert.ok(fullText.includes(feishuReason('scope_missing')!), 'failed test send displays mapped reason');
+    const scopeLink = renderer!.root.findAllByType('a').find(a => textOf(a) === t('feishu.applyScopes'));
+    assert.ok(scopeLink, 'scope-apply link rendered on scope_missing');
+    assert.match(String(scopeLink!.props.href), /^https:\/\/open\.feishu\.cn\/page\/scope-apply\?clientID=cli_a1b2c3d4e5&scopes=/);
+  } finally {
+    await act(async () => renderer?.unmount());
+    if (savedWindow) Object.defineProperty(globalThis, 'window', savedWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
   }
 });

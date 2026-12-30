@@ -3,17 +3,22 @@ import { ExecutorModelEditor } from './ExecutorModelEditor';
 import { StewardPreparation } from './StewardPreparation';
 import { getLoopxHostId } from '../loopx/host-url';
 import { formatDateTime, t } from '../i18n';
+import { feishuNeedsScopeApply, feishuScopeApplyUrl } from '../feishu';
 import {
+  cancelLarkAppSetup,
   connectLarkBridge,
   disconnectLarkBridge,
   fetchLarkBridgeOptions,
   fetchLarkBridgeSnapshot,
+  getLarkAppSetup,
   readBridgeSettings,
   readBridgeDiagnostics,
   isBridgeListenerLive,
   selectAppSteward,
+  startLarkAppSetup,
   summarizeStewardMonitorSchedule,
   type GoalTopicConnection,
+  type LarkAppSetupSnapshot,
   type LarkBridgeConnection,
   type LarkBridgeOptions,
   type LarkBridgeSnapshot,
@@ -288,6 +293,12 @@ export function LoopxLarkBridgeSettings({
   const [projectRef, setProjectRef] = useState('');
   const [executorId, setExecutorId] = useState('codex');
   const [projectGrant, setProjectGrant] = useState<'workspace_read' | 'workspace_write'>('workspace_read');
+  const [appSetupOpen, setAppSetupOpen] = useState(false);
+  const [appSetupRef, setAppSetupRef] = useState('');
+  const [appSetupBrand, setAppSetupBrand] = useState<'feishu' | 'lark'>('feishu');
+  const [appSetup, setAppSetup] = useState<LarkAppSetupSnapshot | null>(null);
+  const [appSetupBusy, setAppSetupBusy] = useState(false);
+  const [appSetupError, setAppSetupError] = useState<string | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal, previous?: LarkBridgeSnapshot | null) => {
     const id = ++request.current;
@@ -363,6 +374,62 @@ export function LoopxLarkBridgeSettings({
     return () => controller.abort();
   }, [connectOpen, failed, options, token, appRef, projectRef]);
 
+  useEffect(() => {
+    if (!appSetup || (appSetup.status !== 'starting' && appSetup.status !== 'waiting_for_feishu')) return;
+    let active = true;
+    const controller = new AbortController();
+    const timer = setInterval(() => {
+      void getLarkAppSetup(token, appSetup.setupId, controller.signal, hostId)
+        .then((next) => {
+          if (!active) return;
+          setAppSetup(next);
+          if (next.status === 'ready') {
+            setAppRef(next.appRef);
+            setOptions(null);
+          }
+        })
+        .catch(() => undefined);
+    }, 1500);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      controller.abort();
+    };
+  }, [appSetup, token, hostId]);
+
+  const beginAppSetup = async () => {
+    const trimmed = appSetupRef.trim();
+    if (!trimmed || appSetupBusy) return;
+    setAppSetupBusy(true);
+    setAppSetupError(null);
+    try {
+      const snap = await startLarkAppSetup(token, { appRef: trimmed, brand: appSetupBrand }, undefined, hostId);
+      setAppSetup(snap);
+      if (snap.status === 'ready') {
+        setAppRef(snap.appRef);
+        setOptions(null);
+      }
+    } catch (err) {
+      setAppSetupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAppSetupBusy(false);
+    }
+  };
+
+  const abortAppSetup = async () => {
+    if (!appSetup || appSetupBusy) return;
+    setAppSetupBusy(true);
+    setAppSetupError(null);
+    try {
+      const snap = await cancelLarkAppSetup(token, appSetup.setupId, undefined, hostId);
+      setAppSetup(snap);
+    } catch (err) {
+      setAppSetupError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAppSetupBusy(false);
+    }
+  };
+
   const submitConnect = async () => {
     if (!appRef || !projectRef || !executorId || busy) return;
     setBusy(true);
@@ -390,6 +457,10 @@ export function LoopxLarkBridgeSettings({
     void load(undefined, next);
   };
   const liveCount = snapshot?.connections.filter((c) => isBridgeListenerLive(c.listenerStatus)).length ?? 0;
+  const selectedApp = options?.apps.find((a) => a.appRef === appRef) ?? null;
+  const selectedAppScopeUrl = selectedApp && (!selectedApp.ready || feishuNeedsScopeApply(selectedApp.healthErrorCode))
+    ? feishuScopeApplyUrl(selectedApp.appId ?? selectedApp.appRef, selectedApp.brand === 'lark' ? 'open.larkoffice.com' : 'open.feishu.cn')
+    : null;
   const refresh = () => {
     setOptions(null);
     setSaved('');
@@ -488,6 +559,89 @@ export function LoopxLarkBridgeSettings({
                   {options.apps.length === 0 && !options.appsError && (
                     <p className="loopx-notify-note">{t('loopx.bridge.noApps')}</p>
                   )}
+                  {options.larkCliAvailable && !appSetupOpen && (
+                    <div className="settings-actions-inline">
+                      <button
+                        type="button"
+                        className="ghost"
+                        disabled={busy || appSetupBusy}
+                        data-testid="lark-app-setup-open"
+                        onClick={() => { setAppSetupOpen(true); setAppSetupError(null); }}
+                      >
+                        {t('loopx.bridge.setupAppOpen')}
+                      </button>
+                    </div>
+                  )}
+                  {appSetupOpen && (
+                    <div className="loopx-bridge-app-setup" data-testid="lark-app-setup-panel">
+                      <div className="loopx-bridge-form-grid">
+                        <label className="goal-task-field">
+                          <span>{t('loopx.bridge.setupAppRef')}</span>
+                          <input
+                            type="text"
+                            value={appSetupRef}
+                            placeholder={t('loopx.bridge.setupAppRefPlaceholder')}
+                            disabled={appSetupBusy || appSetup?.status === 'starting' || appSetup?.status === 'waiting_for_feishu'}
+                            onChange={(e) => setAppSetupRef(e.target.value)}
+                          />
+                        </label>
+                        <label className="goal-task-field">
+                          <span>{t('loopx.bridge.setupAppBrand')}</span>
+                          <select
+                            value={appSetupBrand}
+                            disabled={appSetupBusy || appSetup?.status === 'starting' || appSetup?.status === 'waiting_for_feishu'}
+                            onChange={(e) => setAppSetupBrand(e.target.value === 'lark' ? 'lark' : 'feishu')}
+                          >
+                            <option value="feishu">Feishu</option>
+                            <option value="lark">Lark</option>
+                          </select>
+                        </label>
+                      </div>
+                      {appSetup?.verificationUrl && (appSetup.status === 'starting' || appSetup.status === 'waiting_for_feishu') && (
+                        <p className="settings-hint">
+                          {t('loopx.bridge.setupAppWaiting')}{' '}
+                          <a className="feishu-link" href={appSetup.verificationUrl} target="_blank" rel="noreferrer">
+                            {appSetup.verificationUrl}
+                          </a>
+                        </p>
+                      )}
+                      {appSetup?.status === 'ready' && (
+                        <p className="push-test-result" role="status">{t('loopx.bridge.setupAppReady')}</p>
+                      )}
+                      {appSetup?.status === 'failed' && (
+                        <p className="personal-warning" role="alert">{appSetup.error ?? t('loopx.bridge.setupAppFailed')}</p>
+                      )}
+                      {appSetupError && (
+                        <p className="personal-warning" role="alert">{appSetupError}</p>
+                      )}
+                      <div className="settings-actions-inline">
+                        {appSetup?.status === 'starting' || appSetup?.status === 'waiting_for_feishu' ? (
+                          <button type="button" className="ghost" disabled={appSetupBusy} onClick={() => void abortAppSetup()}>
+                            {t('loopx.bridge.setupAppCancel')}
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="primary"
+                              disabled={appSetupBusy || !appSetupRef.trim()}
+                              onClick={() => void beginAppSetup()}
+                            >
+                              {appSetupBusy ? t('loopx.bridge.setupAppStarting') : t('loopx.bridge.setupAppStart')}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost"
+                              disabled={appSetupBusy}
+                              onClick={() => { setAppSetupOpen(false); setAppSetup(null); setAppSetupError(null); }}
+                            >
+                              {t('common.cancel')}
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  )}
                   {options.projects.length === 0 && (
                     <p className="loopx-notify-note">{t('loopx.bridge.noProjects')}</p>
                   )}
@@ -499,6 +653,9 @@ export function LoopxLarkBridgeSettings({
                           {options.apps.map((app) => (
                             <option key={app.appRef} value={app.appRef}>
                               {app.label} ({app.appRef})
+                              {!app.ready
+                                ? ` · ${t(app.healthErrorCode === 'lark_app_unverified' ? 'loopx.bridge.appUnverified' : 'loopx.bridge.appNotReady')}`
+                                : ''}
                             </option>
                           ))}
                         </select>
@@ -534,6 +691,21 @@ export function LoopxLarkBridgeSettings({
                         </select>
                       </label>
                     </div>
+                  )}
+                  {selectedApp && !selectedApp.ready && (
+                    <p className="personal-warning" role="alert">
+                      {t(selectedApp.healthErrorCode === 'lark_app_unverified'
+                        ? 'loopx.bridge.appUnverifiedWarn'
+                        : 'loopx.bridge.appNotReadyWarn')}
+                      {selectedAppScopeUrl && (
+                        <>
+                          {' '}
+                          <a className="feishu-link" href={selectedAppScopeUrl} target="_blank" rel="noreferrer">
+                            {t('feishu.applyScopes')}
+                          </a>
+                        </>
+                      )}
+                    </p>
                   )}
                   <div className="settings-actions-inline">
                     {options.apps.length > 0 && options.projects.length > 0 && (

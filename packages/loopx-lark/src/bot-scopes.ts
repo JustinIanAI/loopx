@@ -3,7 +3,7 @@
  * Migrated from Python `loopx/extensions/lark/bot_scopes.py` as the single source of truth.
  */
 
-import { LARK_APP_ID_RE } from "./identities.ts";
+import { LARK_APP_ID_RE } from "./profile.ts";
 
 export const OFFICIAL_SCOPE_APPLY_HOSTS = ["open.feishu.cn", "open.larkoffice.com"] as const;
 
