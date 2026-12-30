@@ -55,9 +55,12 @@ proposals retain their existing protocol.
 
 ## Wire and migration boundary
 
-The packaged Python adapter and TypeScript runtime use one request schema,
-`loopx_local_coordination_todo_terminal_lifecycle_request_v3`, for complete and
-supersede. `operation_identity` explicitly selects the operation's meaning:
+The packaged Python adapter and TypeScript runtime use
+`loopx_local_coordination_todo_terminal_lifecycle_request_v3` and
+`loopx_local_coordination_todo_terminal_lifecycle_request_v4` for complete and
+supersede (`loopx/control_plane/todos/provider_terminal_lifecycle.py` emits
+`v4` when `claim_operation_id` is present, and `v3` otherwise).
+`operation_identity` explicitly selects the operation's meaning:
 
 - `{kind: "explicit", operation_id: "..."}` executes or recovers that named
   operation, including historical receipts created by earlier runtimes.
