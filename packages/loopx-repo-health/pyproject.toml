@@ -8,6 +8,7 @@ version = "0.2.0"
 description = "Public-safe GitHub repo-health snapshot provider for LoopX"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
 
 [project.scripts]
 loopx-repo-health = "loopx_repo_health.cli:main"

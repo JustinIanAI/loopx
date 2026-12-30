@@ -7,6 +7,7 @@ name = "loopx-media"
 version = "0.4.0"
 description = "Optional local composition renderer for LoopX content-ops"
 requires-python = ">=3.11"
+license = "Apache-2.0"
 dependencies = ["Pillow>=11,<13", "imageio-ffmpeg>=0.6,<0.7", "fonttools>=4,<5"]
 
 [project.optional-dependencies]
