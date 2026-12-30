@@ -83,7 +83,9 @@ from ..extensions.lark.cli_resolution import (
     build_lark_command_runner,
     resolve_lark_cli,
 )
+from ..extensions.bundled import bundled_extension_manifest
 from ..extensions.lark.goal_channel import (
+    add_lark_goal_channel_target,
     configure_lark_goal_channel_automation,
     default_goal_channel_target_path,
     goal_channel_target_for_name,
@@ -91,12 +93,17 @@ from ..extensions.lark.goal_channel import (
     read_goal_channel_targets,
     setup_lark_goal_channel,
 )
+from ..extensions.lark.goal_channel_contracts import operation_packet
 from ..extensions.lark.goal_topic_connections import list_lark_apps
 from ..extensions.lark.goal_topic_runtime_service import LarkGoalTopicRuntimeService
 from ..presentation import background_services_api as background_api
 from ..extensions.lark.cli_transport import CommandRunner
 from ..extensions.runtime import (
     default_extension_state_file,
+    doctor_installed_extension,
+    enable_extension,
+    extension_status,
+    install_extension,
     resolve_extension_activation,
 )
 from ..control_plane.status.history_pages import CompletedTodoPages
@@ -149,6 +156,7 @@ CHAT_ATTACH_SESSION_PATH = f"{CHAT_SESSIONS_PATH}/attach"
 CHAT_PROJECTION_MESSAGES_PATH = "/api/chat/projection-messages"
 CHAT_TODO_DRY_RUN_PATH = "/api/chat/todo/dry-run"
 CHAT_TODO_APPLY_PATH = "/api/chat/todo/apply"
+CHAT_GOAL_CHANNEL_BOOTSTRAP_PATH = "/api/chat/goal-channel/bootstrap"
 CHAT_GOAL_CHANNEL_TARGETS_PATH = "/api/chat/goal-channel/targets"
 CHAT_GOAL_CHANNEL_SETUP_PATH = "/api/chat/goal-channel/setup"
 CHAT_GOAL_CHANNEL_CONFIGURE_PATH = "/api/chat/goal-channel/configure"
@@ -1185,14 +1193,17 @@ class ChatRequestHandler(
             return self._send_error(str(exc) or "Todo supervise failed.", status=500)
         self._send_json(payload, status=200 if payload.get("ok") else 409)
 
+    def _goal_channel_runtime_root(self) -> Path:
+        registry = load_registry(self.server.registry_path)
+        return resolve_runtime_root(
+            registry,
+            self.server.runtime_root_override,
+            registry_path=self.server.registry_path,
+        )
+
     def _goal_channel_extension_ready(self) -> str | None:
         try:
-            registry = load_registry(self.server.registry_path)
-            runtime_root = resolve_runtime_root(
-                registry,
-                self.server.runtime_root_override,
-                registry_path=self.server.registry_path,
-            )
+            runtime_root = self._goal_channel_runtime_root()
             resolve_extension_activation(
                 LARK_EXTENSION_ID,
                 state_file=default_extension_state_file(runtime_root),
@@ -1202,6 +1213,115 @@ class ChatRequestHandler(
             return "install, enable, and doctor the bundled LoopX Lark extension"
         return None
 
+    def _goal_channel_bootstrap(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or "0")
+            body = self._read_json() if length > 0 else {}
+            if set(body) - {"execute"}:
+                raise ValueError("unknown Goal Channel bootstrap field")
+            if "execute" in body and not isinstance(body["execute"], bool):
+                raise ValueError("execute must be a boolean")
+            execute = body.get("execute") is True
+            runtime_root = self._goal_channel_runtime_root()
+            state_file = default_extension_state_file(runtime_root)
+            try:
+                resolve_extension_activation(
+                    LARK_EXTENSION_ID,
+                    state_file=state_file,
+                    required_permissions=(LARK_GOAL_CHANNEL_PERMISSION,),
+                )
+            except Exception:
+                already_ready = False
+            else:
+                already_ready = True
+            if already_ready:
+                packet = operation_packet(
+                    ok=True,
+                    goal_id=None,
+                    operation="bootstrap",
+                    execute=execute,
+                    status="already_ready",
+                    public_summary="the bundled LoopX Lark extension is already ready",
+                    readback_verified=True,
+                    details={
+                        "extension_id": LARK_EXTENSION_ID,
+                        "action": "none",
+                        "changed": False,
+                        "ready": True,
+                    },
+                )
+                self._send_goal_channel_packet(packet, "Goal Channel bootstrap failed")
+                return
+            try:
+                status_payload = extension_status(
+                    state_file=state_file,
+                    extension_id=LARK_EXTENSION_ID,
+                )
+                entries = status_payload.get("extensions")
+                entry = entries[0] if isinstance(entries, list) and entries else None
+            except ValueError:
+                entry = None
+            if not isinstance(entry, dict):
+                action = "install"
+                result = install_extension(
+                    bundled_extension_manifest(LARK_EXTENSION_ID),
+                    state_file=state_file,
+                    execute=execute,
+                )
+            elif not entry.get("enabled"):
+                action = "enable"
+                result = enable_extension(
+                    LARK_EXTENSION_ID,
+                    state_file=state_file,
+                    execute=execute,
+                )
+            else:
+                action = "doctor"
+                result = doctor_installed_extension(
+                    LARK_EXTENSION_ID,
+                    state_file=state_file,
+                    execute=execute,
+                )
+            if execute:
+                resolve_extension_activation(
+                    LARK_EXTENSION_ID,
+                    state_file=state_file,
+                    required_permissions=(LARK_GOAL_CHANNEL_PERMISSION,),
+                )
+            changed = bool(result.get("changed")) if execute and isinstance(result, dict) else False
+            if execute and action == "doctor":
+                changed = bool(result.get("verified")) if isinstance(result, dict) else False
+            packet = operation_packet(
+                ok=True,
+                goal_id=None,
+                operation="bootstrap",
+                execute=execute,
+                status="ready" if execute else "preview_ready",
+                public_summary=(
+                    "installed, enabled, and verified the bundled LoopX Lark extension"
+                    if execute
+                    else "previewed bundled LoopX Lark extension activation"
+                ),
+                readback_verified=execute,
+                details={
+                    "extension_id": LARK_EXTENSION_ID,
+                    "action": action,
+                    "changed": changed,
+                    "ready": execute,
+                },
+            )
+        except ValueError as exc:
+            self._send_error(str(exc), status=400, error_code="extension_bootstrap_failed")
+            return
+        except Exception:
+            self._send_error(
+                "the bundled LoopX Lark extension could not be activated",
+                status=400,
+                error_code="extension_bootstrap_failed",
+            )
+            return
+        self._send_goal_channel_packet(packet, "Goal Channel bootstrap failed")
+
     def _goal_channel_targets(self) -> None:
         try:
             packet = list_goal_channel_targets(target_path=self._goal_channel_target_path())
@@ -1210,7 +1330,64 @@ class ChatRequestHandler(
             return
         details = packet.get("details")
         items = details.get("items") if isinstance(details, dict) else None
-        self._send_json({"ok": True, "targets": items if isinstance(items, list) else []})
+        self._send_json(
+            {
+                "ok": True,
+                "targets": items if isinstance(items, list) else [],
+                "extension_ready": self._goal_channel_extension_ready() is None,
+            }
+        )
+
+    def _goal_channel_target_add(self) -> None:
+        try:
+            body = self._read_json()
+            allowed = {
+                "target_name",
+                "chat_id",
+                "chat_name",
+                "identity_mode",
+                "sender_profile",
+                "sender_identity",
+                "bot_app_id",
+                "bot_open_id",
+                "bot_display_name",
+                "cli_bin",
+                "execute",
+            }
+            if set(body) - allowed:
+                raise ValueError("unknown Goal Channel target field")
+            if "execute" in body and not isinstance(body["execute"], bool):
+                raise ValueError("execute must be a boolean")
+            target_name = _compact_text(body.get("target_name"), limit=120)
+            chat_id = _compact_text(body.get("chat_id"), limit=160)
+            if not target_name or not chat_id:
+                raise ValueError("target_name and chat_id are required")
+            execute = body.get("execute") is True
+            packet = add_lark_goal_channel_target(
+                target_path=self._goal_channel_target_path(),
+                target_name=target_name,
+                chat_id=chat_id,
+                chat_name=_compact_text(body.get("chat_name"), limit=120) or None,
+                identity_mode=_compact_text(body.get("identity_mode"), limit=40) or None,
+                sender_profile=_compact_text(body.get("sender_profile"), limit=120) or None,
+                sender_identity=_compact_text(body.get("sender_identity"), limit=40) or None,
+                bot_app_id=_compact_text(body.get("bot_app_id"), limit=120) or None,
+                bot_open_id=_compact_text(body.get("bot_open_id"), limit=120) or None,
+                bot_display_name=_compact_text(body.get("bot_display_name"), limit=120) or None,
+                cli_bin=_compact_text(body.get("cli_bin"), limit=200) or None,
+                execute=execute,
+            )
+        except ValueError as exc:
+            self._send_error(str(exc), status=400, error_code="invalid_goal_channel_target")
+            return
+        except Exception:
+            self._send_error(
+                "the shared Goal Channel target could not be configured",
+                status=400,
+                error_code="goal_channel_target_failed",
+            )
+            return
+        self._send_goal_channel_packet(packet, "Goal Channel target add failed")
 
     def _send_goal_channel_packet(self, packet: dict[str, Any], default_error: str) -> None:
         if not packet.get("ok"):
@@ -1589,6 +1766,8 @@ class ChatRequestHandler(
             DEFAULT_REWARD_APPEND_PATH: self._handle_reward_append,
             DEFAULT_CONFIGURE_GOAL_DRY_RUN_PATH: self._handle_configure_goal_dry_run,
             DEFAULT_CONFIGURE_GOAL_APPLY_PATH: self._handle_configure_goal_apply,
+            CHAT_GOAL_CHANNEL_BOOTSTRAP_PATH: self._goal_channel_bootstrap,
+            CHAT_GOAL_CHANNEL_TARGETS_PATH: self._goal_channel_target_add,
             CHAT_GOAL_CHANNEL_SETUP_PATH: self._goal_channel_setup,
             CHAT_GOAL_CHANNEL_CONFIGURE_PATH: self._goal_channel_configure,
             CHAT_LARK_APP_SETUPS_PATH: self._lark_setup_start,

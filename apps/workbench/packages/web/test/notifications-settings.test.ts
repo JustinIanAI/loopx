@@ -680,3 +680,157 @@ test('FeishuIntegrationsSettings renders 3 orthogonal groups: bridge status with
     globalThis.fetch = savedFetch;
   }
 });
+
+test('Goal notifications guide clean-install users through in-app Lark activation, target creation, and outbound-only binding without terminal commands', async () => {
+  const savedFetch = globalThis.fetch;
+  let renderer: ReactTestRenderer | null = null;
+  let extensionReady = false;
+  const targets: Array<{ enabled: boolean; provider: string; target_name: string }> = [];
+  const calls: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+  let changedCount = 0;
+
+  const fakeApi = {
+    pushSettings: async () => ({
+      enabled: false,
+      profile: '',
+      cooldownMinutes: 15,
+      events: { blocked: true, approvals: true, completed: false, failed: true, goalWaiting: true },
+    }),
+    savePushSettings: async (next: PushSettings) => next,
+    pushStatus: async () => ({ cli: true, botReady: true, recipient: 'ou_demo', reason: null, records: [], dropped: 0 }),
+    testPush: async () => ({ key: 't1', at: '2026-12-08T16:00:00Z', kind: 'test', title: 'Test', result: 'queued' as const, reason: null }),
+    pushHeld: async (): Promise<PushHeldList> => { throw new ApiError('not found', {}, 404); },
+    clearPushHeld: async (): Promise<PushHeldList> => ({ held: [], count: 0 }),
+    feishuSettings: async (): Promise<FeishuSettings> => ({ enabled: true, agent: 'pi', cwd: '/demo', owner: 'ou_owner', echoWeb: false }),
+  } as unknown as Api;
+
+  try {
+    globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? 'GET';
+      const body = typeof init?.body === 'string' ? JSON.parse(init.body) as Record<string, unknown> : undefined;
+      calls.push({ url, method, body });
+      if (url.endsWith('/api/loopx/api/chat/lark/private-conversations')) {
+        return Response.json({ ok: true, revision: 1, app_steward_binding_id: null, connections: [], stop_recoveries: [] });
+      }
+      if (url.endsWith('/api/loopx/api/chat/lark/connections')) {
+        return Response.json({ ok: true, connections: [] });
+      }
+      if (url.endsWith('/api/loopx/api/chat/goal-channel/targets') && method === 'GET') {
+        return Response.json({ ok: true, targets: [...targets], extension_ready: extensionReady });
+      }
+      if (url.endsWith('/api/loopx/api/chat/goal-channel/bootstrap') && method === 'POST') {
+        extensionReady = body?.execute === true;
+        return Response.json({ ok: true, status: 'ready', public_summary: 'installed, enabled, and verified the bundled LoopX Lark extension' });
+      }
+      if (url.includes('/api/loopx/api/chat/lark/chats?app_ref=loopx-workbench') && method === 'GET') {
+        return Response.json({ ok: true, chats: [{ chat_id: 'oc_loop_alerts_1', name: 'Loop Alerts' }] });
+      }
+      if (url.endsWith('/api/loopx/api/chat/goal-channel/targets') && method === 'POST') {
+        if (body?.execute === true) {
+          targets.push({ enabled: true, provider: 'lark', target_name: String(body.target_name) });
+          return Response.json({ ok: true, status: 'configured', public_summary: 'configured one local-private shared Goal Channel target' });
+        }
+        return Response.json({ ok: true, status: 'preview_ready', public_summary: 'previewed one shared Goal Channel target' });
+      }
+      if (url.endsWith('/api/loopx/api/chat/goal-channel/setup') && method === 'POST') {
+        return Response.json({
+          ok: true,
+          status: body?.execute === true ? 'configured' : 'preview_ready',
+          public_summary: body?.execute === true ? 'Configured the Goal notification group.' : 'Use this group for Goal notifications.',
+        });
+      }
+      throw new Error(`unexpected fetch ${method} ${url}`);
+    };
+
+    const goal = {
+      goalId: 'g-1',
+      title: 'Ship Clean Install',
+      activationState: 'active',
+      state: 'running',
+      openTodos: 1,
+      blockedTodos: 0,
+      userTodos: 0,
+      parentGoalId: null,
+      children: [],
+    } as unknown as Parameters<typeof NotificationsSettings>[0]['goals'][number];
+
+    await act(async () => {
+      renderer = create(
+        React.createElement(NotificationsSettings, {
+          api: fakeApi,
+          token: 'tok',
+          goals: [goal],
+          notifications: [],
+          failed: false,
+          onChanged: () => { changedCount += 1; },
+          focusSection: 'goals',
+          onNavigate: () => {},
+        }),
+      );
+      await tick();
+      await tick();
+    });
+
+    const root = renderer!.root;
+    const goalsSection = root.find((n) => n.props['data-settings-group'] === 'goals');
+    // Terminal command instruction is gone; in-app bootstrap and target form are rendered.
+    assert.equal(textOf(goalsSection).includes('loopx goal-channel target add'), false);
+    assert.equal(byTestId(goalsSection, 'goal-channel-bootstrap').length, 1);
+    assert.equal(byTestId(goalsSection, 'goal-channel-target-form').length, 1);
+
+    // Step 1: Activate bundled Lark extension in-app.
+    const activateBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.enableExtension'))!;
+    await act(async () => {
+      activateBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    assert.equal(byTestId(goalsSection, 'goal-channel-bootstrap').length, 0);
+    assert.ok(calls.some((c) => c.url.endsWith('/bootstrap') && c.body?.execute === true));
+
+    // Step 2: Load Feishu groups from paired Workbench profile and create target with preview -> confirm.
+    const loadChatsBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.loadChats'))!;
+    await act(async () => {
+      loadChatsBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    const addTargetBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.addTarget'))!;
+    await act(async () => {
+      addTargetBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    const confirmTargetBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.confirmAddTarget'))!;
+    await act(async () => {
+      confirmTargetBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    assert.ok(calls.some((c) => c.url.endsWith('/targets') && c.method === 'POST' && c.body?.execute === false && c.body?.chat_id === 'oc_loop_alerts_1'));
+    assert.ok(calls.some((c) => c.url.endsWith('/targets') && c.method === 'POST' && c.body?.execute === true && c.body?.chat_id === 'oc_loop_alerts_1'));
+
+    // Step 3: Bind the active Goal in outbound notifications_only=true mode.
+    const bindBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.bind'))!;
+    await act(async () => {
+      bindBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    const confirmBindBtn = goalsSection.findAllByType('button').find((b) => textOf(b) === t('loopx.notify.confirmBind'))!;
+    await act(async () => {
+      confirmBindBtn.props.onClick();
+      await tick();
+      await tick();
+    });
+    const setupApply = calls.find((c) => c.url.endsWith('/setup') && c.body?.execute === true);
+    assert.ok(setupApply);
+    assert.equal(setupApply.body?.notifications_only, true);
+    assert.equal(setupApply.body?.goal_id, 'g-1');
+    assert.equal(changedCount, 1);
+  } finally {
+    (renderer as ReactTestRenderer | null)?.unmount();
+    globalThis.fetch = savedFetch;
+  }
+});

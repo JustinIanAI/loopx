@@ -697,6 +697,12 @@ export class FeishuChat {
     return [{ owner: 'workbench-feishu-chat', profile: FEISHU_PROFILE, appId: id.appId, active: true }];
   }
 
+  /** Supplies the paired Workbench Feishu bot profile and app id for shared Goal Channel target creation. */
+  async pairedTargetIdentity(): Promise<{ profile: string; botAppId: string | null; configured: boolean; botReady: boolean }> {
+    const id = await this.identity();
+    return { profile: FEISHU_PROFILE, botAppId: id.appId, configured: id.configured, botReady: id.botReady };
+  }
+
   async status(summary = false) {
     return this.describe(await this.identity(), summary);
   }
