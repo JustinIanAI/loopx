@@ -68,7 +68,7 @@ def render_workbench(payload: dict) -> str:
         if auto.get("error"):
             lines.append(f"Autostart: {auto['error']}")
     if payload.get("access_url"):
-        lines.append("The login link is private; do not share it in public logs.")
+        lines.append("The login link is private, single-use, and expires in 10 minutes; do not share it in public logs.")
     return "\n".join(lines)
 
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
-import { fetchAuthKind, savedLocalLogin, AuthKindError, type AuthKind } from '../link-auth';
+import { fetchAuthKind, isReadOnlySession, savedLocalLogin, AuthKindError, type AuthKind } from '../link-auth';
 
 /** What the daemon says this credential is: permanent, or a link with its expiry. A dead link is
  * an error (expired or revoked), so the app can say which — and fall back to the login page. */
@@ -82,12 +82,33 @@ export function LinkLoginNotice({ auth, onOpenAccess, localToken, onReplaced }: 
   auth: AuthKind; onOpenAccess: () => void; localToken?: string; onReplaced: (next: string) => void;
 }) {
   if (auth.kind !== 'link') return null;
-  if (localToken && savedLocalLogin(localToken)) {
-    return <ResumeLocalLogin token={localToken} className="link-login-notice"
-      onReplaced={onReplaced} onFailure={onOpenAccess} />;
-  }
+  const readOnly = isReadOnlySession(auth, localToken);
+  const canResume = Boolean(localToken && savedLocalLogin(localToken));
   const msLeft = Date.parse(auth.expiresAt) - Date.now();
   const soon = Number.isFinite(msLeft) && msLeft <= 24 * 60 * 60 * 1000;
+  if (readOnly) {
+    return (
+      <div className={`link-login-notice readonly${soon ? ' soon' : ''}`} role="status" data-readonly-notice="true">
+        <span className="link-login-notice-text">
+          {soon
+            ? t('auth.linkReadOnlyNoticeSoon', expiryDate(auth.expiresAt))
+            : t('auth.linkReadOnlyNotice', expiryDate(auth.expiresAt))}
+        </span>
+        {canResume ? (
+          <ResumeLocalLogin token={localToken!} className="link-login-notice-action"
+            onReplaced={onReplaced} onFailure={onOpenAccess} />
+        ) : (
+          <button type="button" className="link-login-notice-action" onClick={onOpenAccess}>
+            {t('auth.openAccessSettings')}
+          </button>
+        )}
+      </div>
+    );
+  }
+  if (canResume) {
+    return <ResumeLocalLogin token={localToken!} className="link-login-notice"
+      onReplaced={onReplaced} onFailure={onOpenAccess} />;
+  }
   return <button type="button" className={`link-login-notice${soon ? ' soon' : ''}`} onClick={onOpenAccess}>
     <span className="link-login-notice-text">
       {soon ? t('auth.linkNoticeSoon', expiryDate(auth.expiresAt)) : t('auth.linkNotice', expiryDate(auth.expiresAt))}

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { linkTokenDenial, LinkTokens } from '../src/link-tokens.js';
+import { BootstrapTokens, DEFAULT_BOOTSTRAP_TTL_MS, linkTokenDenial, LinkTokens } from '../src/link-tokens.js';
 
 const day = (from: Date, days: number) => new Date(from.getTime() + days * 24 * 60 * 60 * 1000);
 
@@ -148,6 +148,8 @@ test('linkTokenDenial hard-blocks privileged routes for all scopes and writes fo
     assert.ok(linkTokenDenial(scope, 'GET', '/api/desktop/ticket'));
     assert.ok(linkTokenDenial(scope, 'GET', '/api/auth/link-tokens'));
     assert.ok(linkTokenDenial(scope, 'POST', '/api/auth/link-tokens'));
+    assert.ok(linkTokenDenial(scope, 'POST', '/api/auth/bootstrap-token'));
+    assert.ok(linkTokenDenial(scope, 'POST', '/api/auth/bootstrap/exchange'));
     assert.equal(linkTokenDenial(scope, 'GET', '/api/threads'), null);
     assert.equal(linkTokenDenial(scope, 'POST', '/api/threads/t1/paths'), null);
   }
@@ -156,4 +158,38 @@ test('linkTokenDenial hard-blocks privileged routes for all scopes and writes fo
   assert.ok(linkTokenDenial('read', 'DELETE', '/api/threads/t1'));
   assert.ok(linkTokenDenial('read', 'PUT', '/api/general-settings'));
   assert.equal(linkTokenDenial('operator', 'POST', '/api/threads'), null);
+});
+
+test('BootstrapTokens issues in-memory single-use wb_ tokens with 10-minute TTL and rejects reuse or expiry', async () => {
+  const start = new Date('2026-12-29T00:00:00Z');
+  let now = start;
+  const bootstrap = new BootstrapTokens(() => now);
+  const issued = bootstrap.issue();
+  assert.match(issued.token, /^wb_[0-9a-f]{48}$/);
+  assert.equal(Date.parse(issued.expiresAt), start.getTime() + DEFAULT_BOOTSTRAP_TTL_MS);
+
+  // Consumed atomically on first use; second use is rejected.
+  assert.deepEqual(bootstrap.consume(issued.token), { ok: true });
+  assert.deepEqual(bootstrap.consume(issued.token), { ok: false, reason: 'invalid' });
+
+  // Non-wb tokens and unknown tokens are rejected.
+  assert.deepEqual(bootstrap.consume(undefined), { ok: false, reason: 'invalid' });
+  assert.deepEqual(bootstrap.consume('wl_deadbeef'), { ok: false, reason: 'invalid' });
+  assert.deepEqual(bootstrap.consume('wb_unknown'), { ok: false, reason: 'invalid' });
+
+  // Expired token reports expired and is removed.
+  const expiring = bootstrap.issue();
+  now = new Date(start.getTime() + DEFAULT_BOOTSTRAP_TTL_MS);
+  assert.deepEqual(bootstrap.consume(expiring.token), { ok: false, reason: 'expired' });
+  assert.deepEqual(bootstrap.consume(expiring.token), { ok: false, reason: 'invalid' });
+
+  // LinkTokens never accepts wb_* tokens.
+  const dir = await mkdtemp(join(tmpdir(), 'link-tokens-boot-'));
+  try {
+    const links = new LinkTokens(dir);
+    await links.load();
+    assert.equal(links.check(issued.token), null);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

@@ -5,8 +5,9 @@ import { runInNewContext } from 'node:vm';
 import * as React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { Api, loadToken, saveToken } from '../src/api';
-import { ResumeLocalLogin } from '../src/components/LinkLoginNotice';
-import { captureLinkToken, savedLocalLogin, takeInitialLogin } from '../src/link-auth';
+import { LinkLoginNotice, ResumeLocalLogin } from '../src/components/LinkLoginNotice';
+import { captureLinkToken, savedLocalLogin, takeInitialBootstrap, takeInitialLogin } from '../src/link-auth';
+import { setLocale, t } from '../src/i18n';
 import { containsLogin } from '../src/login-storage';
 import { cachedQuota, rememberQuota } from '../src/quota-cache';
 import { cachedRouterThreadId, rememberRouterThreadId } from '../src/history-cache';
@@ -239,4 +240,82 @@ test('a single click resumes only the revalidated local account while both login
   await act(async () => click());
   await act(async () => finish(Response.json({ kind: 'permanent' })));
   assert.deepEqual(switched, ['profile-restored']);
+});
+
+test('bootstrap.js scrubs #bootstrap=wb_ before render and wb_ tokens are never persisted', ctx => {
+  const { normal, tab, location } = browser(ctx);
+  location.hash = 'bootstrap=wb_onetime123';
+  runInNewContext(readFileSync(new URL('../public/bootstrap.js', import.meta.url), 'utf8'),
+    { localStorage: normal, sessionStorage: tab, window: globalThis.window, location, history: globalThis.history, URL, URLSearchParams });
+  assert.equal(location.href.includes('bootstrap='), false);
+  assert.equal(takeInitialBootstrap(), 'wb_onetime123');
+  assert.equal(Object.hasOwn(globalThis.window, 'takeWorkbenchBootstrap'), false);
+
+  // Attempting to store a wb_ token is ignored; storing the exchanged owner token persists it.
+  saveToken('wb_onetime123');
+  assert.equal(normal.getItem('calli.token'), null);
+  assert.equal(loadToken(), '');
+  saveToken('exchanged-owner-token');
+  assert.equal(normal.getItem('calli.token'), 'exchanged-owner-token');
+  assert.equal(loadToken(), 'exchanged-owner-token');
+});
+
+test('LinkLoginNotice shows explicit read-only status with ResumeLocalLogin or Settings > Access button', async ctx => {
+  const { location, start } = browser(ctx);
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'React');
+  Object.assign(globalThis, { React });
+  let ui!: ReactTestRenderer;
+  ctx.after(async () => {
+    setLocale('zh');
+    await act(async () => ui?.unmount());
+    if (before) Object.defineProperty(globalThis, 'React', before);
+    else Reflect.deleteProperty(globalThis, 'React');
+  });
+
+  const expiresAt = new Date(Date.now() + 5 * 24 * 60 * 60 * 1000).toISOString();
+  let openedAccess = 0;
+
+  // Case 1: Read-only link without saved local owner login -> explicit read-only label + Settings > Access button.
+  setLocale('en');
+  await act(async () => {
+    ui = create(React.createElement(LinkLoginNotice, {
+      auth: { kind: 'link', linkId: 'ro-1', scope: 'read', expiresAt },
+      onOpenAccess: () => { openedAccess++; },
+      onReplaced: () => {},
+    }));
+  });
+  const notice = ui.root.findByProps({ 'data-readonly-notice': 'true' });
+  assert.equal(notice.props.role, 'status');
+  const text = JSON.stringify(ui.toJSON());
+  assert.match(text, /Read-only session/);
+  const btn = ui.root.findByType('button');
+  assert.equal(btn.children.join(''), t('auth.openAccessSettings'));
+  await act(async () => btn.props.onClick());
+  assert.equal(openedAccess, 1);
+
+  // Case 2: Read-only link WITH a saved local owner login -> still displays read-only status + ResumeLocalLogin button.
+  saveToken('local-owner-secret');
+  location.hash = loginQuery('wl_readonly');
+  const linkToken = start();
+  await act(async () => {
+    ui.update(React.createElement(LinkLoginNotice, {
+      auth: { kind: 'link', linkId: 'ro-2', scope: 'read', expiresAt },
+      localToken: linkToken,
+      onOpenAccess: () => { openedAccess++; },
+      onReplaced: () => {},
+    }));
+  });
+  assert.ok(ui.root.findByProps({ 'data-readonly-notice': 'true' }));
+  assert.match(JSON.stringify(ui.toJSON()), /Read-only session/);
+  assert.equal(ui.root.findByType('button').children.join(''), t('access.resumeLocal'));
+
+  // Case 3: Operator link does not render the read-only banner.
+  await act(async () => {
+    ui.update(React.createElement(LinkLoginNotice, {
+      auth: { kind: 'link', linkId: 'op-1', scope: 'operator', expiresAt },
+      onOpenAccess: () => { openedAccess++; },
+      onReplaced: () => {},
+    }));
+  });
+  assert.equal(ui.root.findAllByProps({ 'data-readonly-notice': 'true' }).length, 0);
 });

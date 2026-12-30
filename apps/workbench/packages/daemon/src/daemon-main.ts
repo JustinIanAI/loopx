@@ -16,7 +16,7 @@ import { AUTOTITLE_ID, AutoTitle } from './autotitle.js';
 import { loadSupportedExternalCatalog } from './external-extensions.js';
 import { Desktop, parseDesktopSetting } from './desktop.js';
 import { createHttpServer, listenPrivate, normalizePreviewOrigins, socketHeld } from './http.js';
-import { LinkTokens } from './link-tokens.js';
+import { BootstrapTokens, LinkTokens } from './link-tokens.js';
 import { HostRegistry } from './hosts.js';
 import { RelayClient } from './relay-client.js';
 import { AgentRegistry, defaultInstances } from './agents.js';
@@ -274,7 +274,9 @@ async function main(): Promise<void> {
   // Login links (wl_… tokens) live with the rest of this daemon's state, so they survive a restart.
   const linkTokens = new LinkTokens(config.dataDir);
   await linkTokens.load();
-  const server = createHttpServer({ manager, loopx, loops: stitchLoops, generator, goalDetailLoader, push, feishu, registry, terminals, desktop, hosts, scheduler, extensions, voice, autotitle, localSessions, stewardLedger, machineUsage: machineUsage ?? undefined, linkTokens, token: config.token, webDir: config.webDir, version: VERSION, previewPort, previewAllowedOrigins });
+  // One-time loopback bootstrap tokens (wb_…) stay in memory only and vanish on restart.
+  const bootstrapTokens = new BootstrapTokens();
+  const server = createHttpServer({ manager, loopx, loops: stitchLoops, generator, goalDetailLoader, push, feishu, registry, terminals, desktop, hosts, scheduler, extensions, voice, autotitle, localSessions, stewardLedger, machineUsage: machineUsage ?? undefined, linkTokens, bootstrapTokens, token: config.token, webDir: config.webDir, version: VERSION, previewPort, previewAllowedOrigins });
   // Same requests, other origin: preview frames load from here so their pages cannot reach the
   // app, while their own CSS and scripts load same-origin. Without the port, previews say so.
   const preview = createHttpServer({ manager, registry, terminals, hosts, scheduler, extensions, token: config.token, webDir: null, version: VERSION, previewPort, coreUrl: loopx.coreEndpoint });
@@ -391,7 +393,7 @@ async function main(): Promise<void> {
       url, appDir: dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url))))),
       dataDir: config.dataDir, coreUrl: coreUrl().toString(),
       running: () => runningThreadCount(manager, loopx.handoffs),
-      loginLink: async () => `${url}/#token=${(await linkTokens.issue()).token}`,
+      loginLink: async () => `${url}/#bootstrap=${bootstrapTokens.issue().token}`,
       shutdown: () => shutdown('workbench stop'),
     });
   }

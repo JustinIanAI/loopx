@@ -9,8 +9,8 @@ import type { AddressInfo } from 'node:net';
 import { ClaudeAcpAdapter } from '../src/adapters/claude.js';
 import type { AgentAdapter } from '../src/adapters/types.js';
 import { AttachmentStore } from '../src/attachments.js';
-import { createHttpServer, normalizePreviewOrigins, workbenchSpaCsp } from '../src/http.js';
-import { LinkTokens } from '../src/link-tokens.js';
+import { createHttpServer, isDirectLoopbackRequest, isLoopbackAddress, normalizePreviewOrigins, workbenchSpaCsp } from '../src/http.js';
+import { BootstrapTokens, DEFAULT_BOOTSTRAP_TTL_MS, LinkTokens } from '../src/link-tokens.js';
 import { Store } from '../src/store.js';
 import { ThreadManager } from '../src/threads.js';
 import { Workdirs } from '../src/workdirs.js';
@@ -29,6 +29,7 @@ let prevNotesDir: string | undefined;
 let manager: ThreadManager;
 let store: Store;
 let linkTokens: LinkTokens;
+let bootstrapTokens: BootstrapTokens;
 
 async function req(path: string, bearer: string | undefined, init: RequestInit = {}): Promise<Response> {
   const headers: Record<string, string> = {
@@ -69,9 +70,11 @@ before(async () => {
   );
   linkTokens = new LinkTokens(dataDir);
   await linkTokens.load();
+  bootstrapTokens = new BootstrapTokens();
   server = createHttpServer({
     manager,
     linkTokens,
+    bootstrapTokens,
     token: TOKEN,
     webDir,
     version: 'test',
@@ -300,4 +303,103 @@ test('SPA HTML static responses enforce strict CSP and security headers without 
   const hostileCsp = workbenchSpaCsp("evil.example; script-src 'unsafe-inline'", 8799);
   assert.ok(!hostileCsp.includes('evil.example'), hostileCsp);
   assert.ok(!/script-src[^;]*unsafe-inline/.test(hostileCsp), hostileCsp);
+});
+
+test('loopback bootstrap token issues once, exchanges for owner token with no-store, and rejects replay, expiry, and non-loopback/proxied peers', async (t) => {
+  // Unauthenticated and link-token callers cannot mint bootstrap tokens.
+  assert.equal((await req('/api/auth/bootstrap-token', undefined, { method: 'POST', body: '{}' })).status, 401);
+  const readLink = await (await req('/api/auth/link-tokens', TOKEN, { method: 'POST', body: '{}' })).json() as { token: string };
+  const opLink = await (await req('/api/auth/link-tokens', TOKEN, { method: 'POST', body: JSON.stringify({ scope: 'operator' }) })).json() as { token: string };
+  assert.equal((await req('/api/auth/bootstrap-token', readLink.token, { method: 'POST', body: '{}' })).status, 403);
+  assert.equal((await req('/api/auth/bootstrap-token', opLink.token, { method: 'POST', body: '{}' })).status, 403);
+
+  // Proxied requests are rejected even with the permanent token.
+  for (const [header, value] of [
+    ['x-forwarded-for', '203.0.113.9'],
+    ['forwarded', 'for=203.0.113.9'],
+    ['x-real-ip', '203.0.113.9'],
+  ] as const) {
+    assert.equal(
+      (await req('/api/auth/bootstrap-token', TOKEN, { method: 'POST', headers: { [header]: value }, body: '{}' })).status,
+      403,
+    );
+  }
+
+  // Loopback owner mints a single-use wb_* token.
+  const mintedRes = await req('/api/auth/bootstrap-token', TOKEN, { method: 'POST', body: '{}' });
+  assert.equal(mintedRes.status, 200);
+  assert.equal(mintedRes.headers.get('cache-control'), 'no-store');
+  const minted = await mintedRes.json() as { token: string; expiresAt: string };
+  assert.match(minted.token, /^wb_[0-9a-f]{48}$/);
+
+  // A proxied/relayed exchange is rejected BEFORE consuming the token, so local loopback can still redeem it.
+  const proxiedExchange = await req('/api/auth/bootstrap/exchange', undefined, {
+    method: 'POST',
+    headers: { 'x-forwarded-for': '203.0.113.9' },
+    body: JSON.stringify({ token: minted.token }),
+  });
+  assert.equal(proxiedExchange.status, 403);
+
+  // Direct loopback exchange returns the permanent owner token with Cache-Control: no-store.
+  const exchangedRes = await req('/api/auth/bootstrap/exchange', undefined, {
+    method: 'POST',
+    body: JSON.stringify({ token: minted.token }),
+  });
+  assert.equal(exchangedRes.status, 200);
+  assert.equal(exchangedRes.headers.get('cache-control'), 'no-store');
+  const exchanged = await exchangedRes.json() as { token: string; kind: string };
+  assert.equal(exchanged.token, TOKEN);
+  assert.equal(exchanged.kind, 'permanent');
+
+  // Reusing the consumed token fails with 401.
+  const replay = await req('/api/auth/bootstrap/exchange', undefined, {
+    method: 'POST',
+    body: JSON.stringify({ token: minted.token }),
+  });
+  assert.equal(replay.status, 401);
+  assert.equal((await replay.json() as { auth_error?: string }).auth_error, 'bootstrap_invalid');
+
+  // The exchanged owner token can perform onboarding writes without HTTP 403.
+  const extraWorkdir = mkdtempSync(join(tmpdir(), 'workbench-boot-dir-'));
+  try {
+    assert.equal((await req('/api/auth/kind', exchanged.token)).status, 200);
+    assert.deepEqual(await (await req('/api/auth/kind', exchanged.token)).json(), { kind: 'permanent' });
+    const addDir = await req('/api/workdirs', exchanged.token, {
+      method: 'POST',
+      body: JSON.stringify({ path: extraWorkdir }),
+    });
+    assert.equal(addDir.status, 200);
+    const createdProject = await req('/api/projects', exchanged.token, {
+      method: 'POST',
+      body: JSON.stringify({ parent: extraWorkdir, name: 'first-project', git: false }),
+    });
+    assert.equal(createdProject.status, 201);
+    const createdThread = await req('/api/threads', exchanged.token, {
+      method: 'POST',
+      body: JSON.stringify({ agent: 'claude', cwd: workdir }),
+    });
+    assert.equal(createdThread.status, 201);
+  } finally {
+    rmSync(extraWorkdir, { recursive: true, force: true });
+  }
+
+  // Expired bootstrap token fails with 401 bootstrap_expired.
+  const expiring = bootstrapTokens.issue(DEFAULT_BOOTSTRAP_TTL_MS);
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse(expiring.expiresAt) });
+  const expiredRes = await req('/api/auth/bootstrap/exchange', undefined, {
+    method: 'POST',
+    body: JSON.stringify({ token: expiring.token }),
+  });
+  assert.equal(expiredRes.status, 401);
+  assert.equal((await expiredRes.json() as { auth_error?: string }).auth_error, 'bootstrap_expired');
+
+  // Loopback peer address helper accepts only 127.0.0.1, ::1, and ::ffff:127.0.0.1.
+  for (const addr of ['127.0.0.1', '::1', '::ffff:127.0.0.1']) {
+    assert.equal(isLoopbackAddress(addr), true);
+    assert.equal(isDirectLoopbackRequest({ socket: { remoteAddress: addr }, headers: {} } as any), true);
+  }
+  for (const addr of [undefined, '', '192.168.1.10', '10.0.0.1', '::ffff:192.168.1.10', '2001:db8::1']) {
+    assert.equal(isLoopbackAddress(addr), false);
+    assert.equal(isDirectLoopbackRequest({ socket: { remoteAddress: addr }, headers: {} } as any), false);
+  }
 });

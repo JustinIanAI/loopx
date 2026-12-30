@@ -171,15 +171,15 @@ case "${1:-start}" in
       sleep 0.1
     done
     echo "started pid $(cat "$PIDF"), log $STATE/daemon.log"
-    # A login link to hand to a phone: a fresh 7-day link token, printed once as a full address.
-    # WORKBENCH_PRINT_LINK=0 skips it (links can also be made and revoked in 设置 › 访问).
+    # A single-use loopback bootstrap link (expires in 10 minutes), printed once as a full address.
+    # WORKBENCH_PRINT_LINK=0 skips it (shared links can be made and revoked in Settings → Access).
     if [ "${WORKBENCH_PRINT_LINK:-1}" != 0 ] && command -v python3 >/dev/null; then
       TOKEN="$(read_token)" PORT="$PORT" python3 - <<'PY' || echo "login link not issued; make one in Settings → Access"
 import json, os, urllib.request
-req = urllib.request.Request(f"http://127.0.0.1:{os.environ['PORT']}/api/auth/link-tokens", method="POST",
+req = urllib.request.Request(f"http://127.0.0.1:{os.environ['PORT']}/api/auth/bootstrap-token", method="POST",
     headers={"Authorization": "Bearer " + os.environ["TOKEN"]}, data=b"{}")
 link = json.load(urllib.request.urlopen(req, timeout=10))
-print(f"login link (valid until {link['expiresAt']}): http://127.0.0.1:{os.environ['PORT']}/#token={link['token']}")
+print(f"login link (single-use, expires {link['expiresAt']}): http://127.0.0.1:{os.environ['PORT']}/#bootstrap={link['token']}")
 PY
     fi
     # First start of a state dir only: switch on the built-in extensions the Workbench wants (the session board),

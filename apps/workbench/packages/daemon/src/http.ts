@@ -45,7 +45,7 @@ import { CoreError, coreJson } from './adapters/loopx/core.js';
 import { attachedHandoff, corePath, coreUrl, isStewardUploads, ownerSessionRestriction, proxyToCore } from './adapters/loopx/proxy.js';
 import { isLoopxPermission } from './adapters/loopx/binding.js';
 import type { LoopxService } from './adapters/loopx/service.js';
-import { isLinkTokenScope, linkTokenDenial, LinkTokens, type LinkTokenScope } from './link-tokens.js';
+import { BootstrapTokens, isLinkTokenScope, linkTokenDenial, LinkTokens, type LinkTokenScope } from './link-tokens.js';
 import { todoStages } from './todo-stage.js';
 import { teamMessage } from './teams.js';
 import type { LoopDiscovery } from './loop-discovery.js';
@@ -71,6 +71,8 @@ export interface HttpDeps {
   manager: ThreadManager;
   /** Link tokens for opening a login link (`wl_…`); absent in tests that only exercise the hub token. */
   linkTokens?: LinkTokens;
+  /** In-memory single-use loopback bootstrap tokens (`wb_…`) for CLI startup links. */
+  bootstrapTokens?: BootstrapTokens;
   /** Agent instances beyond the built-in ones. Optional so simple setups and tests need none. */
   registry?: AgentRegistry;
   /** Web terminals. Optional so deployments and tests can run without them. */
@@ -158,6 +160,18 @@ export function tokenMatches(given: string | undefined, expected: string): boole
   const a = createHash('sha256').update(given).digest();
   const b = createHash('sha256').update(expected).digest();
   return timingSafeEqual(a, b);
+}
+
+/** True only for local loopback TCP peer addresses (never remote IPs or Unix relay sockets). */
+export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
+  return remoteAddress === '127.0.0.1' || remoteAddress === '::1' || remoteAddress === '::ffff:127.0.0.1';
+}
+
+/** Rejects non-loopback peers and reverse-proxied/relayed requests for loopback-only bootstrap auth. */
+export function isDirectLoopbackRequest(req: IncomingMessage): boolean {
+  if (!isLoopbackAddress(req.socket?.remoteAddress)) return false;
+  if (req.headers['forwarded'] || req.headers['x-forwarded-for'] || req.headers['x-real-ip']) return false;
+  return true;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -486,6 +500,7 @@ export function createHttpServer(deps: HttpDeps): Server {
   });
   const withCurrentRoots = <T>(operation: () => Promise<T>) =>
     manager.dirs ? manager.dirs.withCurrentRoots(operation) : operation();
+  const bootstrapTokens = deps.bootstrapTokens ?? new BootstrapTokens();
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -502,6 +517,25 @@ export function createHttpServer(deps: HttpDeps): Server {
 
     if (path === '/api/preview-bridge.js' && method === 'GET') { res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); res.end(PREVIEW_PICKER); return; }
     if (path === '/api/health') return sendJson(res, 200, { ok: true, version });
+    // Single-use loopback bootstrap exchange: verifies direct loopback peer before consuming the
+    // in-memory `wb_…` token so remote/proxied callers can neither redeem nor burn local tokens.
+    if (path === '/api/auth/bootstrap/exchange' && method === 'POST') {
+      if (trusted || !isDirectLoopbackRequest(req)) {
+        return sendJson(res, 403, { error: 'bootstrap exchange requires a direct loopback request' });
+      }
+      const body = await readJson(req);
+      const rawToken = typeof (body as { token?: unknown }).token === 'string'
+        ? (body as { token: string }).token.trim()
+        : undefined;
+      const result = bootstrapTokens.consume(rawToken);
+      if (!result.ok) {
+        return sendJson(res, 401, {
+          error: result.reason === 'expired' ? 'bootstrap token expired' : 'invalid bootstrap token',
+          auth_error: result.reason === 'expired' ? 'bootstrap_expired' : 'bootstrap_invalid',
+        });
+      }
+      return sendJson(res, 200, { token, kind: 'permanent' });
+    }
     // A machine that connects out to this hub, with its own join token rather than the hub's.
     if (path.startsWith('/api/relay/') && hosts && !trusted) return hosts.relay.handle(req, res, path);
 
@@ -547,6 +581,14 @@ export function createHttpServer(deps: HttpDeps): Server {
     }
     // Issuing, listing and revoking link tokens is the permanent token's alone: a link must not
     // extend its own life or mint siblings.
+    if (path === '/api/auth/bootstrap-token' && method === 'POST') {
+      if (!isPermanentToken) return sendJson(res, 403, { error: 'link tokens cannot manage links' });
+      if (trusted || !isDirectLoopbackRequest(req)) {
+        return sendJson(res, 403, { error: 'bootstrap tokens require a direct loopback request' });
+      }
+      const issued = bootstrapTokens.issue();
+      return sendJson(res, 200, { token: issued.token, expiresAt: issued.expiresAt });
+    }
     if (deps.linkTokens && path === '/api/auth/link-tokens') {
       if (!isPermanentToken) return sendJson(res, 403, { error: 'link tokens cannot manage links' });
       if (method === 'POST') {

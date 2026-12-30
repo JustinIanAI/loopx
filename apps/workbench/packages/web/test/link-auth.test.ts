@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { takeLinkToken } from '../src/link-auth.js';
+import { AuthKindError, exchangeBootstrapToken, takeBootstrapToken, takeLinkToken } from '../src/link-auth.js';
 import { sidebarGoals } from '../src/loopx/goal-picks.js';
 import type { LoopxAttention, LoopxGoal } from '../src/loopx/status.js';
 
@@ -23,6 +23,42 @@ test('a query token wins over a fragment one; an empty token is dropped, not kep
   // capture step is what refuses to keep it.
   assert.equal(takeLinkToken('http://x/?token=')?.token, '');
   assert.equal(takeLinkToken('http://x/#/goals'), null);
+});
+
+test('takeBootstrapToken reads #bootstrap=, ?bootstrap=, and #/route?bootstrap= and scrubs the URL', () => {
+  assert.deepEqual(takeBootstrapToken('http://127.0.0.1:8796/#bootstrap=wb_abc'), { token: 'wb_abc', rest: '/' });
+  assert.deepEqual(takeBootstrapToken('http://127.0.0.1:8796/?bootstrap=wb_abc'), { token: 'wb_abc', rest: '/' });
+  assert.deepEqual(takeBootstrapToken('http://127.0.0.1:8796/#/goals?x=1&bootstrap=wb_abc'), { token: 'wb_abc', rest: '/#/goals?x=1' });
+  assert.equal(takeBootstrapToken('http://127.0.0.1:8796/#token=wl_abc'), null);
+});
+
+test('exchangeBootstrapToken exchanges wb_ token via POST /api/auth/bootstrap/exchange and maps failures', async (ctx) => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  ctx.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    const { token } = JSON.parse(String(init.body)) as { token: string };
+    if (token === 'wb_ok') return Response.json({ token: 'permanent-owner-token', kind: 'permanent' });
+    if (token === 'wb_expired') return Response.json({ auth_error: 'bootstrap_expired' }, { status: 401 });
+    if (token === 'wb_used') return Response.json({ auth_error: 'bootstrap_invalid' }, { status: 401 });
+    if (token === 'wb_remote') return Response.json({ error: 'forbidden' }, { status: 403 });
+    return Response.json({ token: 'wl_unexpected' });
+  });
+
+  const owner = await exchangeBootstrapToken('wb_ok');
+  assert.equal(owner, 'permanent-owner-token');
+  assert.equal(calls[0]?.url, '/api/auth/bootstrap/exchange');
+  assert.equal(calls[0]?.init.method, 'POST');
+  assert.equal(calls[0]?.init.cache, 'no-store');
+  assert.equal(calls[0]?.init.mode, 'same-origin');
+
+  await assert.rejects(() => exchangeBootstrapToken('wb_expired'), (err: unknown) =>
+    err instanceof AuthKindError && err.reason === 'bootstrap_expired');
+  await assert.rejects(() => exchangeBootstrapToken('wb_used'), (err: unknown) =>
+    err instanceof AuthKindError && err.reason === 'bootstrap_invalid');
+  await assert.rejects(() => exchangeBootstrapToken('wb_remote'), (err: unknown) =>
+    err instanceof AuthKindError && err.reason === 'bootstrap_forbidden');
+  await assert.rejects(() => exchangeBootstrapToken('wb_bad_payload'), (err: unknown) =>
+    err instanceof AuthKindError && err.reason === 'unreachable');
 });
 
 const goal = (id: string, over: Partial<LoopxGoal> = {}): LoopxGoal => ({

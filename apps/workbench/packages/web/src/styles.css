@@ -16425,6 +16425,28 @@ body:has(.menu-float) .pop-panel.overview-dock { opacity: 0; pointer-events: non
 }
 .link-login-notice:hover { color: var(--text); background: var(--hover); }
 .link-login-notice.soon { border-color: var(--warn); color: var(--warn); }
+.link-login-notice.readonly {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: default;
+  border-color: var(--warn);
+  color: var(--text);
+}
+.link-login-notice.readonly:hover { background: var(--surface); }
+.link-login-notice-action {
+  align-self: flex-start;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.4;
+  cursor: pointer;
+}
+.link-login-notice-action:hover { background: var(--hover); }
 
 /* 设置 › 访问 */
 .access-block { margin: 0 0 22px; }

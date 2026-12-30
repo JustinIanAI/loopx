@@ -272,8 +272,16 @@ def test_packaged_cli_restart_preserves_conversation_and_external_core(workbench
         assert url.endswith(f":{port}")
         assert api(url, "/")[0] == 200
         assert b'"name": "LoopX"' in api(url, "/manifest.webmanifest")[1]
-        link = first["access_url"].split("#token=", 1)[1]
-        assert json.loads(api(url, "/api/threads", link)[1]) == []
+        bootstrap = first["access_url"].split("#bootstrap=", 1)[1]
+        assert bootstrap.startswith("wb_")
+        _, exchanged_body = api(url, "/api/auth/bootstrap/exchange", None, {"token": bootstrap})
+        exchanged_token = json.loads(exchanged_body)["token"]
+        assert exchanged_token == token
+        assert json.loads(api(url, "/api/threads", exchanged_token)[1]) == []
+        # Replaying the single-use bootstrap token is rejected.
+        with pytest.raises(HTTPError) as replay_err:
+            api(url, "/api/auth/bootstrap/exchange", None, {"token": bootstrap})
+        assert replay_err.value.code == 401
         code, again = cli(state, "start", env=env)
         assert code == 0, again.get("error")
         assert again["pid"] == first["pid"]
@@ -289,10 +297,10 @@ def test_packaged_cli_restart_preserves_conversation_and_external_core(workbench
         conversation = json.loads(body)
         capture = os.environ.get("LOOPX_WORKBENCH_CAPTURE_DIR")
         if capture:
-            capture_workbench(first["access_url"], Path(capture))
+            capture_workbench(again["access_url"], Path(capture))
         code, status = cli(state, "status", env=env)
         assert code == 0 and "access_url" not in status
-        assert token not in json.dumps(status) and link not in json.dumps(status)
+        assert token not in json.dumps(status) and bootstrap not in json.dumps(status)
         api(url, f"/api/threads/{conversation['id']}/turns", token, {"text": "slow"})
         for _ in range(30):
             current = json.loads(api(url, "/api/threads", token)[1])
@@ -486,9 +494,12 @@ def test_legacy_launcher_workspace_selection(workbench_tmp_path, selection):
 
     try:
         started = subprocess.run([*script, "start"], env=env, check=True, capture_output=True, text=True, timeout=60)
-        link_tokens = [line.split("#token=", 1)[1] for line in started.stdout.splitlines() if "#token=" in line]
-        assert len(link_tokens) == 1
-        assert api(f"http://127.0.0.1:{port}", "/api/config", link_tokens[0])[0] == 200
+        bootstrap_tokens = [line.split("#bootstrap=", 1)[1] for line in started.stdout.splitlines() if "#bootstrap=" in line]
+        assert len(bootstrap_tokens) == 1
+        assert bootstrap_tokens[0].startswith("wb_")
+        _, exchanged_body = api(f"http://127.0.0.1:{port}", "/api/auth/bootstrap/exchange", None, {"token": bootstrap_tokens[0]})
+        exchanged_token = json.loads(exchanged_body)["token"]
+        assert api(f"http://127.0.0.1:{port}", "/api/config", exchanged_token)[0] == 200
         assert registry_probe.with_suffix(".called").exists() == (selection == "discovered")
         before = roots()
         assert Path("/tmp").resolve() not in before
@@ -577,8 +588,10 @@ def test_legacy_launcher_rebuilds_old_daemon_once(workbench_tmp_path):
         try:
             started = subprocess.run(["npm", "start"], cwd=app, env=env, capture_output=True, text=True, timeout=60)
             assert started.returncode == 0, started.stderr
-            link = next(line.split("#token=", 1)[1] for line in started.stdout.splitlines() if "#token=" in line)
-            assert api(f"http://127.0.0.1:{env['WORKBENCH_PORT']}", "/api/config", link)[0] == 200
+            bootstrap = next(line.split("#bootstrap=", 1)[1] for line in started.stdout.splitlines() if "#bootstrap=" in line)
+            assert bootstrap.startswith("wb_")
+            _, exchanged_body = api(f"http://127.0.0.1:{env['WORKBENCH_PORT']}", "/api/auth/bootstrap/exchange", None, {"token": bootstrap})
+            assert api(f"http://127.0.0.1:{env['WORKBENCH_PORT']}", "/api/config", json.loads(exchanged_body)["token"])[0] == 200
             if built_at is not None:
                 assert entry.stat().st_mtime_ns == built_at
             built_at = entry.stat().st_mtime_ns
@@ -817,7 +830,7 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(url);
-    await page.waitForFunction(() => !location.hash.includes('token='));
+    await page.waitForFunction(() => !location.hash.includes('token=') && !location.hash.includes('bootstrap='));
     const row = page.getByText('Retained conversation', {exact: true}).first();
     await row.waitFor({state: 'attached'});
     if (!await row.isVisible()) await page.locator('.menu-btn').click();
@@ -877,10 +890,12 @@ def test_native_autostart_recovery_and_disable(workbench_tmp_path):
         assert auto['pid'] == first['parent_pid']
         native_file = Path(json.loads((state / 'autostart.json').read_text())['file'])
         assert token not in native_file.read_text()
-        assert json.loads(api(url, '/api/threads', first['access_url'].split('#token=', 1)[1])[1])[0]['id'] == conversation['id']
+        bootstrap = first['access_url'].split('#bootstrap=', 1)[1]
+        _, exchanged_body = api(url, '/api/auth/bootstrap/exchange', None, {'token': bootstrap})
+        assert json.loads(api(url, '/api/threads', json.loads(exchanged_body)['token'])[1])[0]['id'] == conversation['id']
         capture = os.environ.get('LOOPX_WORKBENCH_CAPTURE_DIR')
         if capture:
-            capture_workbench(first['access_url'], Path(capture))
+            capture_workbench(native_cli(state, 'start', '--autostart')[1]['access_url'], Path(capture))
         code, again = native_cli(state, 'start', '--autostart')
         assert code == 0 and again['pid'] == first['pid'], again
         status = native_cli(state, 'status')[1]
@@ -1184,3 +1199,17 @@ def test_isolated_desktop_workbench_env_uses_external_core_without_core_port_fla
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_render_workbench_bootstrap_privacy_warning():
+    from loopx.cli_commands.workbench import render_workbench
+
+    rendered = render_workbench({
+        "state": "running",
+        "url": "http://127.0.0.1:8796",
+        "access_url": "http://127.0.0.1:8796/#bootstrap=wb_example",
+    })
+    assert "http://127.0.0.1:8796/#bootstrap=wb_example" in rendered
+    assert "single-use" in rendered
+    assert "10 minutes" in rendered
+    assert "do not share it in public logs" in rendered
