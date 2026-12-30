@@ -358,7 +358,16 @@ identity is not a human maintainer.
 When naming or packaging a fork, integration, or hosted service, follow the
 project's [name and marks guidance](docs/project/trademarks.md).
 
-For dashboard changes:
+For Workbench changes (primary UI surface):
+
+```bash
+cd apps/workbench
+npm ci
+npm run typecheck
+npm run build
+```
+
+For legacy dashboard fallback maintenance only (`deprecated/dashboard`, no new features):
 
 ```bash
 cd deprecated/dashboard

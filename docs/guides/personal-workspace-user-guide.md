@@ -2,7 +2,7 @@
 
 # LoopX 个人工作区使用指南
 
-> 本页仅介绍已弃用的 Personal Workspace。日常操作请打开 LoopX.app，或按[工作台指南](getting-started.md#open-workbench)启动 Workbench。以下命令仅用于应急回退。
+> 本页仅介绍已弃用的 Personal Workspace。日常操作请打开 LoopX.app，或运行 `loopx workbench start --with-core`（参见[工作台指南](getting-started.md#open-workbench)与 [`apps/workbench`](../../apps/workbench/README.md)）。以下 `loopx dashboard --legacy` 命令仅用于应急回退。
 
 在 LoopX 工作区里，你可以交代任务、查看 Agent 的进展、处理需要你决定的事项，
 再检查交付结果。**Goal 是你想要的结果，Todo 是为实现它而推进的具体工作。**

@@ -152,19 +152,25 @@ loopx quota should-run \
 这两个命令用于观察。真正的自动 Turn 由已安装的 Codex App Heartbeat 进入，
 并在每次唤醒时读取更新后的同类契约。
 
-## 第 5 步：启动 Dashboard
+## 第 5 步：启动 Workbench
 
-**在哪里操作：** 终端；随后在浏览器操作。
+**在哪里操作：** 终端；随后在桌面或浏览器操作。
 
 **输入：**
 
 ```bash
-loopx dashboard --global-registry --goal-id "$GOAL_ID"
+loopx workbench start --with-core
+```
+
+仅在临时应急回退时，可显式启动旧版 Personal Workspace 看板：
+
+```bash
+loopx dashboard --legacy --global-registry --goal-id "$GOAL_ID"
 ```
 
 **预期效果：**
 
-- 浏览器打开个人工作区；默认地址是 `http://127.0.0.1:8767/chat/`；
+- Workbench（`apps/workbench`）或应急回退的旧版个人工作区（默认 `http://127.0.0.1:8767/chat/`）打开并连接本地 LoopX 状态；
 - 当前 Goal 被选中，或可在左侧 Goal 列表中选中它；
 - Tasks 展示“待确认”“待执行 / 进行中”“定时与持续”和“已完成”四类工作；
 - Goal 详情和 Run 抽屉展示公开安全的状态、进度、证据、产出和下一步。
@@ -248,5 +254,6 @@ loopx quota should-run \
 - [Newcomer command path](newcomer-command-path.md)：最短的宿主选择与 `$loopx` 路径。
 - [Heartbeat automation prompt](../heartbeat-automation-prompt.md)：Codex App
   Heartbeat 的 bootstrap、调度回读和停止契约。
-- [Dashboard guide](../../deprecated/dashboard/README.md)：个人工作区、
+- [Workbench guide](../../apps/workbench/README.md)：主工作台（`loopx workbench start --with-core`）启动与使用；
+- [Legacy dashboard guide](../../deprecated/dashboard/README.md)（仅应急回退）：旧版个人工作区、
   状态服务和 Goal 生命周期操作。

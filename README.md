@@ -733,7 +733,7 @@ the runnable same-host example from the earlier cross-runtime design sketch.
 
 ### App and Projection Paths
 
-- Local read-first UI: [dashboard guide](deprecated/dashboard/README.md)
+- Primary local workspace UI: [Workbench guide](apps/workbench/README.md) (`loopx workbench start --with-core`); temporary fallback only: [legacy dashboard guide](deprecated/dashboard/README.md) (`loopx dashboard --legacy`)
 - Public product overview: [public homepage](https://loopx-project.github.io/loopx/)
 - Documentation portal: [hosted docs](https://loopx-project.github.io/loopx/docs/)
 - Feishu/Lark projection: [Lark Kanban adapter](docs/integrations/lark-kanban-control-plane-adapter.md)
@@ -832,7 +832,7 @@ deeper documents and versioned protocols.
 - [Quota Allocation](docs/quota-allocation.md) and
   [Heartbeat Automation Prompt](docs/heartbeat-automation-prompt.md): scheduler
   eligibility, spend, and scheduled continuation.
-- [Dashboard](deprecated/dashboard/README.md) and
+- [Workbench](apps/workbench/README.md) (legacy fallback: [Dashboard](deprecated/dashboard/README.md)) and
   [Status Data Contract](docs/status-data-contract.md): operator-facing state
   and projection contracts.
 - [Release Readiness](docs/product/release-readiness.md): install/update paths,
