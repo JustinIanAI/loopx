@@ -19,7 +19,12 @@ export function isLinkTokenScope(value: unknown): value is LinkTokenScope {
  * path-presence query used to render thread links).
  */
 export function linkTokenDenial(scope: LinkTokenScope, method: string, path: string): string | null {
-  if (path === '/api/auth/link-tokens' || path.startsWith('/api/auth/link-tokens/')) {
+  if (
+    path === '/api/auth/link-tokens'
+    || path.startsWith('/api/auth/link-tokens/')
+    || path === '/api/auth/bootstrap-token'
+    || path === '/api/auth/bootstrap/exchange'
+  ) {
     return 'link tokens cannot manage links';
   }
   if (/^\/api\/hosts\/[^/]+\/exec(?:\/|$)/.test(path)) {
@@ -220,5 +225,66 @@ export class LinkTokens {
     const tmp = `${this.file}.tmp`;
     await writeFile(tmp, body, { mode: 0o600 });
     await rename(tmp, this.file);
+  }
+}
+
+export const DEFAULT_BOOTSTRAP_TTL_MS = 10 * 60 * 1000;
+const MAX_BOOTSTRAP_TTL_MS = 10 * 60 * 1000;
+const MAX_PENDING_BOOTSTRAP_TOKENS = 64;
+
+interface PendingBootstrapToken {
+  hash: string;
+  expiresAtMs: number;
+}
+
+export type BootstrapConsumeResult =
+  | { ok: true }
+  | { ok: false; reason: 'invalid' | 'expired' };
+
+/**
+ * In-memory, single-use loopback bootstrap tokens (`wb_…`).
+ *
+ * Unlike `LinkTokens`, bootstrap tokens are never written to disk, expire after 10 minutes,
+ * and are consumed atomically on first exchange so a CLI startup URL cannot be replayed from
+ * terminal scrollback or after daemon restart.
+ */
+export class BootstrapTokens {
+  private now: () => Date;
+  private entries: PendingBootstrapToken[] = [];
+
+  constructor(now: () => Date = () => new Date()) {
+    this.now = now;
+  }
+
+  issue(ttlMs = DEFAULT_BOOTSTRAP_TTL_MS): { token: string; expiresAt: string } {
+    const nowMs = this.now().getTime();
+    this.pruneExpired(nowMs);
+    const boundedTtl = Number.isFinite(ttlMs) ? Math.max(1000, Math.min(MAX_BOOTSTRAP_TTL_MS, ttlMs)) : DEFAULT_BOOTSTRAP_TTL_MS;
+    const token = `wb_${randomBytes(24).toString('hex')}`;
+    const expiresAtMs = nowMs + boundedTtl;
+    this.entries.push({ hash: hashToken(token), expiresAtMs });
+    if (this.entries.length > MAX_PENDING_BOOTSTRAP_TOKENS) {
+      this.entries.splice(0, this.entries.length - MAX_PENDING_BOOTSTRAP_TOKENS);
+    }
+    return { token, expiresAt: new Date(expiresAtMs).toISOString() };
+  }
+
+  consume(token: string | undefined): BootstrapConsumeResult {
+    if (!token || !token.startsWith('wb_')) return { ok: false, reason: 'invalid' };
+    const nowMs = this.now().getTime();
+    const candidateHash = hashToken(token);
+    for (let i = 0; i < this.entries.length; i++) {
+      const entry = this.entries[i]!;
+      if (!sameHex(entry.hash, candidateHash)) continue;
+      // Atomic single-use removal before returning.
+      this.entries.splice(i, 1);
+      if (entry.expiresAtMs <= nowMs) return { ok: false, reason: 'expired' };
+      return { ok: true };
+    }
+    return { ok: false, reason: 'invalid' };
+  }
+
+  private pruneExpired(nowMs: number): void {
+    this.entries = this.entries.filter(entry => entry.expiresAtMs > nowMs);
   }
 }

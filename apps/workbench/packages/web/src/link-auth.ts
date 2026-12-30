@@ -14,23 +14,48 @@ import { loadToken, saveToken } from './api';
 /** Persona's rule, kept and taught hash routing: the token sits in the real query (`?token=<token>`),
  * in the fragment's own query (`#/goals?token=<token>`), or bare in the fragment (`#token=<token>`, which never
  * reaches a server). Returns the token and the link without it, for the address bar at once. */
-export function takeLinkToken(href: string): { token: string; rest: string } | null {
+function takeUrlCredential(href: string, key: 'token' | 'bootstrap'): { token: string; rest: string } | null {
   const u = new URL(href);
-  let token = u.searchParams.get('token')?.trim() ?? '';
-  u.searchParams.delete('token');
+  let token = u.searchParams.get(key)?.trim() ?? '';
+  const hadQuery = u.searchParams.has(key);
+  u.searchParams.delete(key);
   const rawHash = u.hash.startsWith('#') ? u.hash.slice(1) : u.hash;
   const at = rawHash.indexOf('?');
   const route = at === -1 ? rawHash : rawHash.slice(0, at);
-  const bare = at === -1 && route.startsWith('token=');
+  const bare = at === -1 && (route.startsWith('token=') || route.startsWith('bootstrap='));
   const params = new URLSearchParams(bare ? rawHash : at === -1 ? '' : rawHash.slice(at + 1));
-  if (params.has('token')) {
-    token ||= params.get('token')?.trim() ?? '';
-    params.delete('token');
+  const hadHash = params.has(key);
+  if (hadHash) {
+    token ||= params.get(key)?.trim() ?? '';
+    params.delete(key);
   }
   const kept = bare ? params.toString() : [route, params.toString() ? `?${params.toString()}` : ''].join('');
   const hash = kept ? `#${kept}` : '';
-  if (!token && !href.includes('token=')) return null;
+  if (!token && !hadQuery && !hadHash) return null;
   return { token, rest: u.pathname + u.search + hash };
+}
+
+export function takeLinkToken(href: string): { token: string; rest: string } | null {
+  return takeUrlCredential(href, 'token');
+}
+
+export function takeBootstrapToken(href: string): { token: string; rest: string } | null {
+  return takeUrlCredential(href, 'bootstrap');
+}
+
+/** Captures and scrubs a one-time `#bootstrap=<wb_token>` without persisting the bootstrap token. */
+export function captureBootstrapToken(href: string = location.href): string {
+  const found = takeBootstrapToken(href);
+  if (!found) return '';
+  history.replaceState(history.state, '', found.rest || location.pathname);
+  return found.token;
+}
+
+/** Returns any one-time bootstrap token scrubbed before React mounted, or captures one from the current URL. */
+export function takeInitialBootstrap(): string {
+  const bootstrap = window as Window & { takeWorkbenchBootstrap?: () => string };
+  const token = typeof bootstrap.takeWorkbenchBootstrap === 'function' ? bootstrap.takeWorkbenchBootstrap() : '';
+  return token || captureBootstrapToken();
 }
 
 /** The first document and later same-tab navigations always enter with the link's scope.
@@ -62,7 +87,7 @@ export async function localLoginCandidate(file: File): Promise<string | null> {
     const match = line.match(/^\s*(?:export\s+)?(?:LOOPX_WORKBENCH|LOOCHAT|CALLI|RAH)_TOKEN\s*=\s*(.*)$/);
     if (!match || !match[1]) continue;
     const literal = match[1].match(/^(["']?)([A-Za-z0-9._~+/=-]+)\1(?:\s+#.*)?\s*$/);
-    if (!literal || literal[2].startsWith('wl_')) return null;
+    if (!literal || literal[2].startsWith('wl_') || literal[2].startsWith('wb_')) return null;
     values.add(literal[2]);
   }
   return values.size === 1 ? [...values][0] : null;
@@ -82,9 +107,54 @@ export function isReadOnlySession(authKind: AuthKind | null | undefined, token?:
 }
 
 export class AuthKindError extends Error {
-  constructor(readonly reason: 'link_expired' | 'link_revoked' | 'unauthorized' | 'unreachable') {
+  constructor(
+    readonly reason:
+      | 'link_expired'
+      | 'link_revoked'
+      | 'bootstrap_expired'
+      | 'bootstrap_invalid'
+      | 'bootstrap_forbidden'
+      | 'unauthorized'
+      | 'unreachable',
+  ) {
     super(reason);
   }
+}
+
+/** Exchanges a single-use `wb_…` loopback bootstrap token for the local permanent owner credential. */
+export async function exchangeBootstrapToken(bootstrapToken: string, signal?: AbortSignal): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch('/api/auth/bootstrap/exchange', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token: bootstrapToken }),
+      signal,
+      mode: 'same-origin',
+      redirect: 'error',
+      cache: 'no-store',
+    });
+  } catch (cause) {
+    if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
+    throw new AuthKindError('unreachable');
+  }
+  if (res.status === 403) throw new AuthKindError('bootstrap_forbidden');
+  if (res.status === 401) {
+    const body = await res.json().catch(() => ({})) as { auth_error?: string };
+    if (body.auth_error === 'bootstrap_expired') throw new AuthKindError('bootstrap_expired');
+    throw new AuthKindError('bootstrap_invalid');
+  }
+  if (!res.ok) throw new AuthKindError('unreachable');
+  const body = await res.json().catch(() => ({})) as { token?: unknown };
+  if (
+    typeof body.token !== 'string'
+    || !body.token.trim()
+    || body.token.startsWith('wl_')
+    || body.token.startsWith('wb_')
+  ) {
+    throw new AuthKindError('unreachable');
+  }
+  return body.token;
 }
 
 /** What this credential is. A dead link token is an error naming the reason. */

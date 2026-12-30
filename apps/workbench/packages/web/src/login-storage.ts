@@ -43,15 +43,17 @@ export function savedLocalLogin(link: string): string {
   if (!link.startsWith('wl_') || link !== loadToken() || typeof location === 'undefined'
       || !canImportLocalLogin(location.origin)) return '';
   const device = saved();
-  return device.startsWith('wl_') ? '' : device;
+  return device.startsWith('wl_') || device.startsWith('wb_') ? '' : device;
 }
 
 export function storeLogin(token: string, rejected = false): void {
+  // Single-use bootstrap tokens must be exchanged for a permanent owner credential and never persisted.
+  if (token.startsWith('wb_')) return;
   const keepTab = !token && rejected && hasTabLogin();
   memoryLogin = undefined;
   try {
     const device = saved();
-    if (keepTab || (token.startsWith('wl_') && device && !device.startsWith('wl_')
+    if (keepTab || (token.startsWith('wl_') && device && !device.startsWith('wl_') && !device.startsWith('wb_')
         && typeof location !== 'undefined' && canImportLocalLogin(location.origin))) {
       sessionStorage.setItem(TAB_KEY, token);
       return;

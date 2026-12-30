@@ -15,7 +15,9 @@ loopx workbench start --with-core
 loopx workbench status
 ```
 
-Open the private sign-in link printed by `start`. Check that Core is reachable.
+Open the private one-time startup link printed by `start` (valid for 10 minutes
+on this local machine; use **Settings › Access** to issue scoped links for other
+devices). Check that Core is reachable.
 The command reuses a running Core or starts one if needed. The Core service's
 `managed` flag describes who started that service. It says nothing about who
 runs an Agent session. See [Workbench startup and shutdown](../../apps/workbench/README.md#统一启动命令).
