@@ -26,6 +26,18 @@ loopx-context review on|off|status
 loopx-context review next TIME
 loopx-context settings
 loopx-context settings set KEY VALUE [--file FILE|-]
+loopx-context assistant [list]
+loopx-context assistant show ID
+loopx-context assistant preview --name NAME --agent ID --cwd DIR --instructions-file FILE|- [--id ID] [--model ID] [--feishu-chat CHAT_ID] [--feishu-thread THREAD_ID]
+loopx-context assistant apply PROPOSAL_ID
+loopx-context assistant switch ID [--chat CHAT_ID]
+loopx-context loop [list]
+loopx-context loop targets
+loopx-context loop preview --agent ID --cwd DIR --objective-file FILE|- [--title TEXT] [--permission MODE] [--completion-file FILE|-] [--boundary-file FILE|-]
+loopx-context loop apply PROPOSAL_ID
+loopx-context loop bind-preview --goal GOAL_ID --target TARGET [--notifications-only]
+loopx-context loop bind-apply PROPOSAL_ID
+assistant and loop mutations require the registered meta-assistant during an active human-initiated owner turn and two-phase owner approval; signals and worker reports never authorize them.
 settings lists every personal domain (watch IDs are masked); set changes one field and echoes its domain.
 Settable keys: personal.agent|model (none clears), lark.enabled|intervalMin, lark.people|chats (名字:ID, comma-separated), brief.enabled|morning|evening (HH:mm), prep.enabled|leadMin, push.enabled|waiting|failure|notice (true/false), proactive.mode (off|observe|auto), proactive.repos (absolute paths, comma-separated, can only add).
 The personal directory, the push recipient and address, and removing allowed repos can only be changed by the person on the web page.
@@ -122,6 +134,8 @@ export async function personalMain(args) {
     return;
   }
   if (group === 'threads') return threadsMain(rest);
+  if (group === 'assistant') return assistantMain(rest);
+  if (group === 'loop') return loopMain(rest);
   if (group === 'review') {
     const [action, time, extra] = rest;
     if (!['on', 'off', 'status', 'next'].includes(action) || extra !== undefined || (action === 'next' ? !time : time !== undefined)) throw new Error(personalHelp);
@@ -184,4 +198,130 @@ async function threadsMain(rest) {
     input[flags[key]] = key === '--limit' ? Number(value) : value;
   }
   console.log(JSON.stringify(await transport('/command', input, false, true)));
+}
+
+async function assistantMain(rest) {
+  const action = rest.shift() ?? 'list';
+  if (action === 'list') {
+    if (rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: 'assistant.list' }, false, true)));
+    return;
+  }
+  if (action === 'show') {
+    const id = rest.shift();
+    if (!id || id.startsWith('--') || rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: 'assistant.show', id }, false, true)));
+    return;
+  }
+  if (action === 'apply') {
+    const proposalId = rest.shift();
+    if (!proposalId || proposalId.startsWith('--') || rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: 'assistant.apply', proposalId }, false, true)));
+    return;
+  }
+  if (action === 'switch') {
+    const id = rest.shift();
+    if (!id || id.startsWith('--')) throw new Error(personalHelp);
+    const input = { op: 'assistant.switch', id };
+    while (rest.length) {
+      const flag = rest.shift(), value = rest.shift();
+      if (flag !== '--chat' || value === undefined || value.startsWith('--') || input.chatId !== undefined) throw new Error(personalHelp);
+      input.chatId = value;
+    }
+    console.log(JSON.stringify(await transport('/command', input, false, true)));
+    return;
+  }
+  if (action === 'preview') {
+    const input = { op: 'assistant.preview' };
+    const fields = {
+      '--id': 'id',
+      '--name': 'name',
+      '--agent': 'agent',
+      '--cwd': 'cwd',
+      '--model': 'model',
+      '--instructions-file': 'instructions',
+      '--feishu-chat': 'feishuChatId',
+      '--feishu-thread': 'feishuThreadId',
+    };
+    while (rest.length) {
+      const flag = rest.shift(), value = rest.shift();
+      const field = fields[flag];
+      if (!field || field in input || value === undefined || (flag !== '--instructions-file' && value.startsWith('--'))) throw new Error(personalHelp);
+      input[field] = flag === '--instructions-file' ? readFileSync(value === '-' ? 0 : value, 'utf8') : value;
+    }
+    if (!input.name || !input.agent || !input.cwd || !input.instructions) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', input, false, true)));
+    return;
+  }
+  throw new Error(personalHelp);
+}
+
+async function loopMain(rest) {
+  const action = rest.shift() ?? 'list';
+  if (action === 'list') {
+    if (rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: 'loop.list' }, false, true)));
+    return;
+  }
+  if (action === 'targets') {
+    if (rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: 'loop.targets' }, false, true)));
+    return;
+  }
+  if (action === 'apply' || action === 'bind-apply') {
+    const proposalId = rest.shift();
+    if (!proposalId || proposalId.startsWith('--') || rest.length) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', { op: action === 'apply' ? 'loop.apply' : 'loop.bind.apply', proposalId }, false, true)));
+    return;
+  }
+  if (action === 'preview') {
+    const input = { op: 'loop.preview' };
+    const fields = {
+      '--agent': 'agent',
+      '--cwd': 'cwd',
+      '--title': 'title',
+      '--permission': 'permission',
+      '--objective-file': 'objective',
+      '--completion-file': 'completion',
+      '--boundary-file': 'boundary',
+    };
+    let stdinUsed = false;
+    while (rest.length) {
+      const flag = rest.shift(), value = rest.shift();
+      const field = fields[flag];
+      if (!field || field in input || value === undefined || (!flag.endsWith('-file') && value.startsWith('--'))) throw new Error(personalHelp);
+      if (flag.endsWith('-file')) {
+        if (value === '-') {
+          if (stdinUsed) throw new Error('Only one file can come from stdin.');
+          stdinUsed = true;
+        }
+        input[field] = readFileSync(value === '-' ? 0 : value, 'utf8');
+      } else {
+        input[field] = value;
+      }
+    }
+    if (!input.agent || !input.cwd || !input.objective) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', input, false, true)));
+    return;
+  }
+  if (action === 'bind-preview') {
+    const input = { op: 'loop.bind.preview' };
+    while (rest.length) {
+      const flag = rest.shift();
+      if (flag === '--notifications-only') {
+        if (input.notificationsOnly !== undefined) throw new Error(personalHelp);
+        input.notificationsOnly = true;
+        continue;
+      }
+      const value = rest.shift();
+      if (value === undefined || value.startsWith('--')) throw new Error(personalHelp);
+      if (flag === '--goal' && input.goalId === undefined) input.goalId = value;
+      else if (flag === '--target' && input.target === undefined) input.target = value;
+      else throw new Error(personalHelp);
+    }
+    if (!input.goalId || !input.target) throw new Error(personalHelp);
+    console.log(JSON.stringify(await transport('/command', input, false, true)));
+    return;
+  }
+  throw new Error(personalHelp);
 }
