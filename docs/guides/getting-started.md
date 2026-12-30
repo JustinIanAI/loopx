@@ -1099,12 +1099,12 @@ See [heartbeat automation prompt](../heartbeat-automation-prompt.md) and
 
 ## Dashboard
 
-For the legacy Personal Workspace in a browser or PWA, use the command below.
-For the default desktop experience, [open Workbench](#open-workbench).
-Both use LoopX state. You can also inspect it with `loopx status` from a script
-or on a remote host.
+For the primary local workspace, run `loopx workbench start --with-core` (see
+[open Workbench](#open-workbench) and [`apps/workbench`](../../apps/workbench/README.md)).
+Both Workbench and the legacy Personal Workspace use LoopX state. You can also
+inspect it with `loopx status` from a script or on a remote host.
 
-The deprecated `loopx dashboard` command prints migration guidance. Only for temporary recovery, explicitly start the legacy Personal Workspace:
+Only for temporary fallback recovery, explicitly start the legacy Personal Workspace in a browser or PWA:
 
 ```bash
 loopx dashboard --legacy
@@ -1192,7 +1192,16 @@ python3 examples/benchmark-run-permission-policy-smoke.py
 git diff --check
 ```
 
-For dashboard work:
+For Workbench work (primary UI surface):
+
+```bash
+cd apps/workbench
+npm ci
+npm run typecheck
+npm run build
+```
+
+For legacy dashboard fallback maintenance only (`deprecated/dashboard`, no new features):
 
 ```bash
 cd deprecated/dashboard

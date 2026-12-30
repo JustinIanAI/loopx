@@ -16,8 +16,9 @@ cooperating surfaces (three Loader rows and one Client panel):
   GoalBar between DSH's native GoalBar and Queue dock rows, visible only for one
   exact live `(goalId, loopxAgentId)` binding.
 - the web Client also adds one global sidebar entry, **LoopX**, whose central
-  panel embeds the already-running personal workspace from
-  `loopx dashboard` on loopback. The panel is presentation only: it starts no
+  panel embeds the already-running local workspace started with
+  `loopx workbench start --with-core` (or `loopx dashboard --legacy` as
+  temporary legacy fallback) on loopback. The panel is presentation only: it starts no
   service, reads no LoopX state itself, and renders a recovery notice plus
   retry when that loopback service is absent.
 
@@ -467,13 +468,15 @@ does not change LoopX core state by itself.
 ## Personal workspace panel
 
 The web Client registers one global sidebar entry, **LoopX**, and the matching
-central panel. The panel embeds the personal workspace served by
-`loopx dashboard` at its default loopback address
-(`http://127.0.0.1:8767/chat/`) in an iframe. Start the workspace first:
+central panel. The panel embeds the local workspace served on loopback
+(`http://127.0.0.1:8767/chat/`) in an iframe. Start the primary workspace first:
 
 ```bash
-loopx dashboard          # default loopback address; opens the browser unless --no-open
+loopx workbench start --with-core
 ```
+
+For temporary legacy fallback only, you can explicitly run
+`loopx dashboard --legacy` (pass `--no-open` to skip opening a browser tab).
 
 The panel then shows the same workspace in DSH. It is navigation, not a second
 control plane: the iframe loads LoopX's own UI and LoopX remains the authority
@@ -482,7 +485,8 @@ Session, and the plugin adds no LoopX model tool, credential, or registry read
 for it.
 
 When the loopback service is absent, the panel keeps the frame mounted, states
-the recovery command, and offers **Retry**; starting `loopx dashboard` and
+the recovery command, and offers **Retry**; starting
+`loopx workbench start --with-core` and
 retrying recovers without reloading DSH. Removing or disabling the plugin
 removes the sidebar entry and panel without changing LoopX state.
 

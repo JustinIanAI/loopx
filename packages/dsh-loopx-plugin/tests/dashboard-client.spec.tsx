@@ -76,6 +76,11 @@ describe('LoopX personal workspace panel', () => {
     await settle()
 
     expect(container.textContent).toContain(DASHBOARD_LOCALES.en['panel.unavailable'])
+    expect(container.textContent).toContain('loopx workbench start --with-core')
+    expect(DASHBOARD_LOCALES.en['panel.unavailable']).toContain('loopx workbench start --with-core')
+    expect(DASHBOARD_LOCALES.zh['panel.unavailable']).toContain('loopx workbench start --with-core')
+    expect(DASHBOARD_LOCALES.en['panel.unavailable']).not.toContain('loopx dashboard')
+    expect(DASHBOARD_LOCALES.zh['panel.unavailable']).not.toContain('loopx dashboard')
     expect(container.textContent).toContain(DASHBOARD_LOCALES.en['panel.retry'])
     // The iframe stays mounted so an operator can start the service behind it.
     expect(container.querySelector('iframe')?.getAttribute('src')).toBe(LOOPX_DASHBOARD_URL)

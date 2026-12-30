@@ -654,7 +654,7 @@ builder 使用 analyst 的产物实现方案，交给 reviewer 独立审阅，�
 
 ### App 与 Projection
 
-- 本地 read-first UI：[Dashboard Guide](deprecated/dashboard/README.md)
+- 本地主工作台 UI：[Workbench Guide](apps/workbench/README.md)（`loopx workbench start --with-core`）；仅临时回退：[旧版 Dashboard 指南](deprecated/dashboard/README.md)（`loopx dashboard --legacy`）
 - 公开产品概览：[产品首页](https://loopx-project.github.io/loopx/)
 - 文档门户：[线上文档](https://loopx-project.github.io/loopx/docs/)
 - 飞书投影：[Lark Kanban Adapter](docs/integrations/lark-kanban-control-plane-adapter.md)
@@ -742,7 +742,7 @@ LoopX 当前有三个活跃战略计划和一个架构与研究孵化器。这�
 - [Quota Allocation](docs/quota-allocation.md)与
   [Heartbeat Automation Prompt](docs/heartbeat-automation-prompt.md)：scheduler
   eligibility、spend 和定时续跑。
-- [Dashboard](deprecated/dashboard/README.md)与
+- [Workbench](apps/workbench/README.md)（仅应急回退：[旧版 Dashboard](deprecated/dashboard/README.md)）与
   [Status Data Contract](docs/status-data-contract.md)：面向操作者的状态与投影契约。
 - [Release Readiness](docs/product/release-readiness.md)：安装升级、兼容性 gate、
   release note 和稳定表面。

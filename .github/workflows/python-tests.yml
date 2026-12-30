@@ -56,6 +56,7 @@ jobs:
       core_tests: ${{ steps.classify.outputs.core_tests }}
       backend_tests: ${{ steps.classify.outputs.backend_tests }}
       workbench_oar_tests: ${{ steps.classify.outputs.workbench_oar_tests }}
+      legacy_dashboard_coverage: ${{ steps.classify.outputs.legacy_dashboard_coverage }}
       frontend_tests: ${{ steps.classify.outputs.frontend_tests }}
       compat_tests: ${{ steps.classify.outputs.compat_tests }}
       change_kind: ${{ steps.classify.outputs.change_kind }}
@@ -151,8 +152,21 @@ jobs:
           workbench_oar = plan["compat_tests"] or any(
               change["path"].startswith(workbench_paths) for change in plan["changes"]
           )
+          legacy_dashboard_coverage = (
+              os.environ.get("EVENT_NAME") != "pull_request"
+              or os.environ.get("FORCE_FULL") == "true"
+              or any(
+                  change["path"].startswith("deprecated/dashboard/")
+                  or change["path"] == "loopx/presentation/chat_bundle.py"
+                  for change in plan["changes"]
+              )
+          )
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"workbench_oar_tests={str(workbench_oar).lower()}", file=output)
+              print(
+                  f"legacy_dashboard_coverage={str(legacy_dashboard_coverage).lower()}",
+                  file=output,
+              )
           with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
               summary.write("## CI job exemptions\n\n")
               summary.write(f"Change kind: **{plan['change_kind']}**; Python shards: **{plan['python_shards']}**.\n\n")
@@ -631,6 +645,7 @@ jobs:
         if: matrix.shard == 1
         env:
           LOOPX_DASHBOARD_DIR: ${{ steps.legacy-dashboard.outputs.dir }}
+          LOOPX_LEGACY_DASHBOARD_COVERAGE: ${{ needs.changes.outputs.legacy_dashboard_coverage }}
         run: |
           node scripts/check-css-custom-properties.test.mjs
           node scripts/check-css-custom-properties.mjs dashboard
