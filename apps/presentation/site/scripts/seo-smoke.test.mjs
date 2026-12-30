@@ -30,6 +30,14 @@ for (const { name, args, href, wrongHref } of [
       const valid = run("seo-smoke.mjs", [directory]);
       assert.equal(valid.status, 0, diagnostics(valid));
 
+      await writeFile(
+        index,
+        html.replace("</head>", "<style>:root { --muted: #a1a1a1 !important; }</style></head>"),
+      );
+      const lowContrast = run("seo-smoke.mjs", [directory]);
+      assert.notEqual(lowContrast.status, 0, "a low-contrast color token must fail");
+      assert.match(lowContrast.stderr, /color-contrast/);
+
       await writeFile(index, html.replace(`href="${href}"`, `href="${wrongHref}"`));
       const wrongBase = run("seo-smoke.mjs", [directory]);
       assert.notEqual(wrongBase.status, 0, "a guide link under the other base must fail");

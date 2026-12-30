@@ -6,7 +6,7 @@
   --surface: #fff;
   --soft: #f2f2f2;
   --border: #ebebeb;
-  --blue: #0070f3;
+  --blue: #005cc5;
   --font-mono: "Geist Mono", "JetBrains Mono", "SFMono-Regular", monospace;
   font-family: "Geist", "Inter", "Helvetica Neue", Arial, sans-serif;
   color: var(--ink);
@@ -199,7 +199,7 @@ caption { text-align: left; font-size: 12px; margin-bottom: 12px; color: var(--b
 .article-comments { margin-top: 48px; padding-top: 32px; border-top: 1px solid var(--border, #ebebeb); }
 .article-comments-header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 12px 24px; margin-bottom: 20px; }
 .article-comments-header h2 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 600; letter-spacing: -.025em; color: var(--ink, #171717); }
-.article-comments-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--blue, #0070f3); text-decoration: none; }
+.article-comments-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; color: var(--blue, #005cc5); text-decoration: none; }
 .article-comments-link:hover { text-decoration: underline; text-underline-offset: 4px; }
 .article-comments-thread { min-height: 120px; }
 .article-comments-status, .article-comments-fallback { margin: 12px 0 0; font-size: 14px; line-height: 1.65; color: var(--body, #4d4d4d); }
