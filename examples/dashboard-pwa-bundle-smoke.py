@@ -12,9 +12,8 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import legacy_dashboard_dir  # noqa: E402
 
-ROOT_SOURCE = legacy_dashboard_dir(REPO_ROOT)
+ROOT_SOURCE = REPO_ROOT / "deprecated/dashboard"
 ROOT_BUNDLE = ROOT_SOURCE / "dist"
 CHAT_BUNDLE = REPO_ROOT / "loopx" / "web" / "chat"
 

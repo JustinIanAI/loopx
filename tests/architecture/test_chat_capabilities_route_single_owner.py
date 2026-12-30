@@ -29,7 +29,6 @@ from tests.architecture._repo_ast_cache import (
 
 from loopx import dashboard_launcher
 from loopx.chat import server as chat_server
-from tests.legacy_dashboard_paths import legacy_dashboard_relpath
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +39,7 @@ WEB_CLIENT_ROOTS = ("apps", "deprecated")
 WEB_CLIENT_ROOT_PREFIXES = tuple(f"{root}/" for root in WEB_CLIENT_ROOTS)
 # The browser build is a second runtime. Pinned by file and count so a new
 # hardcoded fetch fails here instead of going unnoticed.
-_LEGACY_DASHBOARD_CHAT_TS = f"{legacy_dashboard_relpath(REPO_ROOT)}/src/data/chat.ts"
+_LEGACY_DASHBOARD_CHAT_TS = "deprecated/dashboard/src/data/chat.ts"
 DECLARED_WEB_CLIENT_RESTATEMENTS = {
     **(
         {_LEGACY_DASHBOARD_CHAT_TS: 1}

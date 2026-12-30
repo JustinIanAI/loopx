@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 
 import {
   GOAL_WORK_DISPLAY_CLASSES,
@@ -9,19 +8,10 @@ import {
   type GoalWorkspaceDigest,
   type GoalWorkspaceDigestInput,
 } from "../../loopx/control_plane/presentation/goal_workspace_digest.ts";
-import { importLegacyDashboardModule } from "./legacy_dashboard_paths.ts";
-
-const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-type ExplainBlockedSuggestion = { kind: "explain_blocked"; count: number; titles: string[] };
-const { deriveGoalSuggestions, explainBlockedPromptParams } = await importLegacyDashboardModule<{
-  deriveGoalSuggestions: (input: {
-    digest: Pick<GoalWorkspaceDigest, "lifecycle" | "work" | "needsYou">;
-    todos: readonly { todoId: string; text: string }[];
-    execution?: { kind: "running" | "idle" | "unknown" } | null;
-    criteria?: readonly { description: string; state: string }[] | null;
-  }) => Array<ExplainBlockedSuggestion | { kind: string }>;
-  explainBlockedPromptParams: (suggestion: ExplainBlockedSuggestion, locale: string) => { count: number; titles: string };
-}>(repoRoot, "src/features/personal-workspace/goal-suggestions.ts");
+import {
+  deriveGoalSuggestions,
+  explainBlockedPromptParams,
+} from "../../deprecated/dashboard/src/features/personal-workspace/goal-suggestions.ts";
 
 const observedAt = "2026-10-11T10:00:00.000Z";
 const base: GoalWorkspaceDigestInput = { observedAt, activation: "active", todos: [], attention: [],

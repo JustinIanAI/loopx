@@ -5,12 +5,9 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { resolve, extname } from "node:path";
 import { fileURLToPath } from "node:url";
-// Resolve playwright through the canonical legacy-dashboard locator so this
-// keeps working after the dashboard moved to deprecated/dashboard (#10852).
-import { legacyDashboardPath } from "../../../../examples/legacy-dashboard-paths.mjs";
-
+// Resolve playwright through the relocated legacy dashboard package (#10852).
 const root = fileURLToPath(new URL("../", import.meta.url));
-const require = createRequire(legacyDashboardPath(resolve(root, "../../.."), "package.json"));
+const require = createRequire(resolve(root, "../../../deprecated/dashboard/package.json"));
 const { chromium } = require("playwright");
 const out = await mkdtemp(resolve(tmpdir(), "loopx-analytics-smoke-"));
 const inject = (id) => spawnSync(process.execPath, [resolve(root, "scripts/add-analytics.mjs"), out], {

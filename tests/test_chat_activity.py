@@ -273,9 +273,12 @@ def test_dashboard_reader_mirrors_the_step_vocabulary():
     leaked = [
         str(path.relative_to(repo_root))
         for path in workbench_src.rglob("*")
-        if path.is_file() and "presentation/dashboard" in path.read_text(encoding="utf-8", errors="ignore")
+        if path.is_file() and (
+            "presentation/dashboard" in path.read_text(encoding="utf-8", errors="ignore")
+            or "deprecated/dashboard" in path.read_text(encoding="utf-8", errors="ignore")
+        )
     ]
-    assert leaked == [], f"Workbench web must not import from legacy apps/presentation/dashboard: {leaked}"
+    assert leaked == [], f"Workbench web must not import from legacy deprecated/dashboard: {leaked}"
 
 
 @pytest.mark.parametrize("value", [

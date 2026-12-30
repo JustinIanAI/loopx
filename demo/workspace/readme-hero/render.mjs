@@ -8,11 +8,9 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
-import { legacyDashboardPath } from "../../../examples/legacy-dashboard-paths.mjs";
-
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "../../..");
-const { chromium } = createRequire(legacyDashboardPath(repo, "package.json"))("playwright");
+const { chromium } = createRequire(resolve(repo, "deprecated/dashboard/package.json"))("playwright");
 const { values: args } = parseArgs({ options: {
   url: { type: "string", default: "http://127.0.0.1:8791" },
   "demo-root": { type: "string" },

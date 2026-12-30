@@ -8,7 +8,7 @@ import {scenarioCatalog} from "../../examples/personal-workspace-browser-smoke.m
 import {spawnSync} from "node:child_process";
 test("coverage merge preserves disjoint hits and rejects missing or duplicate acceptance", async () => {
   const root = await mkdtemp(resolve(tmpdir(), "loopx-dashboard-coverage-"));
-  const source = "apps/presentation/dashboard/src/example.ts";
+  const source = "deprecated/dashboard/src/example.ts";
   const file = hit => ({path:source, statementMap:{0:{start:{line:1,column:0},end:{line:1,column:1}}},fnMap:{},branchMap:{},s:{0:hit},f:{},b:{}});
   const receipts = [1, 2, 3].map(index => {
     const partition = scenarioCatalog.filter((_, offset) => offset % 3 === index - 1);
@@ -69,13 +69,13 @@ test("only source entries contribute to a fresh Dashboard coverage report", asyn
   const root = await mkdtemp(resolve(tmpdir(), "loopx-browser-coverage-"));
   try {
     const outputDir = resolve(root,"coverage/dashboard");
-    const options = {repoRoot:root,dashboardDir:resolve(root,"apps/presentation/dashboard"),outputDir};
+    const options = {repoRoot:root,dashboardDir:resolve(root,"deprecated/dashboard"),outputDir};
     const source = {url:"http://localhost/src/example.ts",source:"const a = 1;\n",functions:[{functionName:"",isBlockCoverage:true,ranges:[{startOffset:0,endOffset:13,count:1}]}]};
     const compiled = {...source, url:"http://localhost/chat/assets/example.js"};
     await assert.rejects(writeDashboardBrowserCoverage([compiled], options), /no mapped dashboard coverage/);
     await writeDashboardBrowserCoverage([compiled, source, compiled], options);
     const coverage = JSON.parse(await readFile(resolve(outputDir,"browser-coverage.json"),"utf8"));
-    assert.deepEqual(Object.keys(coverage), ["apps/presentation/dashboard/src/example.ts"]);
+    assert.deepEqual(Object.keys(coverage), ["deprecated/dashboard/src/example.ts"]);
     assert.match(await readFile(resolve(outputDir,"browser-lcov.info"),"utf8"),/DA:1,1/);
   } finally { await rm(root,{recursive:true,force:true}); }
 });

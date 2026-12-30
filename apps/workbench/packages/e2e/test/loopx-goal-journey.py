@@ -18,20 +18,8 @@ ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT / "tests/control_plane"))
 isolate_sqlite_runtime = importlib.import_module("canonical_authority_fixture").isolate_sqlite_runtime
 
-LEGACY_DASHBOARD_CANDIDATES: tuple[str, ...] = (
-    "deprecated/dashboard",
-    "apps/presentation/dashboard",
-)
-
-
 def _legacy_dashboard_dir(repo_root: Path = ROOT) -> Path:
-    for candidate in LEGACY_DASHBOARD_CANDIDATES:
-        if (repo_root / candidate / "package.json").is_file():
-            return repo_root / candidate
-    for candidate in LEGACY_DASHBOARD_CANDIDATES:
-        if (repo_root / candidate).is_dir():
-            return repo_root / candidate
-    return repo_root / LEGACY_DASHBOARD_CANDIDATES[-1]
+    return repo_root / "deprecated/dashboard"
 
 
 # The second run starts the Goal with a picture, the way the composer sends one.

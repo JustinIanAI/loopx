@@ -1,17 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
+import {join} from "node:path";
 import {fileURLToPath} from "node:url";
 import {parseExploreHistoryPage, projectExploreHistory, layoutExploreHistory, groupUnlinkedHistoryQuestions} from "../../loopx/control_plane/presentation/explore_history.ts";
-import {importLegacyDashboardModule, legacyDashboardPath} from "./legacy_dashboard_paths.ts";
+import {researchRecordGroups} from "../../deprecated/dashboard/src/features/personal-workspace/research-record-search.ts";
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
-const {researchRecordGroups} = await importLegacyDashboardModule<{
-  researchRecordGroups: (
-    events: readonly unknown[],
-    nodes?: readonly unknown[],
-  ) => Array<{events: Array<{event_id: string}>}>;
-}>(repoRoot, "src/features/personal-workspace/research-record-search.ts");
 
 const goal = "history-fixture";
 const event = (extra: Record<string, unknown> = {}) => parseExploreHistoryPage({ok: true, goal_id: goal,
@@ -233,7 +228,7 @@ test("three unchanged research checkpoints retain their actual findings and miss
     ["edgebench-graph-checkpoint-history.json", "b105de360ed7d015ae5d7bf96b545879e12507b1fc97eaeb5fb6fa2c0bbc00ab", 134, 66, 68, 34],
     ["edgebench-ad-checkpoint-history.json", "de04b679e9f382b650e891e5c7dd7146bc690500435c511f107c9d24da4f4efa", 105, 48, 57, 0],
   ] as const) {
-    const capture = JSON.parse(readFileSync(legacyDashboardPath(repoRoot, "src/data/fixtures", name), "utf8"));
+    const capture = JSON.parse(readFileSync(join(repoRoot, "deprecated/dashboard/src/data/fixtures", name), "utf8"));
     const rows = parseExploreHistoryPage({ok: true, goal_id: capture.goal_id, total: capture.events.length, next_cursor: null, items: capture.events}, capture.goal_id).items;
     const view = projectExploreHistory(rows, capture.goal_id), timeline = buildExploreTimeline(view.nodes, view.edges, view.events);
     assert.equal(capture.source_sha256, digest);

@@ -1,9 +1,9 @@
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { legacyDashboardPath } from "../legacy-dashboard-paths.mjs";
 import { installApi, outputDir, repoRoot } from "./fixture.mjs";
 
 const { verifyWorkspaceLocales } = await import(
-  pathToFileURL(legacyDashboardPath(repoRoot, "smoke/workspace-locale-browser-smoke.mjs")).href
+  pathToFileURL(resolve(repoRoot, "deprecated/dashboard", "smoke/workspace-locale-browser-smoke.mjs")).href
 );
 
 export const workspaceLocaleScenario = {

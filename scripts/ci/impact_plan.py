@@ -91,6 +91,7 @@ LIGHT_PREFIXES = (
     "examples/",
     "packages/",
     "apps/",
+    "deprecated/",
     "docs/",
     "skills/",
     "demo/",

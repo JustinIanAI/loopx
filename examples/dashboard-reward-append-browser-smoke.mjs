@@ -7,7 +7,6 @@ import { resolve } from "node:path";
 import net from "node:net";
 import { fileURLToPath } from "node:url";
 import { resolveTestPython } from "../scripts/test-python.mjs";
-import { legacyDashboardDir } from "./legacy-dashboard-paths.mjs";
 
 const repoRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const pwcli = process.env.PWCLI ?? resolve(homedir(), ".codex/skills/playwright/scripts/playwright_cli.sh");
@@ -302,7 +301,7 @@ async function main() {
       env: { ...process.env, PYTHONPATH: repoRoot },
     });
     dashboardServer = startProcess("npm", ["run", "dev", "--", "--port", String(dashboardPort), "--strictPort"], {
-      cwd: legacyDashboardDir(repoRoot),
+      cwd: resolve(repoRoot, "deprecated/dashboard"),
       env: { ...process.env },
     });
 

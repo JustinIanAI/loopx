@@ -234,9 +234,8 @@ def test_research_history_owner_ignores_foreign_pythonpath(
     (foreign / "loopx/__init__.py").write_text(
         "raise RuntimeError('foreign research owner package imported')\n", encoding="utf-8",
     )
-    from tests.legacy_dashboard_paths import legacy_dashboard_dir
-
-    captures = legacy_dashboard_dir(ROOT) / "src/data/fixtures"
+    
+    captures = ROOT / "deprecated/dashboard" / "src/data/fixtures"
     names = ["edgebench-research-history.json", "edgebench-graph-checkpoint-history.json",
              "edgebench-ad-checkpoint-history.json"]
     selected = [captures / "edgebench-grid-context-on-20261103-history.json"]

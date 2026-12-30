@@ -39,11 +39,7 @@ def test_native_timestamp_grammar_and_research_date_policy() -> None:
     program = r'''
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import {importLegacyDashboardModule} from "./tests/control_plane_ts/legacy_dashboard_paths.ts";
-const {searchResearchRecords} = await importLegacyDashboardModule(
-  process.cwd(),
-  "src/features/personal-workspace/research-record-search.ts",
-);
+import {searchResearchRecords} from "./deprecated/dashboard/src/features/personal-workspace/research-record-search.ts";
 for (const {source, day} of JSON.parse(fs.readFileSync(0, "utf8"))) {
   const row = Object.freeze({recorded_at: source, status: "", title: "", summary: "", evidence_refs: []});
   const search = range => searchResearchRecords([row], "", "", undefined, range);

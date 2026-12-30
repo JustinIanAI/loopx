@@ -6,10 +6,9 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, extname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { legacyDashboardDir } from "./legacy-dashboard-paths.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dashboard = legacyDashboardDir(root);
+const dashboard = resolve(root, "deprecated/dashboard");
 const require = createRequire(resolve(dashboard, "package.json"));
 const { chromium } = require("playwright");
 const site = resolve(process.env.LOOPX_PUBLIC_SITE_DIR ?? resolve(root, "output/frontstage-pages/site"));

@@ -13,11 +13,10 @@ import {
   waitForHttp,
 } from "./dashboard-browser-smoke-support.mjs";
 import { resolveTestPython } from "../scripts/test-python.mjs";
-import { legacyDashboardDir } from "./legacy-dashboard-paths.mjs";
 
 const require = createRequire(import.meta.url);
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dashboardDir = legacyDashboardDir(repoRoot);
+const dashboardDir = resolve(repoRoot, "deprecated/dashboard");
 const fixtureName = "status.usage.browser-smoke.json";
 const outputDir = resolve(repoRoot, "output/playwright/dashboard-usage");
 const port = Number(process.env.LOOPX_DASHBOARD_USAGE_SMOKE_PORT ?? "5199");

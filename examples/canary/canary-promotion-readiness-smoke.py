@@ -21,14 +21,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import (  # noqa: E402
-    LEGACY_DASHBOARD_CANDIDATES,
-    legacy_dashboard_dir,
-    legacy_dashboard_relpath,
-)
 
-DASHBOARD_RELPATH = legacy_dashboard_relpath(REPO_ROOT)
-DASHBOARD_DIR = legacy_dashboard_dir(REPO_ROOT)
+DASHBOARD_RELPATH = "deprecated/dashboard"
+DASHBOARD_DIR = REPO_ROOT / "deprecated/dashboard"
 
 COMMON_NODE_PATHS = [
     "/opt/homebrew/bin",
@@ -108,9 +103,8 @@ def write_readiness_evidence(
 
 def _missing_dashboard_label(dashboard_dir: Path) -> str:
     posix = dashboard_dir.as_posix()
-    for candidate in LEGACY_DASHBOARD_CANDIDATES:
-        if posix == candidate or posix.endswith(f"/{candidate}"):
-            return candidate
+    if posix == DASHBOARD_RELPATH or posix.endswith(f"/{DASHBOARD_RELPATH}"):
+        return DASHBOARD_RELPATH
     return DASHBOARD_RELPATH
 
 

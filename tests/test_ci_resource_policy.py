@@ -550,13 +550,12 @@ def test_only_the_bundle_paired_with_full_dashboard_acceptance_can_deduplicate()
     ("release-artifacts", ["loopx/cli.py"], False),
     ("release-artifacts", ["README.md"], False),
     ("release-artifacts", ["docs/development/testing-and-quality.md"], False),
-    ("release-artifacts", ["apps/presentation/dashboard/src/App.tsx"], False),
+    ("release-artifacts", ["deprecated/dashboard/src/App.tsx"], False),
     ("release-artifacts", ["scripts/release_artifacts.py"], True),
     ("release-artifacts", ["pyproject.toml"], True),
     ("package-smoke", ["loopx/cli.py"], False),
     ("package-smoke", ["README.md"], False),
     ("package-smoke", ["packages/loopx-core/prepare.py"], True),
-    ("package-smoke", ["apps/presentation/dashboard/src/App.tsx"], True),
     ("package-smoke", ["deprecated/dashboard/src/App.tsx"], True),
     ("package-smoke", ["scripts/chat_bundle.py"], True),
     ("package-smoke", ["tests/test_core_benchmark_distribution.py"], True),
@@ -564,9 +563,8 @@ def test_only_the_bundle_paired_with_full_dashboard_acceptance_can_deduplicate()
     ("package-smoke", ["pyproject.toml"], True),
     ("desktop-release-artifacts", ["loopx/cli.py"], False),
     ("desktop-release-artifacts", ["apps/desktop/loopx-control-plane/src-tauri/src/main.rs"], True),
-    ("desktop-release-artifacts", ["apps/presentation/dashboard/src/App.tsx"], True),
     ("desktop-release-artifacts", ["deprecated/dashboard/src/App.tsx"], True),
-    ("desktop-updater", ["apps/presentation/dashboard/src/App.tsx"], False),
+    ("desktop-updater", ["deprecated/dashboard/src/App.tsx"], False),
     ("desktop-updater", ["apps/desktop/loopx-control-plane/src-tauri/src/main.rs"], True),
     ("frontstage-pages", ["docs/guide.md"], True),
     ("frontstage-pages", ["deprecated/dashboard/src/App.tsx"], True),
@@ -613,7 +611,7 @@ def test_daily_smokes_keep_every_shard_and_verify_one_shared_source_artifact() -
     dependencies = next(
         step
         for step in consumers["steps"]
-        if step.get("run") == 'npm --prefix "${{ steps.legacy-dashboard.outputs.dir }}" ci --ignore-scripts'
+        if step.get("run") == 'npm --prefix "deprecated/dashboard" ci --ignore-scripts'
     )
     node = next(step for step in consumers["steps"] if step.get("uses", "").startswith("actions/setup-node@"))
     assert consumers["steps"].index(node) < consumers["steps"].index(dependencies) < consumers["steps"].index(run)
