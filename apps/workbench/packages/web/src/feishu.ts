@@ -72,3 +72,28 @@ export function feishuSetupCopy(kind: FeishuSetupKind | null | undefined): { hin
 export function feishuLoginPending(status: FeishuStatus | null): boolean {
   return !!status && status.setup.kind === 'login' && (status.setup.state === 'waiting' || status.setup.state === 'failed');
 }
+
+const FEISHU_BOT_APPLINK_RE = /^https:\/\/applink\.(feishu\.cn|larksuite\.com)\/client\/bot\/open\?appId=cli_[A-Za-z0-9_-]{1,120}$/;
+
+export interface FeishuBotLinkInfo {
+  url: string;
+  name: string;
+  hasBotName: boolean;
+  label: string;
+}
+
+/** Resolve bot display name and brand-matched AppLink deep link from `FeishuStatus`. */
+export function feishuBotLink(status: FeishuStatus | null | undefined): FeishuBotLinkInfo | null {
+  if (!status?.configured) return null;
+  const rawUrl = typeof status.botUrl === 'string' ? status.botUrl.trim() : '';
+  const match = FEISHU_BOT_APPLINK_RE.exec(rawUrl);
+  if (!match) return null;
+  const rawName = typeof status.botName === 'string' ? status.botName.trim() : '';
+  const isLark = match[1] === 'larksuite.com';
+  return {
+    url: rawUrl,
+    name: rawName || t('feishu.botNameFallback'),
+    hasBotName: Boolean(rawName),
+    label: t(isLark ? 'feishu.openBotInLark' : 'feishu.openBotInFeishu'),
+  };
+}

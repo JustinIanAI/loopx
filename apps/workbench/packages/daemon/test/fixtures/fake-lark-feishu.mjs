@@ -75,9 +75,14 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   else if (c.authTimeout) setTimeout(() => process.exit(0), 30_000);
   else {
     output({
-      appId: c.configured === false ? '' : 'cli_fixture_app',
+      appId: c.configured === false ? '' : (c.appId ?? 'cli_fixture_app'),
+      ...(c.brand !== undefined ? { brand: c.brand } : {}),
       identities: {
-        bot: { available: c.ready !== false, verified: c.verified !== false },
+        bot: {
+          available: c.ready !== false,
+          verified: c.verified !== false,
+          ...(c.botName !== undefined ? { appName: c.botName } : {}),
+        },
         user: { available: c.userAvailable !== false, openId: c.openId ?? 'ou_owner' },
       },
     });
@@ -234,6 +239,8 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   } else if (method === 'POST' && path === '/open-apis/im/v1/messages') {
     const params = flagValue('--params') ? parseJson(flagValue('--params')) : undefined;
     if (params?.receive_id_type !== 'open_id' || typeof body?.receive_id !== 'string' || !body.receive_id.startsWith('ou_') || !contentMatches(body.msg_type, body.content)) validation('--params must set receive_id_type and --data must carry the matching receive_id, msg_type and content', '--data');
+    else if (c.sendRateLimit) apiFailure(99991400, 'rate limit exceeded');
+    else if (c.sendFail) fail('send failed');
     else envelope({ ok: true, identity: 'bot', data: { message_id: `om_${createHash('sha1').update(body.uuid ?? 'auto').digest('hex').slice(0, 20)}`, chat_id: 'oc_private' } });
   } else validation(`unsupported fixture endpoint: ${method} ${path}`);
 } else if (command[0] === 'im' && ['+messages-reply', '+messages-send'].includes(command[1])) {

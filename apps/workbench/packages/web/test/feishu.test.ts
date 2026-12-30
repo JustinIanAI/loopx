@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy } from '../src/feishu.js';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { feishuBotConflictText, feishuBotLink, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy } from '../src/feishu.js';
+import { FeishuBotOpenLink } from '../src/components/FeishuSettingsDialog.js';
 import { setLocale } from '../src/i18n/index.js';
 import type { FeishuStatus } from '../src/api.js';
 
@@ -92,4 +95,82 @@ test('feishuBotConflictText names the sibling owner holding the shared Feishu ap
   } finally {
     setLocale('zh');
   }
+});
+
+test('feishuBotLink resolves brand-matched AppLink, bot name fallback, and hides invalid or missing links', () => {
+  assert.equal(feishuBotLink(null), null);
+  assert.equal(feishuBotLink(undefined), null);
+  assert.equal(feishuBotLink(status({ configured: false, botUrl: 'https://applink.feishu.cn/client/bot/open?appId=cli_abc' })), null);
+  assert.equal(feishuBotLink(status({ botUrl: null })), null);
+  assert.equal(feishuBotLink(status({ botUrl: '' })), null);
+  assert.equal(feishuBotLink(status({ botUrl: 'https://example.com/client/bot/open?appId=cli_abc' })), null);
+  assert.equal(feishuBotLink(status({ botUrl: 'https://applink.feishu.cn/client/bot/open?appId=invalid' })), null);
+
+  const feishu = feishuBotLink(status({
+    appId: 'cli_feishu_1',
+    botName: 'LoopX 助手',
+    botUrl: 'https://applink.feishu.cn/client/bot/open?appId=cli_feishu_1',
+  }));
+  assert.deepEqual(feishu, {
+    url: 'https://applink.feishu.cn/client/bot/open?appId=cli_feishu_1',
+    name: 'LoopX 助手',
+    hasBotName: true,
+    label: '在飞书中打开机器人',
+  });
+
+  const fallback = feishuBotLink(status({
+    appId: 'cli_feishu_2',
+    botName: null,
+    botUrl: 'https://applink.feishu.cn/client/bot/open?appId=cli_feishu_2',
+  }));
+  assert.deepEqual(fallback, {
+    url: 'https://applink.feishu.cn/client/bot/open?appId=cli_feishu_2',
+    name: 'LoopX 机器人',
+    hasBotName: false,
+    label: '在飞书中打开机器人',
+  });
+
+  try {
+    setLocale('en');
+    assert.deepEqual(feishuBotLink(status({
+      appId: 'cli_lark_1',
+      botName: 'LoopX Lark',
+      botUrl: 'https://applink.larksuite.com/client/bot/open?appId=cli_lark_1',
+    })), {
+      url: 'https://applink.larksuite.com/client/bot/open?appId=cli_lark_1',
+      name: 'LoopX Lark',
+      hasBotName: true,
+      label: 'Open Bot in Lark',
+    });
+    assert.equal(feishuBotLink(status({
+      botUrl: 'https://applink.feishu.cn/client/bot/open?appId=cli_en_1',
+    }))?.name, 'LoopX Bot');
+
+    setLocale('ja');
+    assert.equal(feishuBotLink(status({
+      botUrl: 'https://applink.larksuite.com/client/bot/open?appId=cli_ja_1',
+    }))?.label, 'Lark でボットを開く');
+  } finally {
+    setLocale('zh');
+  }
+});
+
+test('FeishuBotOpenLink renders bot display name and external AppLink, and renders nothing without a valid botUrl', () => {
+  assert.equal(renderToStaticMarkup(createElement(FeishuBotOpenLink, { status: null })), '');
+  assert.equal(renderToStaticMarkup(createElement(FeishuBotOpenLink, { status: status({ botUrl: null }) })), '');
+
+  const html = renderToStaticMarkup(createElement(FeishuBotOpenLink, {
+    status: status({
+      appId: 'cli_ui_bot',
+      botName: 'LoopX 助手',
+      botUrl: 'https://applink.feishu.cn/client/bot/open?appId=cli_ui_bot',
+    }),
+    className: 'personal-setting-line',
+  }));
+  assert.match(html, /LoopX 助手/);
+  assert.match(html, /cli_ui_bot/);
+  assert.match(html, /href="https:\/\/applink\.feishu\.cn\/client\/bot\/open\?appId=cli_ui_bot"/);
+  assert.match(html, /target="_blank"/);
+  assert.match(html, /rel="noreferrer"/);
+  assert.match(html, /在飞书中打开机器人/);
 });

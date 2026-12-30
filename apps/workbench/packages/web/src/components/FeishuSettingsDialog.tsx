@@ -3,7 +3,7 @@ import type { AgentInfo, Api, FeishuRecord, FeishuSettings, FeishuStatus } from 
 import { t } from '../i18n';
 import { copyText } from '../clipboard';
 import { useIsCompact } from '../hooks';
-import { feishuBotConflictText, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
+import { feishuBotConflictText, feishuBotLink, feishuLine, feishuLoginPending, feishuReason, feishuResult, feishuSetupCopy, type FeishuSetupKind } from '../feishu';
 import { usePageDraft } from './PageNavigation';
 import { DirectoryPicker } from './DirectoryPicker';
 import { AgentPicker } from './Pickers';
@@ -65,6 +65,29 @@ function CopyLink({ url }: { url: string }) {
   return <button className="ghost" onClick={() => { void copyText(url).then(ok => { if (ok) { setCopied(true); window.setTimeout(() => setCopied(false), 1500); } }); }}>
     {t(copied ? 'common.copied' : 'common.copy')}
   </button>;
+}
+
+/** Reusable bot identity and AppLink deep link for settings and onboarding flows. */
+export function FeishuBotOpenLink({
+  status,
+  className,
+}: {
+  status: FeishuStatus | null;
+  className?: string;
+}) {
+  const link = feishuBotLink(status);
+  if (!link) return null;
+  return (
+    <div className={className ? `feishu-bot-open ${className}` : 'feishu-bot-open'}>
+      <span className="feishu-bot-identity">
+        {link.name}
+        {status?.appId && <small>{status.appId}</small>}
+      </span>
+      <a className="ghost feishu-bot-link" href={link.url} target="_blank" rel="noreferrer">
+        {link.label}
+      </a>
+    </div>
+  );
 }
 
 /** The Workbench's own Feishu private chat bot: pairing, the owner's identity, the agent and the directory. */
@@ -187,6 +210,7 @@ export function FeishuSettingsDialog({
           <span>{t('feishu.enabled')}<small className={conflictNote || line?.warn ? 'personal-warning' : ''}>{status ? conflictNote ?? line?.text ?? '' : t('common.loading')}</small></span>
           <button type="button" className="personal-switch" role="switch" aria-label={t('feishu.enabled')} aria-checked={value.enabled} disabled={busy} onClick={() => setValue({ ...value, enabled: !value.enabled })}><span /></button>
         </div>
+        <FeishuBotOpenLink status={status} className="personal-setting-line" />
         <div className="personal-setting-line feishu-owner-line">
           <span>{t('feishu.owner')}</span>
           <div className="feishu-owner">
