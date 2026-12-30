@@ -188,6 +188,31 @@ same target name independently on each machine. Inbound routing must reply to a
 specific gate message or carry an explicit Goal id; ordinary group text must
 never be inferred as belonging to one of several Goals.
 
+### Core HTTP bootstrap and single-app Workbench outbound bindings
+
+LoopX Core exposes explicit, previewable HTTP endpoints so local product
+surfaces such as Workbench can provision outbound Goal notifications without
+requiring terminal commands or implicit startup installs:
+
+- `POST /api/chat/goal-channel/bootstrap`: installs, enables, and doctors the
+  bundled `loopx-lark` extension on demand (`execute=false` previews;
+  `execute=true` applies and verifies activation readback). Bare Workbench
+  startup still performs no implicit extension install or enablement.
+- `GET /api/chat/goal-channel/targets`: lists configured shared targets and
+  reports `extension_ready`.
+- `POST /api/chat/goal-channel/targets`: validates input and writes
+  `goal-channel-targets.json` atomically with readback verification
+  (`execute=false` previews; `execute=true` applies). When invoked through the
+  Workbench daemon without explicit bot fields, the daemon supplies the paired
+  `loopx-workbench` profile and `bot_app_id` server-side so raw app ids stay out
+  of public packets.
+- `POST /api/chat/goal-channel/setup`: binds a Goal to a shared target. Single-app
+  Workbench loops pass `notifications_only=true` so Core verifies membership and
+  delivers outbound gate/blocked alerts without spawning a competing inbound
+  `--as bot` `im.message.receive_v1` consumer. Mutual exclusion via
+  `detectBotEventBusConflict` remains enforced so upgrading to bidirectional
+  Core topic replies still requires a dedicated Core bot app.
+
 ## BYO Provider Identity
 
 Open-source LoopX should default to **Bring Your Own provider identity**:

@@ -15,12 +15,15 @@ import {
   probeLarkAuthStatus,
 } from '@loopx/lark';
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { ClaudeAcpAdapter } from '../src/adapters/claude.js';
 import { readCoreLarkBridgeBotPeers } from '../src/adapters/loopx/core-lark-peers.js';
 import { AttachmentStore } from '../src/attachments.js';
 import { LarkEvents } from '../src/channels/lark-events.js';
 import { LarkChannel } from '../src/channels/lark.js';
-import { FeishuChat } from '../src/feishu-chat.js';
+import { FeishuChat, FEISHU_PROFILE } from '../src/feishu-chat.js';
+import { createHttpServer } from '../src/http.js';
 import { PushService } from '../src/push.js';
 import { Store } from '../src/store.js';
 import { ThreadManager } from '../src/threads.js';
@@ -410,5 +413,141 @@ test('a click racing the send acknowledgement waits for both the binding and cur
     delivery.resolve();
     assert.equal(await result, true);
     assert.deepEqual(effects, outcome === 'sent' ? ['a', 'om_pending'] : [], outcome);
+  }
+});
+
+test('Workbench daemon injects paired FEISHU_PROFILE and bot_app_id into Goal Channel target creation and keeps FeishuChat live under outbound-only binding', async () => {
+  const { dir, binFile, logFile } = setupCli();
+  const forwardedTargets: Array<Record<string, unknown>> = [];
+  let coreInboundListenerActive = false;
+
+  const coreServer = createServer((req, res) => {
+    const url = req.url ?? '/';
+    if (req.method === 'POST' && url === '/api/chat/goal-channel/targets') {
+      let raw = '';
+      req.on('data', chunk => { raw += String(chunk); });
+      req.on('end', () => {
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        forwardedTargets.push(parsed);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          ok: true,
+          operation: 'target_add',
+          execute: parsed.execute === true,
+          status: parsed.execute === true ? 'configured' : 'preview_ready',
+          readback_verified: parsed.execute === true,
+          public_summary: 'configured one local-private shared Goal Channel target',
+          details: { target_name: parsed.target_name, changed: true, target_count: 1 },
+        }));
+      });
+      return;
+    }
+    if (req.method === 'GET' && url.startsWith('/api/chat/lark/private-conversations')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, connections: [] }));
+      return;
+    }
+    if (req.method === 'GET' && url.startsWith('/api/chat/lark/connections')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      // notifications_only=true bindings do NOT spawn an active Core inbound listener.
+      res.end(JSON.stringify({
+        ok: true,
+        connections: coreInboundListenerActive
+          ? [{ enabled: true, listener_status: 'listening', app_ref: FEISHU_PROFILE, app_id: 'cli_core_shared' }]
+          : [],
+      }));
+      return;
+    }
+    if (req.method === 'GET' && url.startsWith('/api/chat/lark/apps')) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        apps: [{ app_ref: FEISHU_PROFILE, app_id: 'cli_core_shared', active: true }],
+      }));
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: false, error: 'not found' }));
+  });
+
+  await new Promise<void>(resolve => coreServer.listen(0, '127.0.0.1', resolve));
+  const coreAddr = coreServer.address() as AddressInfo;
+  const coreEndpoint = new URL(`http://127.0.0.1:${coreAddr.port}`);
+
+  const store = new Store(dir);
+  const workdirs = new Workdirs([dir], join(dir, 'dirs'));
+  const adapters = new Map([['claude', new ClaudeAcpAdapter([process.execPath, '-e', 'process.exit(0)'])]]);
+  const manager = new ThreadManager(store, adapters, workdirs, new AttachmentStore(dir));
+  const feishu = new FeishuChat(store, manager, {
+    executable: binFile,
+    env: { ...process.env, FAKE_LOG: logFile },
+    leaseDir: dir,
+    botPeers: () => readCoreLarkBridgeBotPeers(coreEndpoint, { resolveProfileAppId: false }),
+  });
+
+  const daemonServer = createHttpServer({
+    manager,
+    feishu,
+    coreUrl: coreEndpoint,
+    token: 'tok-test',
+    version: 'test',
+    webDir: null,
+  });
+  await new Promise<void>(resolve => daemonServer.listen(0, '127.0.0.1', resolve));
+  const daemonAddr = daemonServer.address() as AddressInfo;
+  const daemonBase = `http://127.0.0.1:${daemonAddr.port}`;
+
+  try {
+    // 1. Daemon injects FEISHU_PROFILE + paired bot_app_id when creating a shared Goal Channel target.
+    const createRes = await fetch(`${daemonBase}/api/loopx/api/chat/goal-channel/targets`, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer tok-test',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        target_name: 'workbench-alerts',
+        chat_id: 'oc_wb_group_1',
+        execute: true,
+      }),
+    });
+    assert.equal(createRes.status, 200);
+    const created = await createRes.json() as Record<string, unknown>;
+    assert.equal(created.ok, true);
+    assert.equal(created.status, 'configured');
+    assert.equal(forwardedTargets.length, 1);
+    assert.equal(forwardedTargets[0]!.sender_profile, FEISHU_PROFILE);
+    assert.equal(forwardedTargets[0]!.bot_app_id, 'cli_core_shared');
+    assert.equal(forwardedTargets[0]!.sender_identity, 'bot');
+    assert.equal(forwardedTargets[0]!.identity_mode, 'local_user');
+
+    // 2. With notifications_only=true (no Core inbound --as bot listener), FeishuChat stays live with zero busy-elsewhere conflicts.
+    feishu.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_demo_owner', echoWeb: false });
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      const snap = await feishu.status(true);
+      if (snap.realtime === 'live') break;
+      await new Promise(r => setTimeout(r, 30));
+    }
+    const liveStatus = await feishu.status(true);
+    assert.equal(liveStatus.realtime, 'live');
+    assert.equal(liveStatus.botConflict, null);
+
+    // 3. When Core DOES start an inbound --as bot listener on the same bot app, conflict detection still triggers.
+    feishu.putSettings({ enabled: false, agent: 'claude', cwd: dir, owner: 'ou_demo_owner', echoWeb: false });
+    coreInboundListenerActive = true;
+    const conflictStatus = await feishu.status(true);
+    assert.ok(conflictStatus.botConflict);
+    assert.equal(conflictStatus.botConflict.conflictingOwner, 'core-lark-bridge');
+    assert.equal(conflictStatus.botConflict.reasonCode, 'shared_bot_app_event_bus');
+  } finally {
+    await feishu.dispose();
+    await manager.shutdown();
+    daemonServer.closeAllConnections();
+    coreServer.closeAllConnections();
+    await new Promise<void>(resolve => daemonServer.close(() => resolve()));
+    await new Promise<void>(resolve => coreServer.close(() => resolve()));
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });

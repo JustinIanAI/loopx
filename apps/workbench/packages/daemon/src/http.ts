@@ -742,6 +742,45 @@ export function createHttpServer(deps: HttpDeps): Server {
     if (core !== null) {
       const allowedWorkdirs = Array.isArray(manager.allowedWorkdirs) ? manager.allowedWorkdirs : [];
       const endpoint = deps.coreUrl ?? deps.loopx?.coreEndpoint;
+      if (method === 'POST' && core === '/api/chat/goal-channel/targets') {
+        const rawBody = await readJson(req);
+        if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+          throw new HttpError(400, 'invalid Goal Channel target body');
+        }
+        const payload: Record<string, unknown> = { ...(rawBody as Record<string, unknown>) };
+        const hasBotAppId = typeof payload.bot_app_id === 'string' && payload.bot_app_id.trim().length > 0;
+        const hasSenderProfile = typeof payload.sender_profile === 'string' && payload.sender_profile.trim().length > 0;
+        if (!hasBotAppId && !hasSenderProfile && deps.feishu) {
+          const paired = await deps.feishu.pairedTargetIdentity();
+          if (!paired.botReady || !paired.botAppId) {
+            return sendJson(res, 409, {
+              ok: false,
+              error: 'Pair Feishu in Workbench first before creating a notification group target.',
+              error_code: 'feishu_not_paired',
+            });
+          }
+          payload.sender_profile = paired.profile;
+          payload.bot_app_id = paired.botAppId;
+          if (!payload.sender_identity) payload.sender_identity = 'bot';
+          if (!payload.identity_mode) payload.identity_mode = 'local_user';
+        }
+        const targetBase = (endpoint ?? coreUrl()).href.replace(/\/+$/, '');
+        try {
+          const upstream = await fetch(`${targetBase}/api/chat/goal-channel/targets`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              ...(req.headers['accept-language'] ? { 'Accept-Language': String(req.headers['accept-language']) } : {}),
+            },
+            body: JSON.stringify(payload),
+          });
+          const data = await upstream.json().catch(() => ({ ok: false, error: `HTTP ${upstream.status}` }));
+          return sendJson(res, upstream.status, data);
+        } catch {
+          return sendJson(res, 502, { ok: false, error: 'LoopX Core is unavailable', error_code: 'core_unavailable' });
+        }
+      }
       const options = {
         localOwner: authCtx.isPermanentToken && !trusted,
         stewardOperator: (authCtx.isPermanentToken || authCtx.linkScope === 'operator') && !trusted,

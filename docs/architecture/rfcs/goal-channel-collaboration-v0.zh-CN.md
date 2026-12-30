@@ -169,6 +169,26 @@ target 换到另一个群后，应重新执行有界 `attach` 批次，让每个
 应在两台机器上分别配置同名 target。未来接收群回复时，只能接受对具体 gate 消息的回复，
 或携带明确 Goal id 的操作；不得把普通群文本推断给多个 Goal 中的某一个。
 
+### Core HTTP 引导与单应用 Workbench 纯出站绑定
+
+LoopX Core 提供显式、可预览的 HTTP 端点，让 Workbench 等本地产品面无需终端命令、
+也无需在启动时隐式安装扩展即可完成出站 Goal 通知配置：
+
+- `POST /api/chat/goal-channel/bootstrap`：按需安装、启用并 doctor 核验内置
+  `loopx-lark` 扩展（`execute=false` 仅预览；`execute=true` 执行并回读确认激活状态）。
+  裸启动 Workbench 仍不执行任何隐式扩展安装或启用。
+- `GET /api/chat/goal-channel/targets`：列出已配置的共享 target，并返回
+  `extension_ready` 就绪状态。
+- `POST /api/chat/goal-channel/targets`：校验输入并以原子写加回读核验的方式更新
+  `goal-channel-targets.json`（`execute=false` 仅预览；`execute=true` 写入）。当通过
+  Workbench daemon 调用且未显式传入 bot 字段时，daemon 在服务端自动补全已配对的
+  `loopx-workbench` profile 与 `bot_app_id`，避免原始 app id 进入公开响应包。
+- `POST /api/chat/goal-channel/setup`：将 Goal 绑定到共享 target。单应用 Workbench
+  loop 传入 `notifications_only=true`，由 Core 核验群成员资格并发送出站 gate / blocked
+  提醒，而不会启动争抢 `--as bot` `im.message.receive_v1` 事件总线的入站监听器。
+  `detectBotEventBusConflict` 互斥保护保持不变；若后续需要双向 Core 话题回复，仍需配对
+  独立的 Core bot 应用。
+
 ## BYO Provider Identity
 
 开源 LoopX 应默认使用 **Bring Your Own provider identity**：
