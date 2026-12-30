@@ -370,6 +370,42 @@ def find_loopx_turn_key_by_settlement_identity(
     })
 
 
+def find_loopx_turn_keys_by_settlement_identity(
+    runtime_root: Path,
+    *,
+    goal_id: str,
+    agent_id: str,
+    todo_id: str | None,
+    turn_instance_ids: list[str],
+    request_subject: Mapping[str, Any] | None = None,
+    work_lane_obligation_id: str | None = None,
+) -> dict[str, str | None]:
+    """Find multiple validated histories in one scan; unreadable or conflicting history blocks retry."""
+
+    payload = _journal_lookup("turn_journal.find_settlements", {
+        "runtime_root": str(runtime_root.resolve()),
+        "goal_id": goal_id,
+        "agent_id": agent_id,
+        "todo_id": todo_id,
+        "turn_instance_ids": turn_instance_ids,
+        **({"request_subject": dict(request_subject)} if request_subject is not None else {}),
+        **({"work_lane_obligation_id": work_lane_obligation_id} if work_lane_obligation_id is not None else {}),
+    })
+    rows = payload.get("settlements") if isinstance(payload, dict) and set(payload) == {"settlements"} else None
+    if not isinstance(rows, list) or len(rows) != len(turn_instance_ids):
+        raise RuntimeError("TypeScript Turn journal lookup count mismatch")
+    matches: dict[str, str | None] = {}
+    for instance, row in zip(turn_instance_ids, rows, strict=True):
+        if (not isinstance(row, dict) or set(row) != {"turn_instance_id", "turn_key"}
+                or row["turn_instance_id"] != instance or instance in matches):
+            raise RuntimeError("TypeScript Turn journal lookup address mismatch")
+        key = _lookup_key(row["turn_key"])
+        if key is not None and key in matches.values():
+            raise RuntimeError("TypeScript Turn journal lookup key reused")
+        matches[instance] = key
+    return matches
+
+
 def find_loopx_turn_key_by_instance(
     runtime_root: Path, *, goal_id: str, agent_id: str, turn_instance_id: str,
     receipt_todo_id: str | None = None, receipt_goal_ref: Mapping[str, object] | None = None,

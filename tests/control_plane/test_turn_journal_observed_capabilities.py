@@ -608,3 +608,98 @@ def test_incomplete_instance_observations_never_establish_absence(
             journal_store.find_loopx_turn_keys_by_instance(
                 tmp_path, goal_id=GOAL_ID, agent_id=AGENT_ID, turn_instance_ids=[TURN_ID, OTHER_TURN],
             )
+
+
+def test_find_settlements_batch_contract_and_incomplete_replies(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    saved_id = TURN_ID + ".saved-candidate"
+    _write_journal(tmp_path, _journal())
+    saved = _journal(settlement_turn_instance_id=saved_id)
+    saved["plan"]["transaction"]["turn_instance_id"] = saved_id
+    saved_key = "sha256:" + "d" * 64
+    saved["turn_key"] = saved["plan"]["transaction"]["turn_key"] = saved_key
+    _write_journal(tmp_path, saved, digest="d" * 64)
+
+    result = journal_store.find_loopx_turn_keys_by_settlement_identity(
+        tmp_path,
+        goal_id=GOAL_ID,
+        agent_id=AGENT_ID,
+        todo_id=TODO_ID,
+        turn_instance_ids=[saved_id, TURN_ID, OTHER_TURN],
+    )
+    assert result == {saved_id: saved_key, TURN_ID: TURN_KEY, OTHER_TURN: None}
+
+    first = {"turn_instance_id": TURN_ID, "turn_key": TURN_KEY}
+    second = {"turn_instance_id": OTHER_TURN, "turn_key": None}
+    for rows in ([first], [second, first], [first, first], [first, {**second, "turn_key": "bad"}],
+                 [first, {**second, "turn_key": TURN_KEY}]):
+        monkeypatch.setattr(journal_store, "effect_runtime_result", lambda *args: {"settlements": rows})
+        with pytest.raises(RuntimeError):
+            journal_store.find_loopx_turn_keys_by_settlement_identity(
+                tmp_path, goal_id=GOAL_ID, agent_id=AGENT_ID, todo_id=TODO_ID,
+                turn_instance_ids=[TURN_ID, OTHER_TURN],
+            )
+
+
+def test_steward_turn_recovery_uses_one_batched_settlement_lookup(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from contextlib import nullcontext
+    from threading import Lock
+    from types import SimpleNamespace
+
+    from loopx.capabilities.native_chat import steward_commands, steward_reports
+    from loopx.capabilities.periodic_report import private_generation
+    from loopx.capabilities.native_chat.steward_turn_common import SAVED_REPORT_CANDIDATE_SUFFIX
+    from loopx.capabilities.native_chat.steward_turn_recovery import (
+        has_recoverable_stopped_report,
+        recover_report_settlement,
+    )
+
+    actual = journal_store.effect_runtime_result
+    calls: list[tuple[str, list[str]]] = []
+
+    def counted(method: str, params: dict[str, Any]) -> Any:
+        assert method == "turn_journal.find_settlements"
+        calls.append((method, list(params["turn_instance_ids"])))
+        return actual(method, params)
+
+    monkeypatch.setattr(journal_store, "effect_runtime_result", counted)
+
+    actor = {"session_id": "sess-1", "goal_id": GOAL_ID, "agent_id": AGENT_ID}
+    window = {"window_id": "win-1"}
+    todo = {"todo_id": TODO_ID, "status": "open"}
+    original = {
+        "turn_id": "turn-rec-1",
+        "loopx_request": {
+            "actor": actor,
+            "report_window_id": "win-1",
+            "todo_id": TODO_ID,
+            "turn_instance_id": TURN_ID,
+        },
+    }
+    fake_reports = SimpleNamespace(goal_runtime_root=lambda _gid: tmp_path)
+    monkeypatch.setattr(steward_reports, "report_service", lambda _ctrl, _actor: (fake_reports, "owner"))
+    monkeypatch.setattr(steward_commands, "native_goal_source", lambda _ctrl, _gid: (tmp_path / "registry.json", tmp_path))
+    monkeypatch.setattr(private_generation, "attempt_directory", lambda _root, _window: tmp_path / "attempt")
+
+    host = SimpleNamespace(
+        controller=SimpleNamespace(lock=Lock()),
+        store=SimpleNamespace(events_after=lambda *_args: []),
+        _observe=lambda _actor: {},
+        _report_fence=lambda _payload: nullcontext(),
+        _stopped_report_candidate_recovery=lambda *_args, **_kwargs: None,
+    )
+
+    assert has_recoverable_stopped_report(
+        host, actor, window, todo, report_turn_fn=lambda *_args: original,
+    ) is False
+    recover_report_settlement(
+        host, actor, window, todo, report_turn_fn=lambda *_args: original,
+    )
+    expected_ids = [TURN_ID + SAVED_REPORT_CANDIDATE_SUFFIX, TURN_ID]
+    assert calls == [
+        ("turn_journal.find_settlements", expected_ids),
+        ("turn_journal.find_settlements", expected_ids),
+    ]
