@@ -1305,6 +1305,12 @@ export const en: Messages = {
   'onboard.connectN': (n: number) => n === 1 ? 'Connect 1 agent' : `Connect ${n} agents`,
   'onboard.connecting': 'Connecting…',
   'onboard.scanning': 'Scanning for coding agents on this host…',
+  'onboard.rescan': 'Re-scan',
+  'onboard.ready': 'Ready',
+  'onboard.signInRequired': 'Sign in required',
+  'onboard.signIn': 'Sign in',
+  'onboard.continue': 'Continue',
+  'onboard.terminalLoginHint': 'Finish signing in in the terminal, then click Re-scan.',
 
   // Videos in the conversation
   'video.cannotPlay': 'The browser cannot play this encoding; download the original video instead',

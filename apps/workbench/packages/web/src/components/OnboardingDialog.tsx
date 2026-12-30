@@ -1,9 +1,14 @@
-import { useEffect, useState, useMemo } from 'react';
-import type { AgentInfo, Api, StreamBridgeCapability, SupportedAgent } from '../api';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { AgentAuthState, AgentInfo, AgentLogin, Api, StreamBridgeCapability, SupportedAgent } from '../api';
 import { DialogSurface } from './Dialog';
+import { AgentLoginPanel } from './AgentLoginPanel';
 import { AgentMark, IconCheck, IconClose } from './icons';
 import { t } from '../i18n';
 import { StreamBridgeOption } from './StreamBridgeOption';
+
+export function needsAgentOnboarding(agents: readonly Pick<AgentInfo, 'available' | 'ready'>[]): boolean {
+  return agents.length === 0 || !agents.some((agent) => agent.available && agent.ready !== false);
+}
 
 export interface OnboardingDialogProps {
   api: Api;
@@ -12,11 +17,12 @@ export interface OnboardingDialogProps {
   onConnected: (newAgents: AgentInfo[]) => void;
   onClose: () => void;
   onLater: () => void;
+  onTerminalLogin?: (agent: Pick<AgentInfo, 'id' | 'label'>) => Promise<void>;
 }
 
 interface InstalledItem {
   key: string;
-  type: 'cli' | 'account';
+  type: 'registered' | 'cli' | 'account';
   id: string;
   adapter: string;
   label: string;
@@ -26,6 +32,9 @@ interface InstalledItem {
   email?: string;
   env?: Record<string, string>;
   streamBridge?: StreamBridgeCapability;
+  authState?: AgentAuthState;
+  ready?: boolean;
+  login?: 'terminal' | 'wizard';
 }
 
 interface UninstalledItem {
@@ -43,11 +52,19 @@ export function OnboardingDialog({
   onConnected,
   onClose,
   onLater,
+  onTerminalLogin,
 }: OnboardingDialogProps) {
   const [step, setStep] = useState<'ask' | 'results'>(initialStep);
   const [loading, setLoading] = useState(initialStep === 'results');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const [liveAgents, setLiveAgents] = useState<AgentInfo[]>(agents);
+  const liveAgentsRef = useRef<AgentInfo[]>(agents);
+  liveAgentsRef.current = liveAgents;
+  useEffect(() => {
+    setLiveAgents(agents);
+  }, [agents]);
 
   const [discoveredClis, setDiscoveredClis] = useState<
     Array<{ id: string; adapter: string; command?: string; label?: string; icon?: string }>
@@ -60,25 +77,30 @@ export function OnboardingDialog({
 
   const [connectedKeys, setConnectedKeys] = useState<Set<string>>(new Set());
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(new Set());
+  const [loginSessions, setLoginSessions] = useState<Record<string, AgentLogin>>({});
+  const [expandedLogins, setExpandedLogins] = useState<Set<string>>(new Set());
+  const [terminalLoginIds, setTerminalLoginIds] = useState<Set<string>>(new Set());
+  const [loginBusyId, setLoginBusyId] = useState<string | null>(null);
+  const scanSeqRef = useRef(0);
 
-  // Load discovery data whenever entering the 'results' step
-  useEffect(() => {
-    if (step !== 'results') return;
-    let cancelled = false;
+  const runScan = useCallback(async () => {
+    const seq = ++scanSeqRef.current;
     setLoading(true);
     setError(null);
-
-    Promise.all([
-      api.discoverAgents().catch(() => []),
-      api.discoverAccounts().catch(() => []),
-      api.supportedAgents().catch(() => []),
-    ]).then(([clis, accounts, supported]) => {
-      if (cancelled) return;
+    try {
+      const [clis, accounts, supported, freshAgents] = await Promise.all([
+        api.discoverAgents().catch(() => []),
+        api.discoverAccounts().catch(() => []),
+        api.supportedAgents().catch(() => []),
+        typeof api.agents === 'function' ? api.agents().catch(() => liveAgentsRef.current) : Promise.resolve(liveAgentsRef.current),
+      ]);
+      if (scanSeqRef.current !== seq) return;
       setDiscoveredClis(clis);
       setDiscoveredAccounts(accounts);
       setSupportedList(supported);
+      setLiveAgents(freshAgents);
 
-      // Select all discovered items by default
+      // Select all newly discovered items by default
       const defaultSelected = new Set<string>();
       for (const cli of clis) {
         defaultSelected.add(`cli:${cli.id}`);
@@ -89,25 +111,55 @@ export function OnboardingDialog({
       setSelectedKeys(defaultSelected);
       setStreamBridges({});
       setConnectedKeys(new Set());
+      setTerminalLoginIds((prev) => {
+        const next = new Set<string>();
+        for (const id of prev) {
+          const agent = freshAgents.find((a) => a.id === id);
+          if (agent?.authState === 'login_required') next.add(id);
+        }
+        return next;
+      });
       setLoading(false);
-    }).catch((e) => {
-      if (cancelled) return;
+    } catch (e) {
+      if (scanSeqRef.current !== seq) return;
       setError(e instanceof Error ? e.message : String(e));
       setLoading(false);
-    });
+    }
+  }, [api]);
 
+  // Load discovery data whenever entering the 'results' step
+  useEffect(() => {
+    if (step !== 'results') return;
+    void runScan();
     return () => {
-      cancelled = true;
+      scanSeqRef.current += 1;
     };
-  }, [api, step]);
+  }, [step, runScan]);
 
   const supportedMap = useMemo(() => {
     return new Map(supportedList.map((s) => [s.adapter, s]));
   }, [supportedList]);
 
-  // Items ready to be connected
+  // Items installed on this host (registered available instances + newly discovered CLIs/accounts)
   const installedItems = useMemo<InstalledItem[]>(() => {
     const items: InstalledItem[] = [];
+    for (const agent of liveAgents) {
+      if (agent.hidden || !agent.available) continue;
+      const adapter = agent.adapter ?? agent.id;
+      const sup = supportedMap.get(adapter);
+      items.push({
+        key: `reg:${agent.id}`,
+        type: 'registered',
+        id: agent.id,
+        adapter,
+        label: agent.label,
+        hint: agent.account ?? adapter,
+        icon: agent.icon ?? sup?.icon,
+        authState: agent.authState,
+        ready: agent.ready,
+        login: agent.login,
+      });
+    }
     for (const cli of discoveredClis) {
       const sup = supportedMap.get(cli.adapter);
       const displayLabel = cli.id === cli.adapter ? (sup?.label ?? cli.id) : cli.id;
@@ -139,17 +191,17 @@ export function OnboardingDialog({
       });
     }
     return items;
-  }, [discoveredClis, discoveredAccounts, supportedMap]);
+  }, [liveAgents, discoveredClis, discoveredAccounts, supportedMap]);
 
   // Supported agents that are not yet installed on this host
   const uninstalledItems = useMemo<UninstalledItem[]>(() => {
     return supportedList.filter((s) => {
       const hasCli = discoveredClis.some((c) => c.adapter === s.adapter);
       const hasAcc = discoveredAccounts.some((a) => a.adapter === s.adapter);
-      const hasAvailableInstance = agents.some((a) => a.adapter === s.adapter && a.available);
+      const hasAvailableInstance = liveAgents.some((a) => (a.adapter ?? a.id) === s.adapter && a.available);
       return !hasCli && !hasAcc && !hasAvailableInstance;
     });
-  }, [supportedList, discoveredClis, discoveredAccounts, agents]);
+  }, [supportedList, discoveredClis, discoveredAccounts, liveAgents]);
 
   const toggleSelect = (key: string, checked: boolean) => {
     setSelectedKeys((prev) => {
@@ -161,13 +213,42 @@ export function OnboardingDialog({
   };
 
   const selectedCount = selectedKeys.size;
+  const readyRegisteredCount = useMemo(
+    () => liveAgents.filter((a) => !a.hidden && a.available && a.ready !== false).length,
+    [liveAgents],
+  );
+  const canConnect = selectedCount > 0 || readyRegisteredCount > 0;
+
+  const handleSignIn = async (item: InstalledItem) => {
+    if (!item.login || loginBusyId) return;
+    setLoginBusyId(item.id);
+    setError(null);
+    try {
+      if (item.login === 'wizard') {
+        const started = await api.startAgentLogin(item.id);
+        setLoginSessions((prev) => ({ ...prev, [item.id]: started }));
+        setExpandedLogins((prev) => new Set([...prev, item.id]));
+      } else if (item.login === 'terminal') {
+        if (onTerminalLogin) {
+          await onTerminalLogin({ id: item.id, label: item.label });
+        } else {
+          await api.loginAgentTerminal(item.id);
+        }
+        setTerminalLoginIds((prev) => new Set([...prev, item.id]));
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoginBusyId(null);
+    }
+  };
 
   const handleConnect = async () => {
-    if (selectedCount === 0 || busy) return;
+    if (!canConnect || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const toAdd = installedItems.filter((item) => selectedKeys.has(item.key) && !connectedKeys.has(item.key));
+      const toAdd = installedItems.filter((item) => item.type !== 'registered' && selectedKeys.has(item.key) && !connectedKeys.has(item.key));
       for (const item of toAdd) {
         if (item.type === 'cli') {
           await api.addAgent({
@@ -189,7 +270,7 @@ export function OnboardingDialog({
         }
         setConnectedKeys(previous => new Set([...previous, item.key]));
       }
-      const freshList = await api.agents();
+      const freshList = typeof api.agents === 'function' ? await api.agents() : liveAgents;
       onConnected(freshList);
       onClose();
     } catch (e) {
@@ -258,6 +339,82 @@ export function OnboardingDialog({
             ) : (
               <div className="onboard-list" role="group" aria-label={t('onboard.installedGroup')}>
                 {installedItems.map((item) => {
+                  if (item.type === 'registered') {
+                    const needsLogin = item.authState === 'login_required';
+                    const isReady = item.authState === 'ready' || (!needsLogin && item.ready === true);
+                    const activeLogin = loginSessions[item.id];
+                    const showLoginPanel = Boolean(activeLogin && expandedLogins.has(item.id));
+                    const showTerminalHint = terminalLoginIds.has(item.id) && needsLogin;
+                    return (
+                      <div key={item.key} className="onboard-entry">
+                        <div className="onboard-row onboard-row-registered">
+                          <span className="onboard-item-icon">
+                            {item.icon ? <AgentMark path={item.icon} size={18} /> : null}
+                          </span>
+                          <span className="onboard-item-body">
+                            <span className="onboard-item-name">{item.label}</span>
+                            <span className="onboard-item-hint">{item.hint}</span>
+                          </span>
+                          <span className="onboard-row-actions">
+                            {needsLogin ? (
+                              <span className="onboard-badge onboard-badge-warn">{t('onboard.signInRequired')}</span>
+                            ) : isReady ? (
+                              <span className="onboard-badge onboard-badge-ready">{t('onboard.ready')}</span>
+                            ) : (
+                              <span className="onboard-badge">{t('onboard.connected')}</span>
+                            )}
+                            {needsLogin && item.login && !showLoginPanel && (
+                              <button
+                                type="button"
+                                className="ghost onboard-signin-btn"
+                                disabled={busy || loading || loginBusyId === item.id}
+                                onClick={() => void handleSignIn(item)}
+                              >
+                                {t('onboard.signIn')}
+                              </button>
+                            )}
+                          </span>
+                        </div>
+                        {showTerminalHint && (
+                          <p className="onboard-login-hint" role="status">{t('onboard.terminalLoginHint')}</p>
+                        )}
+                        {showLoginPanel && activeLogin && (
+                          <AgentLoginPanel
+                            key={activeLogin.id}
+                            api={api}
+                            agent={{ id: item.id, label: item.label }}
+                            initial={activeLogin}
+                            onState={(next) => setLoginSessions((prev) => ({ ...prev, [item.id]: next }))}
+                            onReload={() => void runScan()}
+                            onSuccess={() => {
+                              setExpandedLogins((prev) => {
+                                const next = new Set(prev);
+                                next.delete(item.id);
+                                return next;
+                              });
+                            }}
+                            onCollapse={() => setExpandedLogins((prev) => {
+                              const next = new Set(prev);
+                              next.delete(item.id);
+                              return next;
+                            })}
+                            onDismiss={() => {
+                              setExpandedLogins((prev) => {
+                                const next = new Set(prev);
+                                next.delete(item.id);
+                                return next;
+                              });
+                              setLoginSessions((prev) => {
+                                const next = { ...prev };
+                                delete next[item.id];
+                                return next;
+                              });
+                            }}
+                          />
+                        )}
+                      </div>
+                    );
+                  }
                   const isChecked = selectedKeys.has(item.key);
                   const connected = connectedKeys.has(item.key);
                   return (
@@ -328,10 +485,13 @@ export function OnboardingDialog({
         <button type="button" className="ghost" onClick={onClose} disabled={busy}>
           {t('common.cancel')}
         </button>
+        <button type="button" className="ghost" onClick={() => void runScan()} disabled={busy || loading}>
+          {t('onboard.rescan')}
+        </button>
         <button
           type="button"
           className="primary"
-          disabled={busy || loading || selectedCount === 0}
+          disabled={busy || loading || !canConnect}
           onClick={() => void handleConnect()}
         >
           {busy ? (
@@ -339,8 +499,12 @@ export function OnboardingDialog({
               <span className="connect-spinner" aria-hidden="true" />
               <span>{t('onboard.connecting')}</span>
             </>
-          ) : (
+          ) : selectedCount > 0 ? (
             t('onboard.connectN', selectedCount)
+          ) : readyRegisteredCount > 0 ? (
+            t('onboard.continue')
+          ) : (
+            t('onboard.connectN', 0)
           )}
         </button>
       </div>

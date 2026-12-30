@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, existsSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, existsSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -909,4 +909,83 @@ test('managed Core receives explicit runtimeRoot before chat, retains ownership 
   assert.equal(stopped.ok, true, JSON.stringify(stopped));
   assert.equal(existsSync(join(state, 'core.json')), false);
   await waitUntilExited(pid);
+});
+
+test('launchEnvironment strips shell Anthropic keys by default and preserves them when opted in while keeping session isolation', () => {
+  const before = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      ANTHROPIC_API_KEY: 'sk-ant-shell-key',
+      ANTHROPIC_AUTH_TOKEN: 'tok-shell-auth',
+      ANTHROPIC_BASE_URL: 'https://proxy.example.test/anthropic',
+      CLAUDE_CODE_EXECPATH: '/usr/local/bin/claude',
+      CLAUDECODE: '1',
+      LOOPX_WORKBENCH_TOKEN: 'ambient-token',
+    });
+
+    const stripped = launchEnvironment({ LOOPX_WORKBENCH_TOKEN: 'explicit' }, '/tmp/sample-state', '/tmp/sample-app');
+    assert.equal(stripped.ANTHROPIC_API_KEY, undefined);
+    assert.equal(stripped.ANTHROPIC_AUTH_TOKEN, undefined);
+    assert.equal(stripped.ANTHROPIC_BASE_URL, undefined);
+    assert.equal(stripped.CLAUDE_CODE_EXECPATH, undefined);
+    assert.equal(stripped.CLAUDECODE, undefined);
+    assert.equal(stripped.LOOPX_WORKBENCH_TOKEN, 'explicit');
+
+    const preserved = launchEnvironment(
+      { LOOPX_WORKBENCH_TOKEN: 'explicit' },
+      '/tmp/sample-state',
+      '/tmp/sample-app',
+      { preserveShellAuth: true },
+    );
+    assert.equal(preserved.ANTHROPIC_API_KEY, 'sk-ant-shell-key');
+    assert.equal(preserved.ANTHROPIC_AUTH_TOKEN, 'tok-shell-auth');
+    assert.equal(preserved.ANTHROPIC_BASE_URL, 'https://proxy.example.test/anthropic');
+    assert.equal(preserved.CLAUDE_CODE_EXECPATH, undefined);
+    assert.equal(preserved.CLAUDECODE, undefined);
+    assert.equal(preserved.LOOPX_WORKBENCH_TOKEN, 'explicit');
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  }
+});
+
+test('prepareLaunch imports shell Anthropic keys into STATE/.env with 0o600 permissions when preserveShellAuth is set', async (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'wb-shell-auth-')));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const app = workbenchBuild(dir);
+  const state = join(dir, 'state');
+  mkdirSync(state, { recursive: true, mode: 0o700 });
+
+  const before = { ...process.env };
+  try {
+    Object.assign(process.env, {
+      ANTHROPIC_API_KEY: 'sk-ant-import-test',
+      ANTHROPIC_AUTH_TOKEN: 'tok-import-test',
+      ANTHROPIC_BASE_URL: 'https://gateway.example.test/v1',
+      CLAUDE_CODE_EXECPATH: '/usr/local/bin/claude',
+      CLAUDECODE: '1',
+    });
+
+    const launch = await prepareLaunch(
+      state,
+      { action: 'start', sourceRoot: dir, appDir: app, preserveShellAuth: true },
+      true,
+    );
+    const envFile = join(state, '.env');
+    assert.equal(launch.envFile, envFile);
+    assert.equal(statSync(envFile).mode & 0o777, 0o600);
+    const envContent = readFileSync(envFile, 'utf8');
+    assert.match(envContent, /^ANTHROPIC_API_KEY=sk-ant-import-test$/m);
+    assert.match(envContent, /^ANTHROPIC_AUTH_TOKEN=tok-import-test$/m);
+    assert.match(envContent, /^ANTHROPIC_BASE_URL=https:\/\/gateway\.example\.test\/v1$/m);
+    assert.deepEqual(launch.importedAuthKeys, ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL']);
+    assert.equal(launch.env.ANTHROPIC_API_KEY, 'sk-ant-import-test');
+    assert.equal(launch.env.ANTHROPIC_AUTH_TOKEN, 'tok-import-test');
+    assert.equal(launch.env.ANTHROPIC_BASE_URL, 'https://gateway.example.test/v1');
+    assert.equal(launch.env.CLAUDE_CODE_EXECPATH, undefined);
+    assert.equal(launch.env.CLAUDECODE, undefined);
+  } finally {
+    for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];
+    Object.assign(process.env, before);
+  }
 });

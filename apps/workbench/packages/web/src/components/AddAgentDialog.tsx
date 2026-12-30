@@ -18,9 +18,10 @@ interface Props {
   api?: Api;
   agents?: AgentInfo[];
   onConnected?: (newAgents: AgentInfo[]) => void;
+  onTerminalLogin?: (agent: Pick<AgentInfo, 'id' | 'label'>) => Promise<void>;
 }
 
-export function AddAgentDialog({ found = [], onAdd, onClose, api, agents, onConnected }: Props) {
+export function AddAgentDialog({ found = [], onAdd, onClose, api, agents, onConnected, onTerminalLogin }: Props) {
   const [adding, setAdding] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
 
@@ -41,6 +42,7 @@ export function AddAgentDialog({ found = [], onAdd, onClose, api, agents, onConn
         onConnected={onConnected}
         onClose={onClose}
         onLater={onClose}
+        onTerminalLogin={onTerminalLogin}
       />
     );
   }

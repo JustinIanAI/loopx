@@ -25,7 +25,7 @@ import {
 import { VoiceConversation } from './voice-conversation.js';
 import { turnOutcome } from './lifecycle.js';
 import { UserInputs, type InputSubmission } from './user-input.js';
-import type { HistoryTurn, LoginState, SubagentObservation, SystemPrompt, WorkMode } from './adapters/types.js';
+import type { AgentAuthState, HistoryTurn, LoginState, SubagentObservation, SystemPrompt, WorkMode } from './adapters/types.js';
 import { RpcError } from './adapters/jsonrpc.js';
 import { diagnosticFailure, modelLoginFailure } from './adapters/diagnostics.js';
 import { turnAnswer, type CoordinationManager, type CoordinationSetup } from './coordination.js';
@@ -369,6 +369,10 @@ export interface AgentInfo {
   /** The account this instance runs as, when it is a linked second login (an email). */
   account?: string | null;
   available: boolean;
+  /** Lightweight local auth readiness without live RPC probes. */
+  authState?: AgentAuthState;
+  /** True when the CLI is available and not known to require login. */
+  ready?: boolean;
   /** True when a companion desktop app is installed on this host even though the CLI binary is absent. */
   externalApp?: boolean;
   unavailableReason?: string;
@@ -493,7 +497,7 @@ export class ThreadManager {
   /** Agent sessions being imported right now, so the same one is not imported twice in parallel. */
   private readonly importing = new Set<string>();
   /** Read-only checks are cached per instance and share in-flight probes. */
-  private readonly diagnosticCache = new Map<string, { at: number; pending: boolean; value: Promise<unknown> }>();
+  private readonly diagnosticCache = new Map<string, { at: number; pending: boolean; value: Promise<unknown>; result?: { state?: string } }>();
   /** Plan-usage reads in flight or fresh, per agent: the probes spawn a CLI, so they are shared. */
   private readonly quotaCache = new Map<string, { at: number; value: Promise<PlanQuota> }>();
   /** The last probe each agent answered, kept for between-turn decisions when a fresh one fails. */
@@ -634,6 +638,19 @@ export class ThreadManager {
         const externalApp = !available && typeof a.externalAppAvailable === 'function'
           ? await a.externalAppAvailable().catch(() => false)
           : false;
+        let authState: AgentAuthState = 'unknown';
+        if (available) {
+          const hit = this.diagnosticCache.get(id);
+          const cachedState = hit && !hit.pending && Date.now() - hit.at < 60_000 ? hit.result?.state : undefined;
+          if (cachedState === 'authentication') {
+            authState = 'login_required';
+          } else if (cachedState === 'ready') {
+            authState = 'ready';
+          } else if (typeof a.authState === 'function') {
+            authState = await Promise.resolve(a.authState()).catch(() => 'unknown' as const);
+          }
+        }
+        const ready = available && authState !== 'login_required';
         return {
           id,
           label: a.label,
@@ -642,6 +659,8 @@ export class ThreadManager {
           ...(m?.account !== undefined ? { account: m.account } : {}),
           ...(m?.hidden !== undefined ? { hidden: m.hidden } : {}),
           available,
+          authState,
+          ready,
           ...(externalApp ? { externalApp: true } : {}),
           ...(a.unavailableReason ? { unavailableReason: a.unavailableReason } : {}),
           ...(a.startLogin ? { login: 'wizard' as const } : a.loginCommand ? { login: 'terminal' as const } : {}),
@@ -1458,7 +1477,7 @@ export class ThreadManager {
     if (!adapter) throw new HttpError(404, '未知 agent 实例');
     const hit = this.diagnosticCache.get(agent);
     if (hit && (hit.pending || (!refresh && Date.now() - hit.at < 60000))) return hit.value;
-    const entry = { at: Date.now(), pending: true, value: Promise.resolve<unknown>(null) };
+    const entry: { at: number; pending: boolean; value: Promise<unknown>; result?: { state?: string } } = { at: Date.now(), pending: true, value: Promise.resolve<unknown>(null) };
     entry.value = (async () => {
       const snapshotBase = () => ({ agent, label: adapter.label, capabilities: { ...adapter.capabilities } });
       try {
@@ -1488,7 +1507,10 @@ export class ThreadManager {
             message: models.length ? '模型读取成功。登录有效性以实际请求结果为准。' : 'CLI 可启动，但未返回可选模型。请检查原生 CLI 的登录、模型配置和套餐。', models };
         } catch (error) { return { ...base, ...runtime, checkedAt: new Date().toISOString(), ...diagnosticFailure(error), models: [] }; }
       } catch (error) { return { ...snapshotBase(), checkedAt: new Date().toISOString(), ...diagnosticFailure(error), models: [] }; }
-    })().finally(() => { entry.pending = false; });
+    })().then((result) => {
+      if (result && typeof result === 'object') entry.result = result as { state?: string };
+      return result;
+    }).finally(() => { entry.pending = false; });
     this.diagnosticCache.set(agent, entry);
     return entry.value;
   }

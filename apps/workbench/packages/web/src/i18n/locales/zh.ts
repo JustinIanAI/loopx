@@ -1305,6 +1305,12 @@ export const zh = {
   'onboard.connectN': (n: number) => `连接 ${n} 个`,
   'onboard.connecting': '正在连接…',
   'onboard.scanning': '正在扫描本机的 coding agent…',
+  'onboard.rescan': '重新扫描',
+  'onboard.ready': '已就绪',
+  'onboard.signInRequired': '需要登录',
+  'onboard.signIn': '去登录',
+  'onboard.continue': '继续使用',
+  'onboard.terminalLoginHint': '请在终端完成登录，然后点击「重新扫描」。',
 
   // Videos in the conversation
   'video.cannotPlay': '浏览器无法播放这个编码，可以下载原视频',

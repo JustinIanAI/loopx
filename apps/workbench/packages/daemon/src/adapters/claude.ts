@@ -17,7 +17,7 @@ import type { JsonRpcPeer } from './jsonrpc.js';
 import { installJsonMcpServer, jsonMcpServers, removeJsonMcpServer } from '../mcp-format.js';
 import { configDirectory, findSessionFile, quoteArg } from './session-location.js';
 import { claudeSystemPromptLine, scanJsonl } from './system-prompt.js';
-import type { DiscoveredAccount, McpServerInfo, ModelOption, PermissionMode, PlanQuota, QuotaWindow, SkillDir, SlashCommand, StartOptions, SystemPrompt } from './types.js';
+import type { AgentAuthState, DiscoveredAccount, McpServerInfo, ModelOption, PermissionMode, PlanQuota, QuotaWindow, SkillDir, SlashCommand, StartOptions, SystemPrompt } from './types.js';
 
 /**
  * Claude Code, through the ACP bridge this repo ships with (`@agentclientprotocol/claude-agent-acp`).
@@ -324,6 +324,65 @@ export class ClaudeAcpAdapter extends AcpAdapter {
 
   resumeCommand(agentSessionId: string): string {
     return `claude --resume ${agentSessionId}`;
+  }
+
+  /** Lightweight local auth check (API key env vars, settings.json, and local OAuth files); never spawns RPC probes. */
+  override authState(): AgentAuthState {
+    const configDir = configDirectory(this.env, 'CLAUDE_CONFIG_DIR', ['.claude'], process.cwd());
+    let settings: { env?: Record<string, string>; apiKeyHelper?: unknown } = {};
+    try {
+      const parsed = JSON.parse(readFileSync(join(configDir, 'settings.json'), 'utf8'));
+      if (parsed && typeof parsed === 'object') settings = parsed as { env?: Record<string, string>; apiKeyHelper?: unknown };
+    } catch {
+      // Missing or unreadable settings.json: continue checking env and credential files.
+    }
+    const env: Record<string, string | undefined> = {
+      ...process.env,
+      ...this.env,
+      ...(settings.env && typeof settings.env === 'object' ? settings.env : {}),
+    };
+    const nonEmpty = (key: string) => typeof env[key] === 'string' && env[key]!.trim().length > 0;
+    const enabled = (key: string) => ['1', 'true'].includes((env[key] ?? '').trim().toLowerCase());
+    if (
+      nonEmpty('ANTHROPIC_API_KEY') ||
+      nonEmpty('ANTHROPIC_AUTH_TOKEN') ||
+      nonEmpty('CLAUDE_CODE_OAUTH_TOKEN') ||
+      enabled('CLAUDE_CODE_USE_BEDROCK') ||
+      enabled('CLAUDE_CODE_USE_VERTEX') ||
+      enabled('CLAUDE_CODE_USE_FOUNDRY') ||
+      (typeof settings.apiKeyHelper === 'string' && settings.apiKeyHelper.trim().length > 0)
+    ) {
+      return 'ready';
+    }
+    try {
+      const creds = JSON.parse(readFileSync(join(configDir, '.credentials.json'), 'utf8')) as {
+        claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown };
+      };
+      if (
+        (typeof creds?.claudeAiOauth?.accessToken === 'string' && creds.claudeAiOauth.accessToken.trim().length > 0) ||
+        (typeof creds?.claudeAiOauth?.refreshToken === 'string' && creds.claudeAiOauth.refreshToken.trim().length > 0)
+      ) {
+        return 'ready';
+      }
+    } catch {
+      // No local credentials file (or macOS Keychain); check .claude.json next.
+    }
+    const explicitConfigDir = this.env.CLAUDE_CONFIG_DIR ?? process.env.CLAUDE_CONFIG_DIR;
+    const home = this.env.HOME ?? process.env.HOME ?? homedir();
+    const claudeJsonCandidates = explicitConfigDir
+      ? [join(configDir, '.claude.json')]
+      : [join(home, '.claude.json'), join(configDir, '.claude.json')];
+    for (const candidate of claudeJsonCandidates) {
+      try {
+        const state = JSON.parse(readFileSync(candidate, 'utf8')) as { oauthAccount?: unknown };
+        if (state?.oauthAccount && typeof state.oauthAccount === 'object' && Object.keys(state.oauthAccount).length > 0) {
+          return 'ready';
+        }
+      } catch {
+        // Ignore missing or unreadable .claude.json.
+      }
+    }
+    return 'login_required';
   }
 
   /** Sign in again in the same config directory this instance already uses. */

@@ -407,6 +407,8 @@ export interface SubagentHistory {
   unavailable?: string;
 }
 
+export type AgentAuthState = 'ready' | 'login_required' | 'unknown';
+
 export interface AgentAdapter {
   /** Why a discovered runtime cannot run in this host, distinct from a missing CLI. */
   readonly unavailableReason?: string;
@@ -496,6 +498,8 @@ export interface AgentAdapter {
   memoryReader?(): MemoryReader;
   /** Whether the agent can be started on this host. Refresh bypasses a cached installation result. */
   available(refresh?: boolean): Promise<boolean>;
+  /** Lightweight local check of authentication readiness (local files / env vars, never live RPC probes). */
+  authState?(): Promise<AgentAuthState> | AgentAuthState;
   /** Read-only protocol probe; account authorization is checked again when voice starts. */
   realtimeSupport?(): Promise<{ supported: boolean; reason?: string; login?: 'ready' | 'required' }>;
   /** Models the user can pick from. A diagnostic can reuse its already checked installation. */

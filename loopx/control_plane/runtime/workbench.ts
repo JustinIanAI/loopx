@@ -3,7 +3,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { randomBytes } from 'node:crypto';
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, openSync, closeSync, writeFileSync, lstatSync, statSync } from 'node:fs';
+import { accessSync, chmodSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, openSync, closeSync, writeFileSync, lstatSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -14,7 +14,8 @@ import { isSupportedNodeVersion, unsupportedNodeVersionMessage } from './node_ve
 export type Options = { action: 'start' | 'status' | 'stop'; stateDir?: string; appDir?: string;
   registry?: string; defaultRegistry?: string; runtimeRoot?: string; workdirs?: string[]; discoveryCwd?: string;
   envFile?: string; port?: number; withCore?: boolean; corePort?: number; pythonExecutable?: string;
-  oarHostEnv?: NodeJS.ProcessEnv; force?: boolean; autostart?: boolean; disableAutostart?: boolean; sourceRoot: string };
+  oarHostEnv?: NodeJS.ProcessEnv; force?: boolean; autostart?: boolean; disableAutostart?: boolean;
+  preserveShellAuth?: boolean; sourceRoot: string };
 export type WorkbenchDeps = { native?: WorkbenchAutostart; readyTimeoutMs?: number; stopTimeoutMs?: number };
 type CoreSummary = { url: string; reachable: boolean; managed: boolean };
 type CoreRecord = { pid: number; url: string; port: number; started_at: string; log: string; managed: true;
@@ -440,12 +441,38 @@ function resolveConfiguredNodeBin(
   return searchExecutableInPath(configured, pathEnv, baseDirs) ?? configured;
 }
 
+const SHELL_AUTH_KEYS = ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL'] as const;
+
+function collectShellAuthEntries(source: NodeJS.ProcessEnv = process.env): Array<[string, string]> {
+  const entries: Array<[string, string]> = [];
+  for (const key of SHELL_AUTH_KEYS) {
+    const raw = source[key];
+    if (typeof raw !== 'string') continue;
+    const value = raw.trim();
+    if (!value || /[\r\n\0]/.test(value)) continue;
+    entries.push([key, value]);
+  }
+  return entries;
+}
+
+function formatEnvLine(key: string, value: string): string {
+  const formatted = /^[\w./:@+-]+$/.test(value) ? value : JSON.stringify(value);
+  return `${key}=${formatted}`;
+}
+
 /** Keep another Workbench/agent session's runtime wiring out of the new process. */
-export function launchEnvironment(config: NodeJS.ProcessEnv, state: string, app: string): NodeJS.ProcessEnv {
+export function launchEnvironment(
+  config: NodeJS.ProcessEnv,
+  state: string,
+  app: string,
+  options: { preserveShellAuth?: boolean } = {},
+): NodeJS.ProcessEnv {
   const env = { ...process.env };
+  const stripKeys = options.preserveShellAuth
+    ? ['CLAUDE_CODE_EXECPATH', 'CLAUDECODE']
+    : [...SHELL_AUTH_KEYS, 'CLAUDE_CODE_EXECPATH', 'CLAUDECODE'];
   for (const key of Object.keys(env)) {
-    if (/^(LOOPX_WORKBENCH_|LOOCHAT_|CALLI_|RAH_|LIMI_|WORKBENCH_)/.test(key) ||
-        ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_BASE_URL', 'CLAUDE_CODE_EXECPATH', 'CLAUDECODE'].includes(key)) delete env[key];
+    if (/^(LOOPX_WORKBENCH_|LOOCHAT_|CALLI_|RAH_|LIMI_|WORKBENCH_)/.test(key) || stripKeys.includes(key)) delete env[key];
   }
   Object.assign(env, config);
   const daemonDir = join(app, 'packages/daemon');
@@ -525,16 +552,39 @@ export async function prepareLaunch(state: string, options: Options, initialize 
   const oarHostEnv = oarHostEnvironment(options.oarHostEnv ?? process.env);
   const entry = await builtEntry(app, options.sourceRoot, oarHostEnv);
   const envFile = resolve(options.envFile || saved.envFile || join(state, '.env'));
+  const shellAuthEntries = collectShellAuthEntries(process.env);
+  const importedAuthKeys: string[] = [];
   if (!existsSync(envFile)) {
     if (!initialize || options.envFile) throw new Error('The selected Workbench environment file does not exist.');
-    writeFileSync(envFile, `LOOPX_WORKBENCH_TOKEN=${randomBytes(24).toString('hex')}\n`, { mode: 0o600, flag: 'wx' });
+    const lines = [`LOOPX_WORKBENCH_TOKEN=${randomBytes(24).toString('hex')}`];
+    if (options.preserveShellAuth) {
+      for (const [key, value] of shellAuthEntries) {
+        lines.push(formatEnvLine(key, value));
+        importedAuthKeys.push(key);
+      }
+    }
+    writeFileSync(envFile, lines.join('\n') + '\n', { mode: 0o600, flag: 'wx' });
   }
-  const config = parseEnv(readFileSync(envFile, 'utf8'));
+  const rawEnvText = readFileSync(envFile, 'utf8');
+  const config = parseEnv(rawEnvText);
+  if (options.preserveShellAuth && !options.envFile && shellAuthEntries.length > 0) {
+    const missingEntries = shellAuthEntries.filter(([key]) => !config[key]?.trim());
+    if (missingEntries.length > 0) {
+      const prefix = rawEnvText.length > 0 && !rawEnvText.endsWith('\n') ? '\n' : '';
+      const appended = missingEntries.map(([key, value]) => formatEnvLine(key, value)).join('\n') + '\n';
+      writeFileSync(envFile, rawEnvText + prefix + appended, { mode: 0o600 });
+      chmodSync(envFile, 0o600);
+      for (const [key, value] of missingEntries) {
+        config[key] = value;
+        importedAuthKeys.push(key);
+      }
+    }
+  }
   const { adoptLegacyEnv } = await import(pathToFileURL(join(app, 'packages/daemon/dist/config.js')).href);
   adoptLegacyEnv(config);
   const port = options.port ?? Number(process.env.WORKBENCH_PORT || saved.port || config.LOOPX_WORKBENCH_PORT || config.LOOCHAT_PORT || 8796);
   if (!Number.isInteger(port) || port < 1 || port > 65534) throw new Error('Port must be between 1 and 65534 (preview uses the next port).');
-  const env = launchEnvironment(config, state, app);
+  const env = launchEnvironment(config, state, app, { preserveShellAuth: Boolean(options.preserveShellAuth) });
   delete env.LOOPX_WORKBENCH_OAR_CORE_PYTHON;
   delete env.LOOPX_WORKBENCH_OAR_CORE_ENTRY;
   delete env.LOOCHAT_OAR_CORE_ROOT;
@@ -588,7 +638,10 @@ export async function prepareLaunch(state: string, options: Options, initialize 
   const preferences = { registry, defaultRegistry, runtimeRoot, workdirs, discoveryCwd };
   env.LOOPX_WORKBENCH_PORT = String(port);
   env.LOOPX_WORKBENCH_HOST = config.LOOPX_WORKBENCH_HOST || config.LOOCHAT_HOST || process.env.WORKBENCH_HOST || '127.0.0.1';
-  return { app, entry, envFile, port, env, oarHostEnv, preferences, coreScanRoots };
+  const unimportedShellAuthKeys = !options.preserveShellAuth
+    ? shellAuthEntries.map(([key]) => key).filter(key => !config[key]?.trim())
+    : [];
+  return { app, entry, envFile, port, env, oarHostEnv, preferences, coreScanRoots, importedAuthKeys, unimportedShellAuthKeys };
 }
 
 export async function workbench(options: Options, deps: WorkbenchDeps = {}): Promise<Report> {
