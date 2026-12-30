@@ -30,13 +30,9 @@ from pathlib import Path
 
 import pytest
 
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="cli-entrypoint-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

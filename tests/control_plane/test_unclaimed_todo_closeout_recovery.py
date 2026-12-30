@@ -21,7 +21,6 @@ from loopx.entrypoint import main as cli_main
 
 from canonical_authority_fixture import (
     initialize_canonical_source_fixture,
-    managed_module_sqlite_runtime,
 )
 from codex_checkpoint_fixture import read_cli_policy_payload
 from loopx.control_plane.coordination import local_authority
@@ -35,13 +34,7 @@ TODO = "todo_fixture_settlement"
 TURN = "original-prepared-turn"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite Effect runtime across this module."""
-    with managed_module_sqlite_runtime(
-        tmp_path_factory, "unclaimed-todo-closeout-sqlite-runtime",
-    ) as runtime_tmp:
-        yield runtime_tmp
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _fixture(tmp_path, monkeypatch, capsys, provider, *, claimed: bool) -> Callable[..., tuple[int, dict]]:

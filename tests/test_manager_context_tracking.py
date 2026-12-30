@@ -25,14 +25,9 @@ from loopx.capabilities.manager_context.tracking import query, record_read
 from loopx.control_plane.collaboration.links import link
 from loopx.capabilities.manager_context.inspection import ManagerInspection, TOOL_NAME
 from loopx.cli_commands.manager_inbox import handle_manager_inbox
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "manager-context-tracking-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.fixture

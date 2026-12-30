@@ -29,6 +29,7 @@ assertions so the exact suite can run unchanged against a next-gen rewrite
 """
 from __future__ import annotations
 
+from functools import partial
 import hashlib
 import json
 import os
@@ -39,64 +40,30 @@ import time
 from pathlib import Path
 from typing import Any
 
+from tests.cli_subprocess_fixture import (
+    isolated_cli_env,
+    run_verify_tree_cli,
+)
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.entrypoint"]
-
-
-def _isolated_env(
-    home_dir: Path,
-    *,
-    extra: dict[str, str] | None = None,
-) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    # A checkout above the fixture must not turn a plain project into a Git workspace.
-    env["GIT_CEILING_DIRECTORIES"] = str(home_dir.parent.resolve())
-    env["USERPROFILE"] = str(home_dir)
-    env["LOOPX_USAGE_PING"] = "0"
-    for key in (
-        "LOOPX_REGISTRY",
-        "LOOPX_RUNTIME_ROOT",
-        "CODEX_THREAD_ID",
-        "CODEX_ROLLOUT_TRACE_ROOT",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "TRAECLI_THREAD_ID",
-        "LOOPX_CONTEXT_DELIVERY_MIN_AGE_SECONDS",
-        "LOOPX_CONTEXT_DELIVERY_KEEP_RECENT",
-        "LOOPX_CONTEXT_DELIVERY_MAX_DELETE",
-        "LOOPX_CONTEXT_DELIVERY_SWEEP_INTERVAL_SECONDS",
-        "LOOPX_CONTEXT_DELIVERY_MAX_REF_SCAN_BYTES",
-    ):
-        env.pop(key, None)
-    if extra:
-        env.update(extra)
-    return env
-
-
-def _run_cli(
-    *args: str,
-    cwd: Path,
-    home_dir: Path,
-    extra_env: dict[str, str] | None = None,
-    stdin_text: str | None = None,
-    timeout: int = 30,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*_cli_executable(), *args],
-        cwd=cwd,
-        env=_isolated_env(home_dir, extra=extra_env),
-        input=stdin_text,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-    )
+_UNSET_ENV = (
+    "LOOPX_CONTEXT_DELIVERY_MIN_AGE_SECONDS",
+    "LOOPX_CONTEXT_DELIVERY_KEEP_RECENT",
+    "LOOPX_CONTEXT_DELIVERY_MAX_DELETE",
+    "LOOPX_CONTEXT_DELIVERY_SWEEP_INTERVAL_SECONDS",
+    "LOOPX_CONTEXT_DELIVERY_MAX_REF_SCAN_BYTES",
+)
+_isolated_env = partial(
+    isolated_cli_env,
+    unset=_UNSET_ENV,
+    set_git_ceiling=True,
+    clear_verify_tree_vars=True,
+)
+_run_cli = partial(
+    run_verify_tree_cli,
+    unset=_UNSET_ENV,
+    set_git_ceiling=True,
+    timeout=30,
+)
 
 
 def _run_json(

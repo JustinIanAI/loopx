@@ -9,7 +9,6 @@ import sys
 import pytest
 from control_plane.canonical_authority_fixture import (
     initialize_canonical_source_fixture,
-    managed_module_sqlite_runtime,
 )
 
 import loopx.summary_all as summary_all
@@ -17,10 +16,7 @@ from loopx.control_plane.effect_runtime import MAX_REQUEST_BYTES
 from loopx.paths import global_registry_path
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "summary-all-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def patch_manager_reads(

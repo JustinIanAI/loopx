@@ -8,14 +8,16 @@ from typing import Any
 
 import pytest
 
-from loopx.cli import main as cli_main
 from loopx.control_plane.todos.handoff_mode import (
     HANDOFF_MODE_HARD_LEASE,
     HANDOFF_MODE_SOFT_CLAIM,
 )
 from loopx.control_plane.work_items.task_lease import acquire_task_lease
 from loopx.todos import add_goal_todo
-from tests.control_plane.canonical_authority_fixture import promoted_create_fixture
+from tests.control_plane.canonical_authority_fixture import (
+    promoted_create_fixture,
+    run_json_cli_inprocess,
+)
 
 GOAL_ID = "handoff-mode-cli"
 AGENT_A = "agent-a"
@@ -84,15 +86,11 @@ def _write_canonical_workspace(
 
 
 def _run_cli(
-    capsys: pytest.CaptureFixture[str],
+    _capsys: pytest.CaptureFixture[str],
     registry: Path,
     *argv: str,
 ) -> tuple[int, dict[str, Any]]:
-    exit_code = cli_main(
-        ["--registry", str(registry), "--format", "json", *argv]
-    )
-    captured = capsys.readouterr()
-    return exit_code, json.loads(captured.out)
+    return run_json_cli_inprocess(*argv, registry_path=registry, module="cli")
 
 
 def _add_todo(registry: Path, *, claimed_by: str | None = None) -> dict[str, Any]:

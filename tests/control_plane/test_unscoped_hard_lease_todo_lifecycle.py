@@ -21,7 +21,6 @@ from typing import Any
 
 import pytest
 
-from loopx.cli import main as loopx_main
 from loopx.control_plane.coordination.local_authority import (
     LocalCoordinationAuthorityRejection,
 )
@@ -41,30 +40,24 @@ from loopx.todos import (
 )
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
+    invoke_loopx_entrypoint_inprocess,
 )
 
 GOAL_ID = "unscoped-hard-lease-goal"
 FORMER_AGENT = "agent-a"
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(
-        tmp_path_factory,
-        prefix="unscoped-hard-lease-lifecycle-",
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli(
-    capsys: pytest.CaptureFixture[str],
+    _capsys: pytest.CaptureFixture[str],
     argv: list[str],
 ) -> tuple[int, dict[str, Any]]:
-    rc = loopx_main(["--format", "json", *argv])
-    captured = capsys.readouterr()
-    payload = json.loads(captured.out)
-    return rc, payload
+    rc, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        ["--format", "json", *argv], module="cli"
+    )
+    return rc, json.loads(stdout)
 
 
 def _canonical_workspace(

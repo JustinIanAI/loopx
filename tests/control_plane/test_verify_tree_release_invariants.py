@@ -34,7 +34,6 @@ from loopx.control_plane.coordination.local_authority import (
 from loopx.control_plane.coordination.runtime_shadow import (
     build_todo_runtime_shadow_projection,
 )
-from loopx.control_plane.effect_runtime import restart_effect_runtime
 from loopx.control_plane.goals.acceptance import inspect_goal_acceptance
 from loopx.control_plane.quota.turn_envelope import (
     build_semantic_unit_fold_swap,
@@ -63,7 +62,6 @@ from tests.capabilities.test_pr_wait_observation import _invoke_turn
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
     initialize_canonical_source_fixture,
-    managed_module_sqlite_runtime,
     read_fixture_todos,
     run_json_cli_inprocess,
 )
@@ -73,16 +71,7 @@ from tests.test_loopx_turn_driver import _write_live_fixture
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    """Share the worker's Effect process, never a case's registry or authority."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "verify-tree-release"):
-        # A stdio process can predate this module's SQLite settings.
-        restart_effect_runtime(wait_for_exit=True)
-        try:
-            yield
-        finally:
-            restart_effect_runtime(wait_for_exit=True)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime", "isolated_module_effect_runtime")
 
 
 def _setup_canonical_todo_workspace(

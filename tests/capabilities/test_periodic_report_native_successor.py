@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 from pathlib import Path
 import shlex
@@ -16,7 +14,9 @@ from loopx.capabilities.periodic_report.post_writeback_hook import (
     evaluate_periodic_report_trigger_evaluation_intent,
 )
 from loopx.capabilities.periodic_report.pending_intent import pending_periodic_report_intents
-from loopx.cli import main as cli_main
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from tests.test_loopx_turn_driver import _write_live_fixture
 
@@ -26,10 +26,8 @@ AGENT_ID = "codex-fixture"
 
 
 def _run_cli(args: list[str]) -> dict[str, object]:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        exit_code = cli_main(args)
-    payload = read_cli_policy_payload(output.getvalue(), returncode=exit_code)
+    exit_code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(args, module="cli")
+    payload = read_cli_policy_payload(stdout, returncode=exit_code)
     assert exit_code == 0, payload
     return payload
 

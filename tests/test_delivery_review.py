@@ -24,14 +24,10 @@ from loopx.state_refresh import refresh_state_run
 from loopx.status import collect_status
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="delivery-review-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def make_project(root: Path, *, provider: str = "file") -> tuple[Path, Path]:

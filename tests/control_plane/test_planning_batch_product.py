@@ -13,7 +13,10 @@ import sys
 
 import pytest
 
-from canonical_authority_fixture import initialize_canonical_source_fixture
+from canonical_authority_fixture import (
+    initialize_canonical_source_fixture,
+    invoke_loopx_entrypoint_inprocess,
+)
 from loopx.bootstrap_command_pack import build_start_goal_guided_packet
 from loopx.cli import main
 from loopx.control_plane.goals.planning_batch import (
@@ -67,10 +70,8 @@ def product_goal(tmp_path: Path, request: pytest.FixtureRequest) -> dict[str, ob
 
 
 def _run_cli(*argv: str, expected_rc: int = 0) -> dict[str, object]:
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        rc = main(list(argv))
-    payload = json.loads(out.getvalue())
+    rc, stdout, _stderr = invoke_loopx_entrypoint_inprocess(argv, module="cli")
+    payload = json.loads(stdout)
     assert rc == expected_rc, payload
     return payload
 

@@ -19,15 +19,13 @@ from loopx.control_plane.coordination.local_authority import (
     read_canonical_todos_if_promoted,
 )
 from loopx.todos import add_goal_todo
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 def _run_cli(*args: str, ok: bool = True) -> dict[str, Any]:
-    completed = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args], cwd=ROOT,
-        capture_output=True, text=True, timeout=45,
-    )
+    completed = run_cli_subprocess(args, cwd=ROOT, timeout=45)
     payload = json.loads(completed.stdout)
     assert isinstance(payload, dict)
     assert (completed.returncode == 0) is ok, (payload, completed.stderr)

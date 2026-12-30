@@ -3,8 +3,6 @@ from copy import deepcopy
 import json
 from pathlib import Path
 import shlex
-import subprocess
-import sys
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +18,7 @@ from loopx.control_plane.quota.live_decision import build_live_quota_should_run_
 from loopx.control_plane.quota.turn_envelope import build_turn_envelope
 from loopx.control_plane.testing.quota_fixtures import quota_status_payload
 from loopx.control_plane.work_items.autonomous_replan_obligation import build_autonomous_replan_obligation_payload
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 POLICY = {"mode": "bounded", "discovery_budget_minutes": 5, "max_trials": 1}
 SCOPE = {"goal_id": "example", "agent_id": "coordinator", "todo_id": "todo_example0001"}
@@ -39,8 +38,7 @@ def registry(tmp_path):
 
 def cli(registry, *args, success=True):
     route = ["--registry", str(registry)] if registry is not None else []
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", *route,
-                             "--format", "json", *args], capture_output=True, text=True)
+    result = run_cli_subprocess([*route, "--format", "json", *args], cwd=Path.cwd())
     assert (result.returncode == 0) is success, result.stderr + result.stdout
     return json.loads(result.stdout)
 

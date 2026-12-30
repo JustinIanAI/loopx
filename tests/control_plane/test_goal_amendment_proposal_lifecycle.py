@@ -27,11 +27,10 @@ from __future__ import annotations
 import json
 import os
 import shlex
-import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 from tests.control_plane.test_quota_settlement_cli import (
     _bind_selected_replan_guard,
 )
@@ -125,11 +124,8 @@ def _run_cli(
 ) -> tuple[int, dict[str, Any]]:
     """Run one production CLI invocation in a clean subprocess."""
 
-    result = subprocess.run(
+    return run_json_cli_subprocess(
         [
-            sys.executable,
-            "-m",
-            "loopx.cli",
             "--registry",
             str(registry_path),
             "--runtime-root",
@@ -139,12 +135,8 @@ def _run_cli(
             *args,
         ],
         cwd=REPO_ROOT,
-        check=False,
-        capture_output=True,
-        text=True,
         env={**os.environ, "PYTHONPATH": str(REPO_ROOT)},
     )
-    return result.returncode, json.loads(result.stdout)
 
 
 def _record_stall_observation(

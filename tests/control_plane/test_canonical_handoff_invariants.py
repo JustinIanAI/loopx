@@ -45,7 +45,6 @@ from loopx.todos import (
 )
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 
 GOAL_ID = "handoff-mode-gate"
@@ -53,12 +52,7 @@ AGENT_A, AGENT_B, ORCHESTRATOR = "agent-a", "agent-b", "agent-orchestrator"
 DECISION_SCOPE = "direction:action:approve_handoff"
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(
-        tmp_path_factory, prefix="canonical-handoff-invariants-",
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 

@@ -10,16 +10,11 @@ from loopx.capabilities.periodic_report.cadence_journal import read_cadence_jour
 from loopx.capabilities.periodic_report.private_generation import attempt_directory
 from loopx.capabilities.periodic_report.incremental import read_periodic_report_publication_cursor
 from loopx.extensions.lark.steward_reports import LarkStewardReports
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 steward = steward_fixture
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "lark-steward-reports-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def admit_historical_threaded_lobby(steward, monkeypatch, text):

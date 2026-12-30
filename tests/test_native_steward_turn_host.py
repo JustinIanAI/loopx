@@ -1,7 +1,5 @@
 """Original Chat + native kernel + File/SQLite; only the model/provider are synthetic."""
-import contextlib
 import hashlib
-import io
 import json
 import os
 import shlex
@@ -13,16 +11,13 @@ import pytest
 
 from test_native_steward_managed_mode import original, storage
 from test_native_steward_private import steward as steward_fixture, finish
-from loopx.entrypoint import main
 from loopx.capabilities.native_chat.steward_turn import StewardTurnHost
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "native-steward-turn-host-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 # Canonical stopped activation; the retired ``status: stopped`` field is now a
@@ -1251,11 +1246,12 @@ def test_native_task_validator_cannot_replace_a_cli_host(tmp_path):
 
 
 def cli(runtime, *args):
-    out = io.StringIO()
-    with contextlib.redirect_stdout(out):
-        code = main(["--registry", str(runtime.registry_path), "--runtime-root",
-            str(runtime.coordination_runtime_root), "--format", "json", *args])
-    result = json.loads(out.getvalue())
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        ["--registry", str(runtime.registry_path), "--runtime-root",
+         str(runtime.coordination_runtime_root), "--format", "json", *args],
+        module="entrypoint",
+    )
+    result = json.loads(stdout)
     assert code == 0 and result.get("ok"), json.dumps(result, ensure_ascii=False)
     return result
 

@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 
 from loopx.control_plane.coordination.local_authority_shadow_projection import (
@@ -34,13 +33,7 @@ from loopx.control_plane.projects.registry_codec import (
 from loopx.control_plane.testing.canary_harness import write_fixture_registry
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(
-        tmp_path_factory,
-        prefix="goal-acceptance-recreation-",
-    ):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 GOAL_ID = "goal-acceptance"

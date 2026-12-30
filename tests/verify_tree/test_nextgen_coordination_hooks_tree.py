@@ -34,15 +34,19 @@ from __future__ import annotations
 from collections.abc import Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 import json
-import os
 from pathlib import Path
-import shlex
 import subprocess
 import sys
 from typing import Any
 
 import pytest
+
+from tests.cli_subprocess_fixture import (
+    cli_executable as _cli_executable,
+    isolated_cli_env,
+)
 
 
 @dataclass(frozen=True)
@@ -58,43 +62,18 @@ class _GoalWorkspace:
     base_args: tuple[str, ...]
 
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.entrypoint"]
-
-
-def _isolated_env(
-    home_dir: Path,
-    *,
-    extra: dict[str, str] | None = None,
-) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    env["USERPROFILE"] = str(home_dir)
-    # A checkout above the fixture must not turn a plain project into a Git workspace.
-    env["GIT_CEILING_DIRECTORIES"] = str(home_dir.parent.resolve())
-    env["LOOPX_USAGE_PING"] = "0"
-    for key in (
-        "LOOPX_REGISTRY",
-        "LOOPX_RUNTIME_ROOT",
+_isolated_env = partial(
+    isolated_cli_env,
+    unset=(
         "CODEX_HOME",
-        "CODEX_THREAD_ID",
-        "CODEX_ROLLOUT_TRACE_ROOT",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "TRAECLI_THREAD_ID",
         "LOOPX_TURN_KEY",
         "LOOPX_TURN_KEY_ID",
         "LOOPX_CONTEXT_DELIVERY",
         "LOOPX_EXECUTION_MODE",
-    ):
-        env.pop(key, None)
-    if extra:
-        env.update(extra)
-    return env
+    ),
+    set_git_ceiling=True,
+    clear_verify_tree_vars=True,
+)
 
 
 def _run_json(

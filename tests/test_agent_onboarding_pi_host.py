@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 from loopx.agent_onboarding import (
@@ -11,6 +10,7 @@ from loopx.agent_onboarding import (
     _start_instruction,
     build_agent_onboarding_packet,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 def _run_cli(
@@ -18,13 +18,7 @@ def _run_cli(
     cwd: Path,
     check: bool = True,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--format", "json", *args],
-        cwd=cwd,
-        check=check,
-        text=True,
-        capture_output=True,
-    )
+    return run_cli_subprocess(["--format", "json", *args], cwd=cwd, check=check)
 
 
 def _connected_project(root: Path, goal_id: str = "pi-host-goal") -> tuple[Path, Path]:

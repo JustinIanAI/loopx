@@ -5,26 +5,23 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def _run_cli(*args: str, cwd: Path) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
+    return run_cli_subprocess(
+        args,
         cwd=cwd,
         env={
             **os.environ,
             "PYTHONPATH": str(REPO_ROOT),
             "LOOPX_USAGE_PING": "0",
         },
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
         timeout=30,
     )
 

@@ -20,29 +20,12 @@ from loopx.control_plane.effect_runtime import effect_runtime_request_scope
 from loopx.control_plane.turn_driver import codex_context
 from loopx.control_plane.turn_driver.decision_capture import capture_page_range
 from loopx.entrypoint import main as loopx_cli_main
-from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 from tests.control_plane.codex_checkpoint_fixture import selected_context_rows, selected_context_values
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    sqlite_runtime_tmp = tmp_path_factory.mktemp("context-first-read-sqlite-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(sqlite_runtime_tmp, mp)
-    mp.setenv("LOOPX_USAGE_PING", "0")
-    try:
-        yield sqlite_runtime_tmp
-    finally:
-        captured = capture_disposable_effect_runtimes(sqlite_runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(sqlite_runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli_inprocess(

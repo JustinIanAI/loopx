@@ -16,12 +16,15 @@ import sys
 
 import pytest
 
-from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+    isolate_sqlite_runtime,
+)
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from loopx.cli import main as cli_main
 from loopx.cli_commands import turn_run_once as turn_command
 from loopx.control_plane.effect_runtime import restart_effect_runtime
-from loopx.entrypoint import main as entrypoint_main
 from loopx.goal_mode_mcp import GoalModeMCPConfig, GoalModeMCPControlPlane
 from tests import test_loopx_turn_driver as turn_fixture
 from tests.test_external_scheduler_worker import worker
@@ -35,22 +38,12 @@ ROOT = Path(__file__).resolve().parents[2]
 def _cli(registry, runtime, *args, code=0, via_subprocess=False):
     cli_args = ["--registry", str(registry), "--runtime-root", str(runtime), "--format", "json", *args]
     if via_subprocess:
-        completed = subprocess.run(
-            [sys.executable, "-m", "loopx.cli", *cli_args],
-            cwd=ROOT, capture_output=True, text=True, timeout=90,
-        )
-        result = read_cli_policy_payload(completed.stdout, returncode=completed.returncode)
-        assert completed.returncode == code, json.dumps(result, ensure_ascii=False)
-        return result
-    stdout, stderr = io.StringIO(), io.StringIO()
-    returncode = 0
-    try:
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            returncode = int(entrypoint_main(cli_args))
-    except SystemExit as exc:
-        returncode = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    result = read_cli_policy_payload(stdout.getvalue(), returncode=returncode)
-    assert returncode == code, json.dumps(result, ensure_ascii=False) + (f" stderr={stderr.getvalue()}" if stderr.getvalue() else "")
+        completed = run_cli_subprocess(cli_args, cwd=ROOT, timeout=90)
+        returncode, stdout, stderr = completed.returncode, completed.stdout, completed.stderr
+    else:
+        returncode, stdout, stderr = invoke_loopx_entrypoint_inprocess(cli_args)
+    result = read_cli_policy_payload(stdout, returncode=returncode)
+    assert returncode == code, json.dumps(result, ensure_ascii=False) + (f" stderr={stderr}" if stderr else "")
     return result
 
 

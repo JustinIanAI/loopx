@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 from pathlib import Path
 
-from canonical_authority_fixture import initialize_canonical_authority
+from canonical_authority_fixture import (
+    initialize_canonical_authority,
+    invoke_loopx_entrypoint_inprocess,
+)
 
-from loopx.cli import main as cli_main
 from loopx.control_plane.coordination.runtime_shadow import (
     build_todo_runtime_shadow_projection,
 )
@@ -19,17 +19,10 @@ SEPARATOR_OWNER = "Agent\u001cA"
 
 
 def _invoke(cli_args: list[str]) -> tuple[int, dict[str, object]]:
-    stdout_buf = io.StringIO()
-    stderr_buf = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            code = cli_main(cli_args)
-            returncode = 0 if code is None else int(code)
-    except SystemExit as exc:
-        returncode = exc.code if isinstance(exc.code, int) else 1
-    payload = json.loads(stdout_buf.getvalue() or "{}")
+    returncode, stdout, stderr = invoke_loopx_entrypoint_inprocess(cli_args, module="cli")
+    payload = json.loads(stdout or "{}")
     if not isinstance(payload, dict):
-        raise AssertionError(stdout_buf.getvalue() + stderr_buf.getvalue())
+        raise AssertionError(stdout + stderr)
     return returncode, payload
 
 

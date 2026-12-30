@@ -12,6 +12,7 @@ from loopx.control_plane.coordination.legacy_writer_fence import (
     legacy_coordination_writer_fence_path,
     require_prose_state_write_allowed,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 GOAL = "writer-boundary"
@@ -177,8 +178,12 @@ def test_reward_reports_ledger_content_as_of_lock_acquisition(tmp_path: Path, mo
 
 
 def cli(registry: Path, *args: str) -> dict:
-    result = subprocess.run([sys.executable, "-m", "loopx.entrypoint", "--registry", str(registry), "--format", "json", *args],
-        cwd=REPO, text=True, capture_output=True, timeout=30)
+    result = run_cli_subprocess(
+        ["--registry", str(registry), "--format", "json", *args],
+        cwd=REPO,
+        module="loopx.entrypoint",
+        timeout=30,
+    )
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout)
 

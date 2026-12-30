@@ -19,13 +19,9 @@ from loopx.control_plane.effect_runtime import (
     EffectRuntimeTransientIOError,
 )
 from loopx.extensions.lark.cli_resolution import LarkCliResolution
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="chat-srv-cors-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _start_server() -> tuple[ChatHTTPServer, threading.Thread]:

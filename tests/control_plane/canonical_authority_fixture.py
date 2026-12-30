@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import atexit
 from collections import deque
-from contextlib import contextmanager, redirect_stdout, suppress
+from collections.abc import Mapping, Sequence
+from contextlib import contextmanager, redirect_stderr, redirect_stdout, suppress
 import io
 import json
 import os
@@ -17,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import subprocess
+import sys
 import tempfile
 import threading
 from time import monotonic
@@ -362,6 +364,9 @@ def managed_module_sqlite_runtime(tmp_path_factory, prefix: str):
         captured = capture_disposable_effect_runtimes(runtime_tmp)
         mp.undo()
         stop_disposable_effect_runtimes(runtime_tmp, captured)
+        from loopx.control_plane.effect_runtime import close_stale_cleanup_sweeps
+
+        close_stale_cleanup_sweeps()
 
 
 _MODULE_SQLITE_RUNTIME_STASH_KEY: Any = None
@@ -417,43 +422,108 @@ def share_module_sqlite_runtime_for_request(
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
-def run_json_cli_inprocess(
-    *args: str,
-    registry_path: Path,
-    runtime_root: Path | None = None,
+def invoke_loopx_entrypoint_inprocess(
+    argv: Sequence[str],
+    *,
     cwd: Path | None = None,
-    env_overrides: dict[str, str] | None = None,
-) -> tuple[int, dict[str, Any]]:
-    """Run loopx.cli.main in-process with cwd/env restoration and uniform SystemExit handling."""
-    from loopx.cli import main as cli_main
+    env_overrides: Mapping[str, str | None] | None = None,
+    module: str = "entrypoint",
+) -> tuple[int, str, str]:
+    """Run loopx.entrypoint.main or loopx.cli.main in-process with cwd/env restoration."""
+    if module == "entrypoint":
+        from loopx.entrypoint import main as target_main
+    elif module == "cli":
+        from loopx.cli import main as target_main
+    else:
+        raise ValueError(f"Unsupported in-process CLI module: {module!r}")
 
-    argv = ["--registry", str(registry_path), "--format", "json", *args]
-    if runtime_root is not None:
-        argv[2:2] = ["--runtime-root", str(runtime_root)]
-    buffer = io.StringIO()
-    target_cwd = _REPO_ROOT if cwd is None else cwd
-    previous_cwd = Path.cwd()
+    stdout_buf = io.StringIO()
+    stderr_buf = io.StringIO()
+    previous_cwd = Path.cwd() if cwd is not None else None
     previous_env: dict[str, str | None] = {}
     if env_overrides:
         for key, value in env_overrides.items():
             previous_env[key] = os.environ.get(key)
-            os.environ[key] = value
-    os.chdir(target_cwd)
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
     try:
-        with redirect_stdout(buffer):
+        if cwd is not None:
+            os.chdir(cwd)
+        with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
             try:
-                rc = cli_main(argv)
+                raw_code: object = target_main(list(argv))
             except SystemExit as exc:
-                code = exc.code
-                rc = code if isinstance(code, int) else (0 if code is None else 1)
+                raw_code = exc.code
     finally:
-        os.chdir(previous_cwd)
+        if previous_cwd is not None:
+            os.chdir(previous_cwd)
         for key, old_value in previous_env.items():
             if old_value is None:
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = old_value
-    payload = json.loads(buffer.getvalue())
+    if raw_code is None:
+        returncode = 0
+    elif isinstance(raw_code, int):
+        returncode = raw_code
+    else:
+        if raw_code:
+            stderr_buf.write(f"{raw_code}\n")
+        returncode = 1
+    return returncode, stdout_buf.getvalue(), stderr_buf.getvalue()
+
+
+def invoke_loopx_entrypoint_completed_process(
+    argv: Sequence[str],
+    *,
+    cwd: Path | None = None,
+    env_overrides: Mapping[str, str | None] | None = None,
+    module: str = "entrypoint",
+) -> subprocess.CompletedProcess[str]:
+    """Run loopx entrypoint in-process and return a subprocess.CompletedProcess."""
+    returncode, stdout, stderr = invoke_loopx_entrypoint_inprocess(
+        argv,
+        cwd=cwd,
+        env_overrides=env_overrides,
+        module=module,
+    )
+    cli_module = "loopx.entrypoint" if module == "entrypoint" else "loopx.cli"
+    return subprocess.CompletedProcess(
+        [sys.executable, "-m", cli_module, *argv],
+        returncode,
+        stdout,
+        stderr,
+    )
+
+
+def run_json_cli_inprocess(
+    *args: str,
+    registry_path: Path | None = None,
+    runtime_root: Path | None = None,
+    cwd: Path | None = None,
+    env_overrides: Mapping[str, str | None] | None = None,
+    module: str = "cli",
+) -> tuple[int, dict[str, Any]]:
+    """Run loopx CLI in-process with cwd/env restoration and uniform JSON parsing."""
+    argv: list[str] = []
+    if registry_path is not None:
+        argv.extend(["--registry", str(registry_path)])
+    if runtime_root is not None:
+        argv.extend(["--runtime-root", str(runtime_root)])
+    if "--format" not in args:
+        argv.extend(["--format", "json"])
+    argv.extend(args)
+    target_cwd = _REPO_ROOT if cwd is None else cwd
+    rc, stdout, stderr = invoke_loopx_entrypoint_inprocess(
+        argv,
+        cwd=target_cwd,
+        env_overrides=env_overrides,
+        module=module,
+    )
+    assert stdout.strip(), f"expected JSON stdout, got rc={rc} stdout={stdout!r} stderr={stderr!r}"
+    payload = json.loads(stdout)
     assert isinstance(payload, dict)
     return rc, payload
 

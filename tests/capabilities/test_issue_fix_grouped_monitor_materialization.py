@@ -29,17 +29,13 @@ from loopx.domain_packs.issue_fix import (
 )
 from loopx.todos import list_goal_todos, update_goal_todo
 from loopx.control_plane.todos.resume_condition import evaluate_todo_resume_conditions
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 GOAL_ID = "issue-fix-monitor-goal"
 AGENT_ID = "issue-fix-worker"
 PEER_AGENT_ID = "issue-fix-peer"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "issue-fix-mon-mat-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _fixture(

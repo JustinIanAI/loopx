@@ -1,12 +1,11 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
+from tests.cli_subprocess_fixture import isolated_cli_env, run_cli_subprocess
 
 
 def _write_registry(
@@ -34,20 +33,14 @@ def _run_cli(
     tmp_path: Path,
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env["HOME"] = str(home)
-    env.pop("LOOPX_REGISTRY", None)
     run_cwd = cwd or (tmp_path / "other-cwd")
     run_cwd.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
+    return run_cli_subprocess(
+        args,
         cwd=run_cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        env=isolated_cli_env(home, unset=("LOOPX_REGISTRY",)),
     )
 
 

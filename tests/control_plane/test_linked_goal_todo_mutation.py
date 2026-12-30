@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -16,6 +15,7 @@ from loopx.control_plane.coordination.local_authority import (
 )
 from loopx.global_registry import sync_project_registry_to_global
 from loopx.rollout_event_log import rollout_event_log_path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 GOAL = "goal-a"
@@ -24,19 +24,15 @@ GOAL = "goal-a"
 def _run(registry: Path, runtime: Path | None, *arguments: str) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
     env.setdefault("LOOPX_USAGE_PING", "0")
-    return subprocess.run(
+    return run_cli_subprocess(
         [
-            sys.executable, "-m", "loopx.cli",
             "--registry", str(registry),
             *(("--runtime-root", str(runtime)) if runtime is not None else ()),
             "--format", "json",
             *arguments,
         ],
         cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
         timeout=90,
-        check=False,
         env=env,
     )
 

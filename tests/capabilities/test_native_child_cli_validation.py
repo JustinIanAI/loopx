@@ -4,22 +4,13 @@ import argparse
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from loopx.capabilities.multi_subagent import cli as native_child_cli
-
-
-def _isolated_env(home: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home)
-    env["USERPROFILE"] = str(home)
-    env.pop("HOMEDRIVE", None)
-    env.pop("HOMEPATH", None)
-    return env
+from tests.cli_subprocess_fixture import isolated_cli_env as _isolated_env, run_cli_subprocess
 
 
 def _write_registry(
@@ -61,14 +52,7 @@ def _run_cli(
     module: str = "loopx.entrypoint",
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", module, *args],
-        cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    return run_cli_subprocess(args, cwd=cwd, env=env, module=module, timeout=30)
 
 
 def _invoke_handler(

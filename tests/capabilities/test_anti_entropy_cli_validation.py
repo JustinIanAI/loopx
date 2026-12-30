@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 def _run_cli(
@@ -20,14 +20,7 @@ def _run_cli(
     run_env = os.environ.copy()
     if env:
         run_env.update(env)
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
-        cwd=str(cwd),
-        env=run_env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_cli_subprocess(args, cwd=cwd, env=run_env)
 
 
 def _write_retirement_fixture(root: Path) -> tuple[Path, Path, Path]:

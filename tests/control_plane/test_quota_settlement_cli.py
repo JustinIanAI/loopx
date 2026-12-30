@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
-import io
 import json
 import os
 import shlex
@@ -18,10 +16,6 @@ import pytest
 
 from examples.control_plane.quota_plan_fixtures import write_codex_heartbeat_fixture
 from loopx.control_plane.effect_runtime import effect_runtime_request_scope
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 from loopx.control_plane.work_items.delivery_outcome import (
     PROGRESS_DELIVERY_OUTCOMES,
     DeliveryOutcome,
@@ -38,9 +32,10 @@ from loopx.control_plane.scheduler.state import (
 from loopx.rollout_event_log import (
     rollout_event_log_path,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_source_fixture,
-    isolate_sqlite_runtime,
+    invoke_loopx_entrypoint_inprocess,
     read_fixture_todos,
 )
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
@@ -62,23 +57,7 @@ TURN_ID = "turn-settlement-cli-1"
 SELECTED_REPLAN_TODO_ID = "todo_chain_000000000000"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    global _INPROCESS_CLI_ENABLED
-    sqlite_runtime_tmp = tmp_path_factory.mktemp("quota-settlement-sqlite-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(sqlite_runtime_tmp, mp)
-    mp.setenv("LOOPX_USAGE_PING", "0")
-    previous_flag = _INPROCESS_CLI_ENABLED
-    _INPROCESS_CLI_ENABLED = True
-    try:
-        yield sqlite_runtime_tmp
-    finally:
-        _INPROCESS_CLI_ENABLED = previous_flag
-        captured = capture_disposable_effect_runtimes(sqlite_runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(sqlite_runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _can_run_cli_inprocess(argv: list[str]) -> bool:
@@ -105,37 +84,23 @@ def _can_run_cli_inprocess(argv: list[str]) -> bool:
 
 
 def _invoke_loopx_cli(
-    argv: list[str], *, cwd: Path, via_subprocess: bool = False,
+    argv: list[str], *, cwd: Path | None = None, via_subprocess: bool = False,
 ) -> tuple[int, str]:
+    target_cwd = REPO_ROOT if cwd is None else cwd
     # A competing caller must never inherit the parent process's patched selection.
     if not via_subprocess and _can_run_cli_inprocess(argv):
-        from loopx.entrypoint import main as loopx_cli_main
-
-        stdout_buf = io.StringIO()
-        stderr_buf = io.StringIO()
-        previous_cwd = Path.cwd()
-        previous_ping = os.environ.get("LOOPX_USAGE_PING")
-        try:
-            os.environ["LOOPX_USAGE_PING"] = "0"
-            os.chdir(cwd)
-            with effect_runtime_request_scope(), redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
-                try:
-                    code = int(loopx_cli_main(argv))
-                except SystemExit as exc:
-                    code = exc.code if isinstance(exc.code, int) else (1 if exc.code else 0)
-        finally:
-            os.chdir(previous_cwd)
-            if previous_ping is None:
-                os.environ.pop("LOOPX_USAGE_PING", None)
-            else:
-                os.environ["LOOPX_USAGE_PING"] = previous_ping
-        return code, stdout_buf.getvalue()
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.entrypoint", *argv],
-        cwd=cwd,
-        check=False,
-        capture_output=True,
-        text=True,
+        with effect_runtime_request_scope():
+            code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+                argv,
+                cwd=target_cwd,
+                env_overrides={"LOOPX_USAGE_PING": "0"},
+                module="entrypoint",
+            )
+        return code, stdout
+    result = run_cli_subprocess(
+        argv,
+        cwd=target_cwd,
+        module="loopx.entrypoint",
         env={
             **os.environ,
             "PYTHONPATH": str(REPO_ROOT),
@@ -302,7 +267,7 @@ def _run_cli(
     registry_path: Path,
     runtime: Path,
     *args: str,
-    cwd: Path = REPO_ROOT,
+    cwd: Path | None = REPO_ROOT,
     via_subprocess: bool = False,
     raw_guard: bool = True,
 ) -> tuple[int, dict[str, Any]]:

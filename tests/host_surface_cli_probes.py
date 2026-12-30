@@ -14,8 +14,8 @@ import os
 import shlex
 import shutil
 import subprocess
-import sys
 from pathlib import Path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 
@@ -28,14 +28,7 @@ def run_cli(
     subprocess_env["PYTHONPATH"] = os.pathsep.join(
         part for part in (str(REPOSITORY_ROOT), existing_pythonpath) if part
     )
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--format", "json", *args],
-        cwd=cwd,
-        check=False,
-        text=True,
-        capture_output=True,
-        env=subprocess_env,
-    )
+    return run_cli_subprocess(["--format", "json", *args], cwd=cwd, env=subprocess_env)
 
 
 def connected_project(root: Path, goal_id: str = "surface-goal") -> Path:

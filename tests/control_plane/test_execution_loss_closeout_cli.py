@@ -11,7 +11,7 @@ import pytest
 from loopx import rollout_event_log
 from loopx.agent_registry import registered_agent_ids_for_goal
 
-from canonical_authority_fixture import initialize_canonical_source_fixture, managed_module_sqlite_runtime
+from canonical_authority_fixture import initialize_canonical_source_fixture
 from codex_checkpoint_fixture import read_cli_policy_payload
 from loopx.entrypoint import main as cli_main
 from loopx.control_plane.coordination import local_authority
@@ -53,13 +53,7 @@ PEER = "replacement-worker"
 TURN = "original-prepared-turn"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite Effect runtime across this module."""
-    with managed_module_sqlite_runtime(
-        tmp_path_factory, "execution-loss-closeout-sqlite-runtime",
-    ) as runtime_tmp:
-        yield runtime_tmp
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _registered_agents(context):

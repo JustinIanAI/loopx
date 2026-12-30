@@ -1,14 +1,13 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
 from loopx.presets import PRESET_IDS
+from tests.cli_subprocess_fixture import isolated_cli_env, run_cli_subprocess
 
 
 def _run_cli(
@@ -16,20 +15,14 @@ def _run_cli(
     *,
     tmp_path: Path,
 ) -> subprocess.CompletedProcess[str]:
-    env = os.environ.copy()
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env["HOME"] = str(home)
-    env.pop("LOOPX_REGISTRY", None)
     cwd = tmp_path / "cwd"
     cwd.mkdir(exist_ok=True)
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
+    return run_cli_subprocess(
+        args,
         cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        env=isolated_cli_env(home, unset=("LOOPX_REGISTRY",)),
     )
 
 

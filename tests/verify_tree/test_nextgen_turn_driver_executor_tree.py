@@ -40,12 +40,12 @@ assertions so the exact suite can run unchanged against a next-gen rewrite
 from __future__ import annotations
 
 from contextlib import contextmanager
+from functools import partial
 from hashlib import sha256
 import http.client
 import json
 import os
 from pathlib import Path
-import shlex
 import socket
 import subprocess
 import sys
@@ -54,61 +54,30 @@ from typing import Any
 
 import pytest
 
+from tests.cli_subprocess_fixture import (
+    cli_executable as _cli_executable,
+    isolated_cli_env,
+    run_verify_tree_cli,
+)
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.entrypoint"]
-
-
-def _isolated_env(
-    home_dir: Path,
-    *,
-    extra: dict[str, str] | None = None,
-) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    # A checkout above the fixture must not turn a plain project into a Git workspace.
-    env["GIT_CEILING_DIRECTORIES"] = str(home_dir.parent.resolve())
-    env["USERPROFILE"] = str(home_dir)
-    env["LOOPX_USAGE_PING"] = "0"
-    for key in (
-        "LOOPX_REGISTRY",
-        "LOOPX_RUNTIME_ROOT",
-        "CODEX_HOME",
-        "LOOPX_CHAT_CODEX_HOME",
-        "CODEX_THREAD_ID",
-        "CODEX_ROLLOUT_TRACE_ROOT",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "TRAECLI_THREAD_ID",
-        "LOOPX_TURN_KEY",
-        "LOOPX_TURN_KEY_ID",
-    ):
-        env.pop(key, None)
-    if extra:
-        env.update(extra)
-    return env
-
-
-def _run_cli(
-    *args: str,
-    cwd: Path,
-    home_dir: Path,
-    extra_env: dict[str, str] | None = None,
-    timeout: int = 60,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*_cli_executable(), *args],
-        cwd=cwd,
-        env=_isolated_env(home_dir, extra=extra_env),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-    )
+_UNSET_ENV = (
+    "CODEX_HOME",
+    "LOOPX_CHAT_CODEX_HOME",
+    "LOOPX_TURN_KEY",
+    "LOOPX_TURN_KEY_ID",
+)
+_isolated_env = partial(
+    isolated_cli_env,
+    unset=_UNSET_ENV,
+    set_git_ceiling=True,
+    clear_verify_tree_vars=True,
+)
+_run_cli = partial(
+    run_verify_tree_cli,
+    unset=_UNSET_ENV,
+    set_git_ceiling=True,
+    timeout=60,
+)
 
 
 def _run_json(

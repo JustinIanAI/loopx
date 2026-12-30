@@ -11,23 +11,15 @@ from typing import Any
 import pytest
 from canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 from loopx.cli import main as loopx_cli_main
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
-from loopx.control_plane.effect_runtime import close_stale_cleanup_sweeps
 from loopx.control_plane.todos.markdown import render_todo_markdown
 
 REPO = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="canonical-claim-exec-proof-"):
-        try:
-            yield
-        finally:
-            close_stale_cleanup_sweeps()
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _invoke_loopx_cli(

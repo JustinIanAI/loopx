@@ -11,13 +11,9 @@ from test_native_steward_private import steward  # noqa: F401
 from test_manager_context_roundtrip import flow  # noqa: F401
 from loopx.capabilities.native_chat.conversation_bindings import ChatConversationBindings
 from loopx.extensions.lark.conversation_identity import identity_ref
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="chat-conv-bind-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("fault", ["revoked", "reservation-crash"])

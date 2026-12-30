@@ -14,6 +14,7 @@ from loopx.control_plane.todos.active_state_todo_parser import parse_todo_source
 from loopx.control_plane.todos.markdown import render_todo_markdown
 from loopx.todos import list_goal_todos
 from tests.control_plane.test_todo_list_agent_lane_projection import AGENT_ID, GOAL_ID, _write_fixture
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -35,11 +36,13 @@ def expand_references(value, root):
 
 
 def cli(registry, runtime, flags, output_format="json"):
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--registry", str(registry),
-         "--runtime-root", str(runtime), "--format", output_format,
-         "todo", "list", "--goal-id", GOAL_ID, *flags],
-        cwd=REPO, capture_output=True, text=True, timeout=60,
+    result = run_cli_subprocess(
+        [
+            "--registry", str(registry), "--runtime-root", str(runtime),
+            "--format", output_format, "todo", "list", "--goal-id", GOAL_ID, *flags,
+        ],
+        cwd=REPO,
+        timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     return json.loads(result.stdout) if output_format == "json" else result.stdout

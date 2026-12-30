@@ -7,18 +7,13 @@ import pytest
 
 from test_native_steward_managed_mode import original, storage
 from test_native_steward_private import steward as steward_fixture, finish
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from loopx.capabilities.native_chat.steward_monitor import StewardMonitor, pump_steward_monitors
 from loopx.chat.loopx_mode import DelegationWakeService
 
 steward = steward_fixture
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "native-steward-monitor-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def local_watch(steward, tmp_path, monkeypatch, provider="sqlite"):

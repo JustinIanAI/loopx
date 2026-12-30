@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import subprocess
 from hashlib import sha256
@@ -11,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
-from loopx.cli import main
 from loopx.control_plane.turn_driver import executor
 from loopx.control_plane.turn_driver.driver import captured_todo_text_sha256
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from tests.test_loopx_turn_driver import (
     _completion_host_and_validation_scripts,
     _turn_journal,
@@ -242,10 +242,10 @@ def _assert_recovered_completion(runtime: Path, registry: Path, original_journal
 
 
 def _cli(prefix: list[str], *args: str) -> tuple[int, dict]:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        code = main([*prefix, *args])
-    return code, json.loads(output.getvalue())
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        [*prefix, *args], module="cli"
+    )
+    return code, json.loads(stdout)
 
 
 def _todo(prefix: list[str], todo_id: str = "todo_fixture0001") -> dict:

@@ -1,8 +1,6 @@
 """A second, executable provider exercises the public protocol without importing OpenViking."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
-import io
 import json
 from pathlib import Path
 import sys
@@ -12,10 +10,12 @@ import pytest
 
 from loopx.capabilities.turn_memory import hooks
 from loopx.capabilities.turn_memory.contract import configured_binding, turn_memory_machine_configuration_namespace
-from loopx.cli_runtime import main
 from loopx.control_plane.effect_runtime import effect_runtime_request_scope
 from loopx.extensions.runtime_lifecycle import disable_extension, install_extension
 from loopx.extensions.runtime_state import default_extension_state_file
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -106,11 +106,12 @@ def _events(log):
 
 
 def _cli(root, registry, *args, code=0):
-    output = io.StringIO()
-    with redirect_stdout(output):
-        rc = main(["--format", "json", "--registry", str(registry), "--runtime-root", str(root), *args])
-    assert rc == code, output.getvalue()
-    return json.loads(output.getvalue())
+    rc, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        ["--format", "json", "--registry", str(registry), "--runtime-root", str(root), *args],
+        module="cli",
+    )
+    assert rc == code, stdout
+    return json.loads(stdout)
 
 
 def test_local_consent_is_exact_and_not_a_dashboard_write(tmp_path):

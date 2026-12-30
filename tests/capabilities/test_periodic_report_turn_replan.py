@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import contextlib
 import importlib
-import io
 import json
 from pathlib import Path
 import sys
@@ -15,10 +13,9 @@ from loopx.capabilities.periodic_report.pending_intent import pending_periodic_r
 from loopx.capabilities.periodic_report.post_writeback_hook import (
     evaluate_periodic_report_trigger_evaluation_intent,
 )
-from loopx.cli import main as cli_main
 from loopx.control_plane.coordination.local_authority import read_canonical_todos_if_promoted
 from tests.control_plane.canonical_authority_fixture import (
-    managed_module_sqlite_runtime,
+    invoke_loopx_entrypoint_inprocess,
 )
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from tests.test_loopx_turn_driver import _write_live_fixture
@@ -29,18 +26,13 @@ AGENT_ID = "codex-fixture"
 
 
 def _cli(args: list[str]) -> dict:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        status = cli_main(args)
-    result = read_cli_policy_payload(output.getvalue(), returncode=status)
+    status, stdout, _stderr = invoke_loopx_entrypoint_inprocess(args, module="cli")
+    result = read_cli_policy_payload(stdout, returncode=status)
     assert status == 0, result
     return result
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "periodic-rpt-rep-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str):

@@ -1,8 +1,6 @@
 """Semantic delegation, two review rounds and recovery over the real CLI/store."""
 
-from contextlib import redirect_stderr, redirect_stdout
 import hashlib
-import io
 import json
 import os
 import subprocess
@@ -11,7 +9,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from loopx.cli import main as cli_main
+from tests.cli_subprocess_fixture import run_cli_subprocess
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 
 from loopx.capabilities.manager_context import (
     POLICY_SCHEMA,
@@ -206,37 +207,14 @@ def cli(root, registry, agent, action, *args, ok=True, via_subprocess=False):
         *(str(arg) for arg in args),
     ]
     if via_subprocess:
-        proc = subprocess.run(
-            [sys.executable, "-m", "loopx.cli", *argv],
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            timeout=30,
-            cwd=registry.parent,
+        proc = run_cli_subprocess(argv, cwd=registry.parent, timeout=30)
+        code, stdout, stderr = proc.returncode, proc.stdout, proc.stderr
+    else:
+        code, stdout, stderr = invoke_loopx_entrypoint_inprocess(
+            argv, cwd=registry.parent, module="cli"
         )
-        result = json.loads(proc.stdout)
-        assert proc.returncode == (0 if ok else 1), (proc.stdout, proc.stderr)
-        return result
-    stdout_buf = io.StringIO()
-    stderr_buf = io.StringIO()
-    prev_cwd = os.getcwd()
-    try:
-        os.chdir(registry.parent)
-        with redirect_stdout(stdout_buf), redirect_stderr(stderr_buf):
-            try:
-                code = cli_main(argv)
-            except SystemExit as exc:
-                if exc.code is None:
-                    code = 0
-                elif isinstance(exc.code, int):
-                    code = exc.code
-                else:
-                    stderr_buf.write(str(exc.code))
-                    code = 1
-    finally:
-        os.chdir(prev_cwd)
-    result = json.loads(stdout_buf.getvalue())
-    assert code == (0 if ok else 1), (stdout_buf.getvalue(), stderr_buf.getvalue())
+    result = json.loads(stdout)
+    assert code == (0 if ok else 1), (stdout, stderr)
     return result
 
 

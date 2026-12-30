@@ -10,7 +10,7 @@ import time
 
 import test_quota_settlement_cli as cli
 from canonical_authority_fixture import (
-    advance_canonical_fixture_authority, isolate_sqlite_runtime, read_fixture_todos,
+    advance_canonical_fixture_authority, read_fixture_todos,
 )
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 
@@ -20,25 +20,9 @@ from loopx.control_plane.effect_runtime import (
     effect_runtime_result,
 )
 from loopx.entrypoint import main as loopx_cli_main
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    sqlite_runtime_tmp = tmp_path_factory.mktemp("research-checkpoint-sqlite-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(sqlite_runtime_tmp, mp)
-    mp.setenv("LOOPX_USAGE_PING", "0")
-    try:
-        yield sqlite_runtime_tmp
-    finally:
-        captured = capture_disposable_effect_runtimes(sqlite_runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(sqlite_runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli_inprocess(

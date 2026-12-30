@@ -36,6 +36,7 @@ from loopx.hosts.kiro_cli.mcp_server import CONFIG, goal_context
 from loopx.slash_command_install import install_slash_commands
 from loopx.status import parse_active_state_todos
 from loopx.todos import add_goal_todo
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 
 GOAL_ID = "kiro-mcp-fixture"
 AGENT_ID = "kiro-worker"
@@ -172,13 +173,10 @@ def test_unbound_or_ambiguous_sessions_fail_closed(
 
 
 def _run_cli(registry: Path, *args: str) -> tuple[int, dict[str, object]]:
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--registry", str(registry), "--format", "json", *args],
-        check=False,
-        capture_output=True,
-        text=True,
+    return run_json_cli_subprocess(
+        ["--registry", str(registry), "--format", "json", *args],
+        cwd=Path.cwd(),
     )
-    return result.returncode, json.loads(result.stdout)
 
 
 def test_completion_through_the_kiro_server_settles_once_under_its_profile(

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
@@ -14,22 +13,14 @@ from loopx.capabilities.decision_context.turn_start_hook import (
     extend_turn_start_dispatch,
     read_decision_context_turn_context,
 )
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "decision-ctx-hook-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_cli_subprocess(args, cwd=Path.cwd())
 
 
 def _setup_goal_fixture(

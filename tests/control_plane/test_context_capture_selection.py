@@ -17,7 +17,9 @@ from loopx.control_plane.turn_driver.decision_capture import capture_page_range
 
 # Use the same disposable runtime and guarded CLI entrypoint as quota settlement.
 # The host-budget test and the portable VerifyTree still launch fresh processes.
-from test_quota_settlement_cli import _module_sqlite_runtime as _module_sqlite_runtime, _run_cli
+from test_quota_settlement_cli import _run_cli
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("wrapped", [False, True])

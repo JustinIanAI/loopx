@@ -25,6 +25,7 @@ from loopx.control_plane.effect_runtime import (
 from loopx.state_backup import build_state_backup_plan, execute_state_backup_plan
 from tests.browser_backend_fixture import browser_environment, create_bare_python
 from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 @pytest.fixture
@@ -55,9 +56,12 @@ def cli(*args):
         environment["PYTHONUTF8"] = "0"
         # Keep captured CLI JSON decodable when the parent pytest uses UTF-8.
         environment["PYTHONIOENCODING"] = "utf-8"
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", "--format", "json", *map(str, args)],
-        env=environment, capture_output=True, text=True,
-        encoding="utf-8" if os.name == "nt" else None, timeout=60)
+    result = run_cli_subprocess(
+        ["--format", "json", *map(str, args)],
+        cwd=Path.cwd(),
+        env=environment,
+        timeout=60,
+    )
     return result.returncode, json.loads(result.stdout)
 
 

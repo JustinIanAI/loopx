@@ -8,7 +8,6 @@ from typing import Any
 
 import pytest
 
-from tests.control_plane.test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
 from loopx.control_plane.goals.goal_vision_policy import (
     DEFAULT_EFFECTIVE_TURN_REPLAN_THRESHOLD,
 )
@@ -33,6 +32,8 @@ from tests.control_plane.test_quota_settlement_cli import (
     _run_cli,
     _write_fixture,
 )
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_record(

@@ -1,7 +1,6 @@
 """One machine opt-in reaches existing native callers without new authority."""
 from __future__ import annotations
 
-import contextlib
 from contextlib import redirect_stdout
 import hashlib
 import io
@@ -19,61 +18,10 @@ from loopx.capabilities.machine_configuration.context_delivery import (
 from loopx.control_plane.turn_driver.decision_capture import read_context_read_reference
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID, GOAL_ID, TODO_ID, _heartbeat_receipt_count, _initialize_fixture_authority,
-    _spend_run_count, _write_fixture,
+    _run_cli, _spend_run_count, _write_fixture,
 )
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
-
-
-def _invoke_loopx_entrypoint(argv: list[str], *, cwd: Path | None = None) -> tuple[int, str, str]:
-    from loopx.entrypoint import main as entrypoint_main
-
-    stdout_buf = io.StringIO()
-    stderr_buf = io.StringIO()
-    previous_cwd = Path.cwd() if cwd is not None else None
-    try:
-        if cwd is not None:
-            os.chdir(cwd)
-        with contextlib.redirect_stdout(stdout_buf), contextlib.redirect_stderr(stderr_buf):
-            try:
-                exit_code = entrypoint_main(argv)
-            except SystemExit as exc:
-                code = exc.code
-                if code is None:
-                    exit_code = 0
-                elif isinstance(code, int):
-                    exit_code = code
-                else:
-                    stderr_buf.write(str(code))
-                    exit_code = 1
-    finally:
-        if previous_cwd is not None:
-            os.chdir(previous_cwd)
-    return (int(exit_code) if isinstance(exit_code, int) else 0), stdout_buf.getvalue(), stderr_buf.getvalue()
-
-
-def _run_cli(
-    registry_path: Path,
-    runtime: Path,
-    *args: str,
-    cwd: Path | None = None,
-    raw_guard: bool = True,
-    via_subprocess: bool = False,
-) -> tuple[int, dict]:
-    if via_subprocess:
-        from tests.control_plane import test_quota_settlement_cli as quota_cli
-
-        kwargs = {"raw_guard": raw_guard}
-        if cwd is not None:
-            kwargs["cwd"] = cwd
-        return quota_cli._run_cli(registry_path, runtime, *args, **kwargs)
-    if raw_guard and args[:2] == ("quota", "should-run") and "--context-delivery" not in args:
-        args = (*args, "--context-delivery", "off")
-    code, stdout, _stderr = _invoke_loopx_entrypoint(
-        ["--registry", str(registry_path), "--runtime-root", str(runtime), "--format", "json", *args],
-        cwd=cwd,
-    )
-    return code, json.loads(stdout)
 
 
 @pytest.mark.parametrize("unsafe", [None, "symlink", "public"])

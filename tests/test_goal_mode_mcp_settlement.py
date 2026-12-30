@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -19,6 +18,7 @@ from loopx.control_plane.coordination.goal_storage_initialization import (
 from loopx.goal_mode_mcp import GoalModeMCPConfig, GoalModeMCPControlPlane
 from loopx.status import parse_active_state_todos
 from loopx.todos import add_goal_todo
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 
 
 GOAL_ID = "mcp-settlement-fixture"
@@ -240,22 +240,10 @@ def _write_fixture(tmp_path: Path) -> tuple[Path, Path]:
 
 
 def _run_cli(registry: Path, *args: str) -> tuple[int, dict[str, object]]:
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "loopx.cli",
-            "--registry",
-            str(registry),
-            "--format",
-            "json",
-            *args,
-        ],
-        check=False,
-        capture_output=True,
-        text=True,
+    return run_json_cli_subprocess(
+        ["--registry", str(registry), "--format", "json", *args],
+        cwd=Path.cwd(),
     )
-    return result.returncode, json.loads(result.stdout)
 
 
 def _control(registry: Path) -> GoalModeMCPControlPlane:

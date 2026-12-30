@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -18,10 +16,9 @@ from loopx.capabilities.periodic_report.pending_intent import (
 from loopx.capabilities.periodic_report.post_writeback_hook import (
     evaluate_periodic_report_trigger_evaluation_intent,
 )
-from loopx.cli import main as cli_main
 from loopx.cli_commands import project_lifecycle_refresh_state, turn_post_writeback
 from tests.control_plane.canonical_authority_fixture import (
-    managed_module_sqlite_runtime,
+    invoke_loopx_entrypoint_inprocess,
 )
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from tests.test_loopx_turn_driver import (
@@ -35,17 +32,12 @@ GOAL_ID = "loopx-turn-fixture"
 AGENT_ID = "codex-fixture"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "periodic-report-turn-writeback"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli(args: list[str]) -> dict[str, object]:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        exit_code = cli_main(args)
-    payload = read_cli_policy_payload(output.getvalue(), returncode=exit_code)
+    exit_code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(args, module="cli")
+    payload = read_cli_policy_payload(stdout, returncode=exit_code)
     assert exit_code == 0, payload
     return payload
 

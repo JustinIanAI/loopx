@@ -24,13 +24,9 @@ from loopx.control_plane.turn_driver.managed_step import (
     LOOPX_TURN_MANAGED_STEP_SCHEMA_VERSION,
     decide_managed_step,
 )
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="loopx-turn-managed-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 GOAL_ID = "goal-managed-step"
 AGENT_ID = "agent-managed-step"

@@ -13,14 +13,10 @@ from types import SimpleNamespace
 import pytest
 
 from benchmark.runtime.research_probe import run_probe
-from canonical_authority_fixture import managed_module_sqlite_runtime
 import test_quota_settlement_cli as fixture
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="research-exec-loop-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def probe(tmp_path, monkeypatch, *, source=None, **options):

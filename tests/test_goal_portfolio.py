@@ -14,13 +14,9 @@ from loopx.control_plane.runtime.run_context_retention import (
     goal_semantic_history_from_runs,
 )
 from loopx.status import compact_run
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="goal-portfolio-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 NOW = datetime(2026, 9, 10, 6, tzinfo=timezone.utc)
 

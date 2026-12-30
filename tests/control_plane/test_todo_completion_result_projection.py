@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -24,6 +23,7 @@ from loopx.control_plane.todos.provider_projection import (
 from loopx.control_plane.testing.canary_harness import write_fixture_registry
 from loopx.global_registry import sync_project_registry_to_global
 from loopx.rollout_event_log import rollout_event_log_path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -53,11 +53,8 @@ def _cli(
     env.setdefault("LOOPX_USAGE_PING", "0")
     if provider == "sqlite":
         env["NODE_OPTIONS"] = f"{env.get('NODE_OPTIONS', '')} --experimental-sqlite".strip()
-    process = subprocess.run(
+    process = run_cli_subprocess(
         [
-            sys.executable,
-            "-m",
-            "loopx.cli",
             "--registry",
             str(registry),
             *(("--runtime-root", str(runtime)) if runtime is not None else ()),
@@ -65,10 +62,7 @@ def _cli(
             *arguments,
         ],
         cwd=project_root,
-        capture_output=True,
-        text=True,
         timeout=60,
-        check=False,
         env=env,
     )
     return process.returncode, process.stdout if markdown else json.loads(process.stdout)

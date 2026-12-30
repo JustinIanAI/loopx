@@ -39,16 +39,12 @@ from loopx.extensions.lark.blocker_digest_delivery import (
 )
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 
 _SESSION_ID = "a1b2c3d4e5f60718293a4b5c6d7e8f90"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "blocker-digest-deliv-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _setup_blocker_digest_goal(

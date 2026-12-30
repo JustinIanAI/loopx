@@ -21,6 +21,8 @@ from loopx.control_plane.collaboration.peers import read_inbox, request
 from loopx.control_plane.content_digest import BARE_SHA256_PATTERN
 from loopx.control_plane.goals.activation import GoalActivationState, build_goal_activation
 from scripts.convert_peer_mailbox import convert
+from pathlib import Path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
@@ -117,11 +119,14 @@ def corrupt_pending_entry(root, path, body):
 
 
 def cli(root, registry, action="read", *args, agent="receiver", goal="delivery", ok=True):
-    result = subprocess.run([
-        sys.executable, "-m", "loopx.cli",
-        "--runtime-root", str(root), "--registry", str(registry),
-        "manager-inbox", action, "--goal-id", goal, "--agent-id", agent, *args,
-    ], capture_output=True, text=True, timeout=30)
+    result = run_cli_subprocess(
+        [
+            "--runtime-root", str(root), "--registry", str(registry),
+            "manager-inbox", action, "--goal-id", goal, "--agent-id", agent, *args,
+        ],
+        cwd=Path.cwd(),
+        timeout=30,
+    )
     assert result.returncode == (0 if ok else 1), (result.stdout, result.stderr)
     return json.loads(result.stdout)
 

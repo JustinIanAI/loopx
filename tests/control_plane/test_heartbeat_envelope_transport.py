@@ -15,7 +15,6 @@ import pytest
 from benchmark.runtime.codex import Execution
 from benchmark.runtime.worker import heartbeat_body
 from loopx.heartbeat_prompt import build_heartbeat_prompt
-from tests.control_plane.test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
 from tests.control_plane.cli_output_fixture import stable_budget_fixture_root
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID, GOAL_ID, TODO_ID, TURN_ID, ALTERNATIVE_TODO_ID, REPO_ROOT,
@@ -23,6 +22,8 @@ from tests.control_plane.test_quota_settlement_cli import (
     _initialize_fixture_authority,
     _run_generated_cli, _heartbeat_receipt_count, _spend_run_count,
 )
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def assert_explicit_off_keeps_legacy_prompt(original, disabled):

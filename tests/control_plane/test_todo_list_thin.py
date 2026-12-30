@@ -20,6 +20,7 @@ from loopx.control_plane.todos.contract import encode_metadata_value
 from loopx.control_plane.todos.goal_todo_projection import project_todo_read
 from loopx.control_plane.todos.markdown import render_todo_markdown
 from loopx.todos import list_goal_todos
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 GOAL_ID = "todo-list-thin-goal"
 AGENT_ID = "codex-thin-output"
@@ -277,24 +278,10 @@ def _run_cli(
     *extra: str,
     output_format: str = "json",
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "loopx.cli",
-            "--format",
-            output_format,
-            "todo",
-            "list",
-            "--goal-id",
-            GOAL_ID,
-            *extra,
-        ],
+    return run_cli_subprocess(
+        ["--format", output_format, "todo", "list", "--goal-id", GOAL_ID, *extra],
         cwd=REPO_ROOT,
         env={**os.environ, "LOOPX_REGISTRY": str(registry_path)},
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
 

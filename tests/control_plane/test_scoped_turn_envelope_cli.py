@@ -14,31 +14,16 @@ import sys
 
 import pytest
 
-from canonical_authority_fixture import initialize_canonical_authority, isolate_sqlite_runtime
+from canonical_authority_fixture import initialize_canonical_authority
 from loopx.configure_goal import configure_goal
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.testing.canary_harness import write_fixture_registry
 from loopx.control_plane.todos.machine_section_projection import render_canonical_todo_sections
 from loopx.control_plane.turn_driver.codex_context import codex_context_hook
 from loopx.control_plane.turn_driver.decision_capture import read_context_read_reference
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    """Share one disposable SQLite/Effect runtime across this module and tear it down cleanly."""
-    runtime_tmp = tmp_path_factory.mktemp("scoped-turn-envelope-cli-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(runtime_tmp, mp)
-    try:
-        yield
-    finally:
-        captured = capture_disposable_effect_runtimes(runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli_inprocess(

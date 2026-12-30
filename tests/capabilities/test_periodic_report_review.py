@@ -10,7 +10,6 @@ import pytest
 
 from tests.control_plane.canonical_authority_fixture import (
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 from tests.capabilities.test_periodic_report_bindings import _document
 from loopx.capabilities.periodic_report.bindings import build_periodic_report_generation_bundle
@@ -21,10 +20,7 @@ from loopx.presentation.renderers.periodic_report_html import render_periodic_re
 from loopx.presentation.renderers.periodic_report_markdown import render_periodic_report_markdown
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="periodic-rep-rev-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def review_bundle(title="研究材料：结论、变化与待判断事项"):

@@ -21,7 +21,6 @@ from loopx.control_plane.collaboration.peers import read_inbox
 from tests.control_plane.canonical_authority_fixture import (
     empty_todo_display,
     initialize_canonical_source_fixture,
-    managed_module_sqlite_runtime,
 )
 
 
@@ -133,10 +132,7 @@ def test_stop_during_native_start_binds_current_turn_without_borrowing_previous_
         controller.close()
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "chat-proj-coord-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.fixture(params=["file", "sqlite"])

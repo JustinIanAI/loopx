@@ -26,7 +26,6 @@ from tests.control_plane.test_quota_settlement_cli import (
     _spend_run_count,
     ALTERNATIVE_TODO_ID,
 )
-from tests.control_plane.test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
 from loopx.control_plane.work_items.replan_history_codec import (
     effective_turn_cadence_context,
 )
@@ -34,6 +33,8 @@ from loopx.control_plane.work_items.replan_history_codec import project_replan_h
 from loopx.control_plane.work_items.semantic_replan_writeback import (
     qualify_replan_writeback,
 )
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 def test_refresh_and_spend_survive_an_unrelated_invalid_review_receipt(tmp_path, monkeypatch):
     provider = "sqlite"

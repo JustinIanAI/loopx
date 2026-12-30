@@ -5,17 +5,20 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
 from loopx.cli_commands.registry_authority_metadata import update_authority_source
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 def cli(path: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run([sys.executable, '-m', 'loopx.cli', '--registry', str(path),
-                           '--format', 'json', *args], capture_output=True, text=True, timeout=45,
-                          env={**os.environ, 'LOOPX_USAGE_PING': '0'})
+    return run_cli_subprocess(
+        ["--registry", str(path), "--format", "json", *args],
+        cwd=Path.cwd(),
+        timeout=45,
+        env={**os.environ, "LOOPX_USAGE_PING": "0"},
+    )
 
 
 @pytest.fixture

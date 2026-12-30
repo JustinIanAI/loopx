@@ -1,6 +1,5 @@
 from canonical_authority_fixture import (
     assert_todo_read_unchanged,
-    managed_module_sqlite_runtime,
     read_fixture_todos,
 )
 from contextlib import redirect_stderr, redirect_stdout
@@ -36,11 +35,7 @@ from loopx.capabilities.explore.result_log import (
 REPO = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "explore-result-writeback"):
-        yield
-    close_stale_cleanup_sweeps()
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _invoke_loopx_cli(
