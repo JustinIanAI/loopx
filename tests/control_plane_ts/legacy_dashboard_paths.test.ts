@@ -14,7 +14,7 @@ import {
 
 const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-test("legacyDashboardRelpath prefers deprecated/dashboard when both manifests exist", t => {
+test("legacyDashboardRelpath resolves deprecated/dashboard", t => {
   const dir = mkdtempSync(join(tmpdir(), "loopx-legacy-dashboard-paths-"));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
 
@@ -25,16 +25,6 @@ test("legacyDashboardRelpath prefers deprecated/dashboard when both manifests ex
 
   assert.equal(legacyDashboardRelpath(dir), "deprecated/dashboard");
   assert.equal(legacyDashboardPath(dir, "package.json"), join(dir, "deprecated/dashboard", "package.json"));
-});
-
-test("legacyDashboardRelpath falls back to apps/presentation/dashboard before relocation", t => {
-  const dir = mkdtempSync(join(tmpdir(), "loopx-legacy-dashboard-paths-"));
-  t.after(() => rmSync(dir, {recursive: true, force: true}));
-
-  mkdirSync(join(dir, "apps/presentation/dashboard"), {recursive: true});
-  writeFileSync(join(dir, "apps/presentation/dashboard/package.json"), '{"name":"loopx-dashboard"}\n', "utf8");
-
-  assert.equal(legacyDashboardRelpath(dir), "apps/presentation/dashboard");
 });
 
 test("legacyDashboardPath locates package.json in the active checkout", () => {
@@ -55,7 +45,7 @@ test("importLegacyDashboardModule re-anchors relocated depth-3 loopx imports to 
     'export const sharedIdentity = {source: "shared"};\nexport function parseMarker(value: string): string { return value.trim(); }\n',
     "utf8",
   );
-  // 6 parent hops assume apps/presentation/dashboard (depth 3); under deprecated/dashboard
+  // 6 parent hops assume the pre-relocation depth 3; under deprecated/dashboard
   // (depth 2) they overshoot the temp repo root unless re-anchored to `dir`.
   writeFileSync(
     join(featureDir, "research-record-search.ts"),

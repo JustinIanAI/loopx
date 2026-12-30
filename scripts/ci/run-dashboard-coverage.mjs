@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 /**
- * Compile and measure legacy Dashboard unit coverage across both original
- * (`apps/presentation/dashboard`) and relocated (`deprecated/dashboard`) layouts.
+ * Compile and measure legacy Dashboard unit coverage under `deprecated/dashboard`.
  */
 
 import { spawnSync } from "node:child_process";

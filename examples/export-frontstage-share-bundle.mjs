@@ -63,7 +63,7 @@ function printHelp() {
 
 --restore-case-pages reapplies catalog pages after MkDocs cleans its output directory.
 
-Builds the public homepage and apps/presentation/dashboard into a public-safe static
+Builds the public homepage and deprecated/dashboard into a public-safe static
 bundle, writes a sanitized goal_channel_projection_v0 status fixture, and creates
 /frontstage/index.html for direct static hosting.
 

@@ -14,18 +14,12 @@ if str(REPO_ROOT / "examples") not in sys.path:
 from legacy_dashboard_paths import legacy_dashboard_dir, legacy_dashboard_relpath  # noqa: E402
 
 
-def test_python_legacy_dashboard_paths_prefers_deprecated_then_legacy(tmp_path: Path) -> None:
-    # Default fallback when neither exists
-    assert legacy_dashboard_relpath(tmp_path) == "apps/presentation/dashboard"
-    assert legacy_dashboard_dir(tmp_path) == tmp_path / "apps/presentation/dashboard"
+def test_python_legacy_dashboard_paths_resolves_deprecated_dashboard(tmp_path: Path) -> None:
+    # Default path when absent is deprecated/dashboard
+    assert legacy_dashboard_relpath(tmp_path) == "deprecated/dashboard"
+    assert legacy_dashboard_dir(tmp_path) == tmp_path / "deprecated/dashboard"
 
-    # Active legacy path when only apps/presentation/dashboard exists
-    legacy = tmp_path / "apps/presentation/dashboard"
-    legacy.mkdir(parents=True)
-    (legacy / "package.json").write_text("{}", encoding="utf-8")
-    assert legacy_dashboard_relpath(tmp_path) == "apps/presentation/dashboard"
-
-    # Precedence shifts once deprecated/dashboard carries package.json
+    # Resolves deprecated/dashboard once manifest is present
     deprecated = tmp_path / "deprecated/dashboard"
     deprecated.mkdir(parents=True)
     (deprecated / "package.json").write_text("{}", encoding="utf-8")
@@ -33,7 +27,7 @@ def test_python_legacy_dashboard_paths_prefers_deprecated_then_legacy(tmp_path: 
     assert legacy_dashboard_dir(tmp_path) == deprecated
 
 
-def test_mjs_legacy_dashboard_paths_matches_python_precedence(tmp_path: Path) -> None:
+def test_mjs_legacy_dashboard_paths_matches_python_resolution(tmp_path: Path) -> None:
     helper = (REPO_ROOT / "examples/legacy-dashboard-paths.mjs").as_uri()
     script = (
         f'import {{ legacyDashboardRelpath, legacyDashboardPath }} from "{helper}";'
@@ -45,12 +39,7 @@ def test_mjs_legacy_dashboard_paths_matches_python_precedence(tmp_path: Path) ->
         out = subprocess.check_output(["node", "--input-type=module", "-e", script], text=True)
         return json.loads(out)
 
-    assert _run()["rel"] == "apps/presentation/dashboard"
-
-    legacy = tmp_path / "apps/presentation/dashboard"
-    legacy.mkdir(parents=True)
-    (legacy / "package.json").write_text("{}", encoding="utf-8")
-    assert _run()["rel"] == "apps/presentation/dashboard"
+    assert _run()["rel"] == "deprecated/dashboard"
 
     deprecated = tmp_path / "deprecated/dashboard"
     deprecated.mkdir(parents=True)
@@ -77,16 +66,7 @@ def test_peer_hard_cut_boundary_smoke_resolves_legacy_dashboard_targets(tmp_path
     # Absent retired dashboard directory omits only legacy dashboard targets.
     assert module.legacy_dashboard_scan_targets(tmp_path) == ((), ())
 
-    # Original layout is scanned when only apps/presentation/dashboard exists.
-    legacy = tmp_path / "apps/presentation/dashboard"
-    legacy.mkdir(parents=True)
-    (legacy / "package.json").write_text("{}", encoding="utf-8")
-    assert module.legacy_dashboard_scan_targets(tmp_path) == (
-        (legacy / "src", legacy / "smoke"),
-        (legacy / "README.md",),
-    )
-
-    # Relocated deprecated/dashboard takes precedence once present.
+    # Relocated deprecated/dashboard is scanned once present.
     deprecated = tmp_path / "deprecated/dashboard"
     deprecated.mkdir(parents=True)
     (deprecated / "package.json").write_text("{}", encoding="utf-8")

@@ -20,7 +20,6 @@ isolate_sqlite_runtime = importlib.import_module("canonical_authority_fixture").
 
 LEGACY_DASHBOARD_CANDIDATES: tuple[str, ...] = (
     "deprecated/dashboard",
-    "apps/presentation/dashboard",
 )
 
 
@@ -31,7 +30,7 @@ def _legacy_dashboard_dir(repo_root: Path = ROOT) -> Path:
     for candidate in LEGACY_DASHBOARD_CANDIDATES:
         if (repo_root / candidate).is_dir():
             return repo_root / candidate
-    return repo_root / LEGACY_DASHBOARD_CANDIDATES[-1]
+    return repo_root / LEGACY_DASHBOARD_CANDIDATES[0]
 
 
 # The second run starts the Goal with a picture, the way the composer sends one.

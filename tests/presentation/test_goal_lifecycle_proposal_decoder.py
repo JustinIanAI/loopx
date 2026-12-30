@@ -78,7 +78,7 @@ def test_real_lifecycle_previews_and_readback_decode(tmp_path):
         bundle = Path(directory)
         # Re-anchor depth-dependent `../../../.../(loopx|examples)/...` imports from
         # inside the dashboard tree so Vite SSR resolves the enclosing repo root
-        # identically under both `apps/presentation/dashboard` and `deprecated/dashboard`.
+        # under `deprecated/dashboard`.
         ssr_config = bundle / "vite.ssr.config.mjs"
         ssr_config.write_text(
             "import fs from 'node:fs';\n"

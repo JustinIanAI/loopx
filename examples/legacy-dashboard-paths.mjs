@@ -3,7 +3,6 @@ import { resolve } from "node:path";
 
 export const LEGACY_DASHBOARD_CANDIDATES = [
   "deprecated/dashboard",
-  "apps/presentation/dashboard",
 ];
 
 export function legacyDashboardRelpath(repoRoot) {
@@ -13,7 +12,7 @@ export function legacyDashboardRelpath(repoRoot) {
   for (const candidate of LEGACY_DASHBOARD_CANDIDATES) {
     if (existsSync(resolve(repoRoot, candidate))) return candidate;
   }
-  return LEGACY_DASHBOARD_CANDIDATES[LEGACY_DASHBOARD_CANDIDATES.length - 1];
+  return LEGACY_DASHBOARD_CANDIDATES[0];
 }
 
 export function legacyDashboardDir(repoRoot) {

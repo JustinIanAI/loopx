@@ -5,7 +5,6 @@ on:
     paths:
       - ".github/workflows/desktop-release-artifacts.yml"
       - "apps/desktop/loopx-control-plane/**"
-      - "apps/presentation/dashboard/**"
       - "deprecated/dashboard/**"
       - "examples/desktop-icon-alpha-smoke.py"
       - "examples/desktop-release-workflow-smoke.py"
@@ -93,16 +92,6 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: python3 scripts/desktop_macos_signing.py resolve-mode
 
-      - name: Resolve legacy dashboard directory
-        id: legacy-dashboard
-        shell: bash
-        run: |
-          if [ -f deprecated/dashboard/package.json ]; then
-            echo "dir=deprecated/dashboard" >> "$GITHUB_OUTPUT"
-          else
-            echo "dir=apps/presentation/dashboard" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Set up Node
         uses: actions/setup-node@v6
         with:
@@ -110,7 +99,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             apps/desktop/loopx-control-plane/package-lock.json
-            ${{ steps.legacy-dashboard.outputs.dir }}/package-lock.json
+            deprecated/dashboard/package-lock.json
 
       - name: Check out immutable preflight tooling
         if: github.event_name == 'workflow_dispatch' && inputs.publication_probe == true

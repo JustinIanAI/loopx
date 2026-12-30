@@ -37,8 +37,8 @@ class ImpactTests(unittest.TestCase):
 
     def test_presentation_and_docs_union(self):
         for status in ("A", "M", "D"):
-            for path in ("apps/presentation/dashboard/src/App.tsx", "loopx/web/chat/assets/chat.js",
-                         "apps/presentation/dashboard/public/icon.svg"):
+            for path in ("deprecated/dashboard/src/App.tsx", "loopx/web/chat/assets/chat.js",
+                         "deprecated/dashboard/public/icon.svg"):
                 self.assertEqual(candidate([Change(status, path), Change("M", "docs/design.md")])[0], "presentation")
 
     def test_root_readme_locales_are_documents(self):
@@ -63,7 +63,7 @@ class ImpactTests(unittest.TestCase):
         for path in ("apps/desktop/src/main.rs", "loopx/web/chat/backend.py", "loopx/web/chat/config.json"):
             with self.subTest(mixed_or_non_presentation=path):
                 self.assertNotEqual(candidate([Change("M", "loopx/web/chat/index.html"), Change("M", path)])[0], "presentation")
-        for path in ("apps/presentation/dashboard/package-lock.json", "apps/presentation/dashboard/vite.config.ts",
+        for path in ("deprecated/dashboard/package-lock.json", "deprecated/dashboard/vite.config.ts",
                      "apps/desktop/loopx-control-plane/src-tauri/Cargo.toml",
                      "examples/dsh-loopx-demo/package.json",
                      "packages/loopx-capability-benchmark-toolkit/pyproject.toml",
@@ -121,7 +121,7 @@ class ImpactTests(unittest.TestCase):
             tested_base = git("rev-parse", "HEAD")
             git("switch", "-qc", "topic")
             commit_file("loopx/cli.py", "# backend change")
-            commit_file("apps/presentation/dashboard/src/App.tsx", "// client change")
+            commit_file("deprecated/dashboard/src/App.tsx", "// client change")
             source = git("rev-parse", "HEAD")
             git("switch", "-q", "target")
             git("merge", "--no-ff", "--no-edit", source)
@@ -138,7 +138,7 @@ class ImpactTests(unittest.TestCase):
             self.assertEqual(packet["head_sha"], source)
             self.assertEqual(packet["checkout_sha"], tested)
             self.assertEqual({item["path"] for item in packet["changes"]},
-                             {"loopx/cli.py", "apps/presentation/dashboard/src/App.tsx"})
+                             {"loopx/cli.py", "deprecated/dashboard/src/App.tsx"})
             self.assertTrue(packet["backend_tests"])
             self.assertTrue(packet["frontend_tests"])
             self.assertFalse(packet["python_tests"])
@@ -401,25 +401,21 @@ class ImpactTests(unittest.TestCase):
         self.assertEqual(full_kind, "full")
         self.assertTrue(is_full_risk_path("deprecated/dashboard/package.json"))
         self.assertTrue(is_full_risk_path("deprecated/dashboard/repo-root-anchor.mjs"))
-        self.assertTrue(is_full_risk_path("apps/presentation/dashboard/repo-root-anchor.mjs"))
 
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "apps/presentation/dashboard").mkdir(parents=True)
-            (root / "apps/presentation/dashboard/package.json").write_text("{}", encoding="utf-8")
-            self.assertEqual(_resolve_project_relpath(root, "dashboard"), "apps/presentation/dashboard")
             (root / "deprecated/dashboard").mkdir(parents=True)
             (root / "deprecated/dashboard/package.json").write_text("{}", encoding="utf-8")
             self.assertEqual(_resolve_project_relpath(root, "dashboard"), "deprecated/dashboard")
 
-    def test_dashboard_dev_script_resolves_original_and_relocated_layouts(self) -> None:
+    def test_dashboard_dev_script_resolves_deprecated_dashboard_layout(self) -> None:
         if os.name == "nt" or shutil.which("bash") is None or shutil.which("node") is None or shutil.which("npm") is None:
             self.skipTest("POSIX bash, node, and npm required")
         repo_root = Path(__file__).resolve().parents[2]
         dev_script_src = repo_root / "scripts/dashboard-dev.sh"
         node_ver_src = repo_root / "loopx/control_plane/runtime/node_version.ts"
 
-        for layout in ("apps/presentation/dashboard", "deprecated/dashboard"):
+        for layout in ("deprecated/dashboard",):
             with self.subTest(layout=layout), tempfile.TemporaryDirectory() as tmp:
                 checkout = Path(tmp) / "checkout"
                 (checkout / "scripts").mkdir(parents=True)
