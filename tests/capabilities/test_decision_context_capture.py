@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -440,7 +440,7 @@ def test_profile_change_during_scan_rolls_back_progress(setup, change):
 
 
 def test_native_capture_late_growth_refuses_cursor_and_recovers(setup, monkeypatch, capsys):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from pathlib import Path
     from loopx.capabilities.decision_context import capture
 
@@ -449,7 +449,7 @@ def test_native_capture_late_growth_refuses_cursor_and_recovers(setup, monkeypat
     payload["source_provider_bindings"][0]["config"]["max_bytes"] = 16
     args["profile_path"].write_text(json.dumps(payload))
     profile_bytes = args["profile_path"].read_bytes()
-    observed = datetime(2100, 1, 1, tzinfo=timezone.utc)
+    observed = datetime(2100, 1, 1, tzinfo=UTC)
 
     class Clock(datetime):
         @classmethod

@@ -22,7 +22,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 from collections.abc import Mapping, Sequence
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -929,7 +929,7 @@ def _run_shard(
         "exit_code": result.returncode,
         "wall_seconds": wall_seconds,
         "completed_at_unix": completed_at_unix,
-        "completed_at": datetime.fromtimestamp(completed_at_unix, timezone.utc).isoformat(),
+        "completed_at": datetime.fromtimestamp(completed_at_unix, UTC).isoformat(),
         "cleanup": cleanup,
         "resumed": False,
         "operator_state_used": False,
@@ -1138,7 +1138,7 @@ def _qualify(parser: argparse.ArgumentParser, args: argparse.Namespace, output_d
             "schema_version": EXACT_RELEASE_CHECK_RECEIPT_SCHEMA_VERSION,
             "source": source, "status": "passed",
             "result_schema_version": EXPECTED_RESULT_SCHEMA_BY_QUALIFICATION["verify_tree"],
-            "result_digest": digest, "completed_at": datetime.now(timezone.utc).isoformat(),
+            "result_digest": digest, "completed_at": datetime.now(UTC).isoformat(),
             "summary": summary,
         }
         with tempfile.NamedTemporaryFile("w", dir=output_dir, delete=False, encoding="utf-8") as tmp:
@@ -1228,7 +1228,7 @@ def _qualify(parser: argparse.ArgumentParser, args: argparse.Namespace, output_d
         check_branch()
     if passed and store_durations and args.durations_out is not None:
         _merge_shard_durations(measurements, args.durations_out.expanduser().resolve(), seed=seed)
-    completed_at = datetime.now(timezone.utc).isoformat()
+    completed_at = datetime.now(UTC).isoformat()
     (output_dir / "pytest-summary.json").write_text(
         json.dumps(counts, indent=2) + "\n", encoding="utf-8"
     )

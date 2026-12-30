@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from typing import Any
 
 import pytest
@@ -48,7 +48,7 @@ def test_distinct_turn_keeps_counter_flat_when_old_spend_expires() -> None:
     before = goal_quota_with_spend_ledger(
         _goal(),
         before_runs,
-        now=datetime(2026, 1, 1, 0, 59, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 0, 59, tzinfo=UTC),
     )
 
     third = _spend("2026-01-01T01:01:00+00:00", "turn-3")
@@ -56,7 +56,7 @@ def test_distinct_turn_keeps_counter_flat_when_old_spend_expires() -> None:
     after = goal_quota_with_spend_ledger(
         _goal(),
         append_only_runs,
-        now=datetime(2026, 1, 1, 1, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 1, 1, tzinfo=UTC),
     )
 
     assert len(append_only_runs) == 3
@@ -78,12 +78,12 @@ def test_rolling_counter_can_decrease_without_replaying_or_voiding_a_spend() -> 
     before = goal_quota_with_spend_ledger(
         _goal(),
         append_only_runs,
-        now=datetime(2026, 1, 1, 0, 59, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 0, 59, tzinfo=UTC),
     )
     after = goal_quota_with_spend_ledger(
         _goal(),
         append_only_runs,
-        now=datetime(2026, 1, 1, 1, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 1, 1, tzinfo=UTC),
     )
 
     assert before["spent_slots"] == 2
@@ -115,12 +115,12 @@ def test_rolling_counter_isolated_by_exact_goal_instance() -> None:
     current = goal_quota_with_spend_ledger(
         {**_goal(), "goal_instance_id": goal_ref_b["goal_instance_id"]},
         [legacy, spend_a, spend_b],
-        now=datetime(2026, 1, 1, 0, 59, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 0, 59, tzinfo=UTC),
     )
     legacy_owner = goal_quota_with_spend_ledger(
         _goal(),
         [legacy, spend_a, spend_b],
-        now=datetime(2026, 1, 1, 0, 59, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 1, 0, 59, tzinfo=UTC),
     )
 
     assert current["spent_slots"] == 1
@@ -140,7 +140,7 @@ def test_unrepresentable_window_covers_all_history_without_crashing(
     ledger = goal_quota_with_spend_ledger(
         goal,
         [spent],
-        now=datetime(2026, 6, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 6, 1, tzinfo=UTC),
     )
 
     assert ledger["spent_slots"] == 1
@@ -179,7 +179,7 @@ def test_representable_long_window_has_the_same_cutoff_at_any_offset(
     outside = _spend("0001-01-01T00:00:00+00:00", "turn-outside")
     inside = _spend("0001-01-01T07:00:00+00:00", "turn-inside")
     later = _spend("2026-01-01T00:00:00+00:00", "turn-later")
-    now = datetime(2026, 11, 13, 16, 0, 59, tzinfo=timezone.utc).astimezone(
+    now = datetime(2026, 11, 13, 16, 0, 59, tzinfo=UTC).astimezone(
         timezone(timedelta(hours=offset_hours))
     )
 
@@ -196,7 +196,7 @@ def test_clock_ahead_spend_still_occupies_the_rolling_window() -> None:
     the next automatic turn would be admitted against a full window.
     """
 
-    now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
     ahead = _spend((now + timedelta(seconds=2)).isoformat(), "turn-clock-ahead")
     goal = _goal()
     goal["quota"]["allowed_slots"] = 1
@@ -219,7 +219,7 @@ def test_clock_ahead_spend_still_occupies_the_rolling_window() -> None:
 
 
 def test_clock_ahead_spend_still_expires_after_the_rolling_window() -> None:
-    now = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 3, 1, 12, 0, tzinfo=UTC)
     ahead = _spend((now + timedelta(seconds=2)).isoformat(), "turn-clock-ahead")
 
     expired = goal_quota_with_spend_ledger(

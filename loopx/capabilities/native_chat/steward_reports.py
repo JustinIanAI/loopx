@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 import sys
@@ -136,7 +136,7 @@ class _StewardReportsBase:
     def _build_health_schedule(config: Mapping[str, object]) -> tuple[dict[str, object] | None, object]:
         schedule_cfg = as_optional_dict(config.get("schedule"))
         next_due = (
-            report_cadence_next_due_at(schedule_cfg, now=datetime.now(timezone.utc))
+            report_cadence_next_due_at(schedule_cfg, now=datetime.now(UTC))
             if config.get("enabled") and schedule_cfg is not None
             else None
         )
@@ -433,7 +433,7 @@ class _StewardReportsBase:
         admitted = as_mapping(
             admit_cadence_window(
                 runtime_root=root, goal_id=actor_goal_id, agent_id=actor_agent_id,
-                subscription=subscription, now=datetime.now(timezone.utc),
+                subscription=subscription, now=datetime.now(UTC),
                 subscription_resolver=lambda: self.subscription(owner_key, expected_actor=actor),
                 can_replace_failed_window=lambda win: self._failed_without_generation(actor, win, generation_locked=True),
                 can_replace_exhausted_failed_window=lambda win: self._failed_without_generation(
@@ -1036,7 +1036,7 @@ class ManagedSessionReports(_StewardReportsBase):
             history = as_mapping(list_goal_todos(registry_path=reg_path, goal_id=actor_goal_id, runtime_root_arg=str(root), role="agent", status="done", read_scope="completed_history", limit=None))
             rows = {str(row["todo_id"]): row for row in [*as_dict_list(active.get("todos")), *as_dict_list(history.get("todos"))]}
             source = {
-                "goal_id": actor_goal_id, "observed_at": datetime.now(timezone.utc).isoformat(),
+                "goal_id": actor_goal_id, "observed_at": datetime.now(UTC).isoformat(),
                 "rows": [rows[key] for key in sorted(rows)], "complete_native_task_read": True,
                 "artifact_contents_independently_read": False, "as_of_window_reconstruction": False,
             }

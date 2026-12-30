@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -507,10 +507,10 @@ def build_goal_periodic_report_delivery_identity(
     identity: dict[str, Any] = {
         "schema_version": DELIVERY_IDENTITY_SCHEMA,
         "goal_id": normalized_goal_id,
-        "period_start_at": start.astimezone(timezone.utc)
+        "period_start_at": start.astimezone(UTC)
         .isoformat()
         .replace("+00:00", "Z"),
-        "period_end_at": end.astimezone(timezone.utc)
+        "period_end_at": end.astimezone(UTC)
         .isoformat()
         .replace("+00:00", "Z"),
         "route_id": normalized_route_id,

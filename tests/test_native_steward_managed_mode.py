@@ -12,6 +12,7 @@ from loopx.capabilities.machine_configuration.builtins import build_builtin_mach
 from loopx.capabilities.machine_configuration.store import configure_machine_configuration
 from loopx.control_plane.todos.list_readback import list_goal_todos
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 steward = steward_fixture
 
@@ -289,7 +290,7 @@ def test_http_preparation_requires_current_preview_and_reads_original_binding(st
         assert store.messages(sid) == before_history and capture.read_bytes() == before_calls
         # Retained configuration remains inspectable after an executor change.
         # Reading it never supplies the original Codex execution authority.
-        from datetime import datetime, timezone
+        from datetime import datetime
         from loopx.capabilities.native_chat.steward_reports import StewardReports
         from loopx.capabilities.periodic_report.cadence_journal import admit_cadence_window, cadence_journal_path
 
@@ -306,7 +307,7 @@ def test_http_preparation_requires_current_preview_and_reads_original_binding(st
         actor = applied["actor"]
         admitted = admit_cadence_window(runtime_root=runtime.coordination_runtime_root,
             goal_id=actor["goal_id"], agent_id=actor["agent_id"], subscription=subscription,
-            now=datetime.now(timezone.utc), subscription_resolver=lambda: subscription)
+            now=datetime.now(UTC), subscription_resolver=lambda: subscription)
         assert admitted["status"] == "pending"
         journal_path = cadence_journal_path(runtime.coordination_runtime_root, actor["goal_id"])
         journal = journal_path.read_bytes()

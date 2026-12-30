@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Iterator, Mapping
 
@@ -55,7 +55,7 @@ def _source(*, registry_path: Path, goal_id: str, goal_instance_id: str, agent_i
                 "registry_source": transaction.source_read_witness(), "accounting_admission": admission,
                 "legacy_authority_present": bool(goal.get("authority_registry") or goal.get("authority_sources"))}
             yield {"goal_ref": requested, "actor_agent_id": agent_id, "runtime_root": str(root),
-                   "source": source, "observed_at": datetime.now(timezone.utc).isoformat()}, goal, root
+                   "source": source, "observed_at": datetime.now(UTC).isoformat()}, goal, root
 
 
 def _read(goal: dict[str, Any], root: Path, path: str) -> tuple[str, dict[str, Any]]:

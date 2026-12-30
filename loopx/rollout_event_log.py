@@ -6,7 +6,7 @@ import json
 import os
 import stat
 from collections import Counter, deque
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, BinaryIO, Callable, Iterable, Iterator, Mapping, Sequence
 
@@ -87,7 +87,7 @@ RAW_KEY_HINTS = (
 
 
 def _now_iso() -> str:
-    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _compact_text(value: Any, *, limit: int = 500, field: str = "value") -> str | None:

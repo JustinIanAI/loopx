@@ -5,7 +5,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 import errno
 import hashlib
 import json
@@ -374,7 +374,7 @@ def test_steward_retry_cooldowns_use_the_retained_completion_instant(
 ) -> None:
     from loopx.capabilities.native_chat.steward_turn import MONITOR_RECOVERY_RETRY_COOLDOWN_SECONDS, StewardTurnHost
 
-    completed = datetime(2000, 1, 1, microsecond=250000, tzinfo=timezone.utc).timestamp()
+    completed = datetime(2000, 1, 1, microsecond=250000, tzinfo=UTC).timestamp()
     store = ChatSessionStore(tmp_path / "chat")
     proto_store = cast(StewardSessionStoreProtocol, _CountingTurnLookupStore(store))
     session = store.create_session(
@@ -429,7 +429,7 @@ def test_steward_retry_requires_a_known_result_format_and_complete_current_effec
     token = advancement_turn_id(todo)
     turn, _ = store.create_turn(sid, client_turn_id=native_steward_client_id(actor, token), message="follow up")
     completed_at = "2000-01-01T00:00:00Z"
-    now = datetime(2000, 1, 1, 0, 2, tzinfo=timezone.utc).timestamp()
+    now = datetime(2000, 1, 1, 0, 2, tzinfo=UTC).timestamp()
     legacy_failure = {
         "ok": False, "status": "failed",
         "result_kind": "host_failure", "receipt": {"commit_eligibility": {"writeback": False}},
@@ -509,7 +509,7 @@ def test_both_retry_cooldowns_preserve_far_future_microseconds(monkeypatch: pyte
 
     from loopx.capabilities.native_chat import steward_turn
 
-    completed_second = int(datetime(9999, 12, 31, 23, 50, tzinfo=timezone.utc).timestamp())
+    completed_second = int(datetime(9999, 12, 31, 23, 50, tzinfo=UTC).timestamp())
     completed = {"completed_at": "9999-12-31T23:50:00.000001Z"}
     original = {
         **completed, "status": "failed", "error_code": "runtime_unavailable", "turn_id": "retained-monitor",
@@ -570,7 +570,7 @@ def test_advancement_retry_exhaustion_and_lookup_cache_efficiency(tmp_path: Path
         "error_code": "turn_todo_selection_deferred", "selection_rejection": {"state": "deferred"},
         "effects": {"host_invoked": False, "state_written": False,
                     "quota_spent": False, "scheduler_acknowledged": False}}}
-    now_dt = datetime(2026, 11, 26, 1, 0, 0, tzinfo=timezone.utc)
+    now_dt = datetime(2026, 11, 26, 1, 0, 0, tzinfo=UTC)
     old = (now_dt - timedelta(seconds=120)).isoformat()
 
     _record(base_token, (now_dt - timedelta(seconds=10)).isoformat(), precommit_resp)
@@ -676,8 +676,8 @@ def test_due_monitors_and_pump_single_todo_read_efficiency(
         "managed_actor": {"schema_version": "loopx_steward_managed_actor_v0",
                           "goal_id": "steward-agent-b-eff", "agent_id": "steward", "session_id": fg["session_id"]},
     }]
-    future_due = (datetime.now(timezone.utc) + timedelta(minutes=25)).isoformat()
-    past_due = (datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat()
+    future_due = (datetime.now(UTC) + timedelta(minutes=25)).isoformat()
+    past_due = (datetime.now(UTC) - timedelta(minutes=2)).isoformat()
     sample_todos: list[dict[str, object]] = [
         {"todo_id": "t-target", "task_class": "continuous_monitor", "status": "open",
          "claimed_by": "steward", "target_key": TARGET, "next_due_at": future_due},
@@ -1116,7 +1116,7 @@ def test_idle_pumps_use_scheduler_deadlines_without_dispatch(
     from loopx.capabilities.native_chat.steward_turn import StewardTurnHost
     from loopx.control_plane.scheduler import monitor_todo
 
-    wall_clock = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    wall_clock = datetime(2030, 1, 1, tzinfo=UTC)
 
     class FixedDateTime(datetime):
         @classmethod
@@ -1220,7 +1220,7 @@ def test_steward_pump_failure_backoff_dedup_and_clear(
 
     clock = {"now": 1000.0}
     monkeypatch.setattr(steward_monitor_pump.time, "monotonic", lambda: clock["now"])
-    base_utc = datetime(2026, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    base_utc = datetime(2026, 1, 1, 0, 0, 0, tzinfo=UTC)
 
     class _FakeDateTime:
         @staticmethod
@@ -1406,7 +1406,7 @@ def test_steward_pump_monitor_outer_and_managed_session_backoff(
         "todo_id": "m-ok", "task_class": "continuous_monitor", "status": "open",
         "target_key": TARGET, "next_due_at": "2020-01-01T00:00:00Z",
     }
-    managed_soon = (datetime.now(timezone.utc) + timedelta(seconds=5)).isoformat()
+    managed_soon = (datetime.now(UTC) + timedelta(seconds=5)).isoformat()
     managed_watch: StewardTodoRecord = {
         "todo_id": "w-1", "task_class": "continuous_monitor", "status": "open",
         "target_key": f"managed-session-watch.{s_managed['session_id']}", "next_due_at": managed_soon,

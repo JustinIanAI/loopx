@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -306,7 +306,7 @@ def _record_unmatched_stop_error(
         path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         error_type, error_summary = _sanitize_stop_error_summary(event.get("error"))
         record = {
-            "recorded_at": datetime.fromtimestamp(time.time(), tz=timezone.utc).isoformat().replace("+00:00", "Z"),
+            "recorded_at": datetime.fromtimestamp(time.time(), tz=UTC).isoformat().replace("+00:00", "Z"),
             "goal_id": str(getattr(args, "goal_id", "")),
             "agent_id": str(getattr(args, "agent_id", "")),
             "termination_reason": str(event.get("terminationReason") or ""),
@@ -524,7 +524,7 @@ def _parse_iso_epoch(raw: object) -> float | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return parsed.timestamp()
 
 
@@ -945,7 +945,7 @@ def _read_wake_receipt(
             meta = step.get("metadata")
             created_epoch = _parse_iso_epoch(meta.get("createdAt") if isinstance(meta, dict) else None)
             if created_epoch is not None and created_epoch >= min_epoch:
-                return datetime.fromtimestamp(created_epoch, tz=timezone.utc).isoformat().replace("+00:00", "Z"), None
+                return datetime.fromtimestamp(created_epoch, tz=UTC).isoformat().replace("+00:00", "Z"), None
         return None, min(covered, end)
 
     # Check recent steps first. Independently advance across older pages so a
@@ -1471,7 +1471,7 @@ def heartbeat_tick(args: argparse.Namespace) -> dict[str, object]:
         }
 
     delivered_iso = (
-        datetime.fromtimestamp(time.time(), tz=timezone.utc)
+        datetime.fromtimestamp(time.time(), tz=UTC)
         .isoformat()
         .replace("+00:00", "Z")
     )

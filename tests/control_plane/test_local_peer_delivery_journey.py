@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 import test_quota_authority_settlement_journey as journey
@@ -230,7 +230,7 @@ def test_local_blocked_writeback_preserves_retry_and_spends_nothing(tmp_path, pr
                         "--agent-id", cli.AGENT_ID, "--claimed-by", cli.AGENT_ID,
                         "--task-lease-idempotency-key", "local-blocked")
     assert code == 0 and claimed["ok"], claimed
-    due = (datetime.now(timezone.utc) + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    due = (datetime.now(UTC) + timedelta(minutes=5)).replace(microsecond=0).isoformat().replace("+00:00", "Z")
     code, listed = run("todo", "list", "--todo-id", cli.TODO_ID)
     assert code == 0, listed
     code, wait = run("todo", "update", "--todo-id", cli.TODO_ID, "--agent-id", cli.AGENT_ID,

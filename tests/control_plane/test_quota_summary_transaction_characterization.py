@@ -5,7 +5,7 @@ these complete-output snapshots as the transaction parity guard.
 """
 import json
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -86,7 +86,7 @@ def runtime_calls(monkeypatch):
     monkeypatch.setattr(effect_runtime, "effect_runtime_result", counted)
     monkeypatch.setattr(quota_selection, "effect_runtime_result", counted)
     monkeypatch.setattr(quota_selection, "now_utc",
-                        lambda: datetime(2026, 10, 1, tzinfo=timezone.utc))
+                        lambda: datetime(2026, 10, 1, tzinfo=UTC))
     # Exercise display batching with small synthetic rows, without a large fixture.
     monkeypatch.setattr(effect_runtime, "MAX_REQUEST_BYTES", 8192)
     return calls

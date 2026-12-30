@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -173,7 +173,7 @@ def _setup_enrolled_session(
             "validation_command": None,
         },
     ).turn
-    started_at = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
+    started_at = (datetime.now(UTC) - timedelta(seconds=5)).isoformat().replace("+00:00", "Z")
     store.update_turn(
         sid,
         turn["turn_id"],

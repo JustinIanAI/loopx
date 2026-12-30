@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from test_native_monitor_poll import _canonical
@@ -155,14 +155,14 @@ def test_configuration_cli_and_clear_preserve_observation(tmp_path, provider):
     assert expiry_only["next_due_at"] == "2099-01-01T02:00:00Z"
     # A cadence-only edit keeps the legacy schedule contract: the due time is
     # derived from the edit timestamp, not from the pinned schedule above.
-    started = datetime.now(timezone.utc)
+    started = datetime.now(UTC)
     update_goal_todo(registry_path=registry, runtime_root_arg=str(runtime), goal_id=GOAL_ID,
         todo_id=monitor["todo_id"], agent_id=AGENT_ID, monitor_metadata={"cadence": "3h"})
     recadenced = _row(registry, monitor["todo_id"])
     assert recadenced["cadence"] == "3h"
     due = datetime.fromisoformat(str(recadenced["next_due_at"]).replace("Z", "+00:00"))
     assert started + timedelta(hours=2, minutes=59) <= due
-    assert due <= datetime.now(timezone.utc) + timedelta(hours=3, minutes=1)
+    assert due <= datetime.now(UTC) + timedelta(hours=3, minutes=1)
     for field in OBSERVATION_FIELDS:
         assert recadenced.get(field) == before.get(field), field
 

@@ -13,6 +13,7 @@ from .driver import (
     FailedTurnSessionRecoveryError,
     reconcile_failed_turn_session_request,
 )
+from datetime import UTC
 
 
 HOST_RECOVERY_SCHEMA_VERSION = "loopx_turn_host_recovery_v0"
@@ -288,7 +289,7 @@ def _handoff_update(
     prior_work: bool | None = None, **facts: Any,
 ) -> AbstractContextManager[dict[str, Any] | None]:
     """Prepare outside the locks. Publish only against the exact input snapshot."""
-    from datetime import datetime, timezone
+    from datetime import datetime
     from ...file_lock import exclusive_file_lock
     from ..work_items.replan_semantics_codec import project_replan_semantics
 
@@ -305,7 +306,7 @@ def _handoff_update(
                 and (event == "cutover" or not isinstance(current, Mapping) or current.get("executor_id") != executor_id)):
             observed = _scan_prior_turn_journals(runtime_root, goal_id=goal_id, agent_id=agent)[0]
         receiver = {"executor_id": executor_id, "host": host, "runtime_id": runtime_id,
-                    "native_session_id": native_session_id, "bound_at": cutover_at or datetime.now(timezone.utc).isoformat()}
+                    "native_session_id": native_session_id, "bound_at": cutover_at or datetime.now(UTC).isoformat()}
         return project_replan_semantics({
             "operation": "executor_handoff", "event": event, "ledger": ledger,
             "receiver": receiver, "prior_work": observed, **facts,

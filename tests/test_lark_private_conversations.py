@@ -5,7 +5,7 @@ import time
 import http.client
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, UTC
 from io import BytesIO
 from types import SimpleNamespace
 
@@ -1143,7 +1143,7 @@ def test_delivered_timeout_stays_pending_without_replaying_and_honors_stop(fast_
 
 @pytest.mark.parametrize("fault", ["pool-exhausted"])
 def test_original_steward_quota_recovery_uses_its_api_pool_not_subscription(tmp_path, monkeypatch, fault):
-    from datetime import timedelta, timezone
+    from datetime import timedelta
     from pathlib import Path
     from test_native_steward_private import steward, finish
     from test_chat_manager_model_adoption import configure
@@ -1188,7 +1188,7 @@ def test_original_steward_quota_recovery_uses_its_api_pool_not_subscription(tmp_
         # Only paid upstream IO is substituted; the account owner, selection,
         # canonical queue, original source, delivery and provider readback are real.
         monkeypatch.setattr(codex_auth, "prepare_api_transport", lambda *_a, **_kw: None)
-        clock = datetime.now(timezone.utc) + timedelta(seconds=65)
+        clock = datetime.now(UTC) + timedelta(seconds=65)
         class Ahead(datetime):
             @classmethod
             def now(cls, tz=None):
@@ -2684,7 +2684,7 @@ def test_private_discovery_skips_unchanged_bodies_but_not_new_work_or_core_check
 def test_project_workspace_write_recovers_loopback_relay_auth_once_ready(
     fast_ordinary, monkeypatch, tmp_path, relay_ready_initially,
 ):
-    from datetime import timedelta, timezone
+    from datetime import timedelta
     from pathlib import Path
     from loopx.capabilities.native_chat import codex_adapter as adapter_module
     from loopx.capabilities.native_chat import external_conversations
@@ -2738,7 +2738,7 @@ def test_project_workspace_write_recovers_loopback_relay_auth_once_ready(
             'if "typed terminal failure" in json.dumps(request.get("params") or {}):',
             "if False:",
         ))
-        clock = [datetime.now(timezone.utc) + timedelta(seconds=61)]
+        clock = [datetime.now(UTC) + timedelta(seconds=61)]
 
         class AfterBackoff(datetime):
             @classmethod

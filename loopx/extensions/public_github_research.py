@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
@@ -102,7 +102,7 @@ def execute_public_github(plan: dict) -> dict:
             if not text.strip():
                 failures.append(f"Source {index}: empty source")
                 continue
-            accessed_at = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+            accessed_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
             matches = []
             for term in terms:
                 lines = [str(index) for index, line in enumerate(text.splitlines(), 1) if term in line]
@@ -127,7 +127,7 @@ def execute_public_github(plan: dict) -> dict:
         "provider_id": PROVIDER_ID, "provider_kind": "method", "status": status,
         "sources": records, "summary": f"Read {len(records)} of {len(refs)} requested public sources.",
         "limitations": ["Original-source fallback remains available; parent admission is required.", *failures],
-        "completed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")}
+        "completed_at": datetime.now(UTC).isoformat().replace("+00:00", "Z")}
     return {"receipt": receipt, "execution": {"provider_id": PROVIDER_ID,
         "source_reads_observed": len(records), "requested_source_count": len(refs),
         "raw_content_persisted": False, "credentials_used": False,

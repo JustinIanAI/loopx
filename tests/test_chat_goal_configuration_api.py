@@ -15,6 +15,7 @@ from loopx.chat.goal_configuration_api import (
     _goal_capability_options,
 )
 from loopx.control_plane.goals import configure_goal_service
+from datetime import UTC
 
 
 def _catalog_payload(*, explore_enabled: bool = False) -> dict[str, Any]:
@@ -819,7 +820,7 @@ def test_blocker_digest_goal_configuration_api_pending_reconciliation_pause_rest
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """With a pending blocker_digest_intent and options set, preview/apply allow pure pause+restore and reject edits/rebinds."""
-    from datetime import datetime, timezone
+    from datetime import datetime
     import threading
 
     from loopx.capabilities.native_chat.managed_blocker_digest import ManagedSessionBlockerDigest
@@ -914,7 +915,7 @@ def test_blocker_digest_goal_configuration_api_pending_reconciliation_pause_rest
         ),
     )
 
-    day1 = datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc)
+    day1 = datetime(2026, 12, 14, 1, 35, tzinfo=UTC)
     with pytest.raises(RuntimeError, match="could not verify project-Bot send and readback"):
         runner.deliver_due(_SESSION_ID, now=day1)
 

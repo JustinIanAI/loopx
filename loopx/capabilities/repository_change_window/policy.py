@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, UTC
 from enum import IntEnum
 from typing import Any, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -264,7 +264,7 @@ def evaluate_policy(
     *,
     now: datetime | None = None,
 ) -> dict[str, Any]:
-    observed = now if now is not None else datetime.now(timezone.utc)
+    observed = now if now is not None else datetime.now(UTC)
     if observed.tzinfo is None or observed.utcoffset() is None:
         raise ChangeWindowPolicyError(
             "policy evaluation requires a timezone-aware clock"

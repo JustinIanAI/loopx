@@ -18,7 +18,7 @@ from pathlib import Path
 from contextlib import contextmanager, ExitStack, nullcontext
 from copy import deepcopy
 from urllib.parse import quote
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from ...extensions.background_runtime import HostedWorker
 
@@ -1174,7 +1174,7 @@ def drain(root, registry, store, external_sender, *, now=None, cancelled=lambda:
     root = root.resolve()
 
     def clock() -> datetime:
-        return datetime.now(timezone.utc) if now is None else now
+        return datetime.now(UTC) if now is None else now
 
     # Keep one eligibility instant for the scan. The per-return transaction
     # observes its own time after acquiring the route and source guards.

@@ -13,6 +13,7 @@ from loopx.capabilities.external_research.projection import readback, render_rea
 from loopx.capabilities.deep_research.runtime import add_source, load_state, start_research
 from loopx.control_plane.effect_runtime import effect_runtime_result
 from loopx.extensions import public_github_research as provider
+from datetime import UTC
 
 REF = "https://github.com/example/public/blob/" + "a" * 40 + "/README.md"
 SECOND = REF.replace("README.md", "missing.md")
@@ -100,18 +101,18 @@ def test_partial_reads_are_observed_not_admitted_or_complete(monkeypatch):
     ([b"\x00binary", b"\x00binary"], "failed"),
 ])
 def test_source_observation_and_completion_clocks_follow_reads(monkeypatch, contents, status):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     from loopx.extensions.lark.ts_bridge import build_lark_markdown_reply_card
 
-    started = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    started = datetime(2026, 1, 1, tzinfo=UTC)
     current = started
     source_returns = []
 
     class Clock:
         @staticmethod
         def now(tz):
-            assert tz == timezone.utc
+            assert tz == UTC
             return current
 
     def delayed_read(url):

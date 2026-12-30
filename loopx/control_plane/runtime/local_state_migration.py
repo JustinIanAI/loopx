@@ -15,7 +15,7 @@ import shutil
 import stat
 import tempfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 from pathlib import Path
 from typing import Any
@@ -636,7 +636,7 @@ def migrate_local_state(
             **plan,
             "dry_run": False,
             "status": "migrated",
-            "completed_at": datetime.now(timezone.utc).isoformat(),
+            "completed_at": datetime.now(UTC).isoformat(),
             "entries": after,
             "recommended_action": (
                 "Migration complete. Run `loopx doctor` to verify the active route, "

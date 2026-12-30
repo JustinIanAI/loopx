@@ -7,7 +7,7 @@ never acquires a claim or lease, and can replay after partial delivery.
 from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager, nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 
@@ -505,7 +505,7 @@ def _record_work_finding_scoped(attachment, *, registry_path, runtime_root, goal
                   and row.get("result_id") == finding_id), None)
     result = dict(ok=True, goal_id=goal_id, todo_id=todo_id, node_id=node_id,
                   finding_id=finding_id, idempotent_replay=prior is not None)
-    recorded_at = prior["recorded_at"] if prior else datetime.now(timezone.utc).isoformat()
+    recorded_at = prior["recorded_at"] if prior else datetime.now(UTC).isoformat()
     event_scope = dict(binding, source_id="explore:work-finding:" + digest,
                        recorded_at=recorded_at, work_binding=binding)
     if prior:

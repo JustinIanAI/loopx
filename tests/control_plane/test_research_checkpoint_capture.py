@@ -24,6 +24,7 @@ from tests.managed_effect_runtime_fixture import (
     capture_disposable_effect_runtimes,
     stop_disposable_effect_runtimes,
 )
+from datetime import UTC
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -1102,7 +1103,7 @@ def test_failed_replan_index_cannot_relabel_later_work_after_permissions_recover
         "--progress-hypothesis-id", "hypothesis:missed-index", "--progress-probe-kind", "probe:real-permission",
         "--progress-evidence-id", "evidence:index-recovery")
     run("quota", "spend-slot", "--goal-id", cli.GOAL_ID, *replan_binding, "--source", "heartbeat", "--execute")
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     source_history = index.read_bytes()
     cli._configure_autonomous_replan_fixture(project, runtime, registry)
     advance_canonical_fixture_authority(
@@ -1113,7 +1114,7 @@ def test_failed_replan_index_cannot_relabel_later_work_after_permissions_recover
         ), operation_id="fixture-later-replan-1",
     )
     observations = [json.loads(line) for line in index.read_text().splitlines()]
-    observed_at = datetime.now(timezone.utc)
+    observed_at = datetime.now(UTC)
     for number, row in enumerate(observations):
         row["generated_at"] = (observed_at + timedelta(microseconds=number)).isoformat()
         row["progress_observation"].update(surface_id="surface-later", hypothesis_id="hypothesis-later")

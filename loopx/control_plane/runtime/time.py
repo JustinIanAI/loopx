@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from functools import lru_cache
 from math import isfinite
 import re
@@ -8,7 +8,7 @@ import time
 from typing import Any
 
 
-_MIN_TIMESTAMP = datetime.min.replace(tzinfo=timezone.utc)
+_MIN_TIMESTAMP = datetime.min.replace(tzinfo=UTC)
 _ISO_DATE = r"\d{4}-W\d{2}(?:-[1-7])?|\d{4}W\d{2}[1-7]?|\d{4}-\d{2}-\d{2}|\d{8}"
 _ISO_DATE_WITH_SEPARATOR = re.compile(
     rf"^(?P<date>{_ISO_DATE})(?P<separator>[\s\S])(?P<clock>.*)$"
@@ -97,7 +97,7 @@ def _try_parse_fast_iso_timestamp(text: str) -> datetime | None:
     if last == "Z" or last == "z":
         if length == 20 or (text[19] == "." and text[20:-1].isdigit()):
             try:
-                return datetime.fromisoformat(text[:-1]).replace(tzinfo=timezone.utc)
+                return datetime.fromisoformat(text[:-1]).replace(tzinfo=UTC)
             except (ValueError, OverflowError):
                 return None
         return None
@@ -108,7 +108,7 @@ def _try_parse_fast_iso_timestamp(text: str) -> datetime | None:
                 body_end > 20 and text[19] == "." and text[20:body_end].isdigit()
             ):
                 try:
-                    return datetime.fromisoformat(text).astimezone(timezone.utc)
+                    return datetime.fromisoformat(text).astimezone(UTC)
                 except (ValueError, OverflowError):
                     return None
     return None
@@ -125,8 +125,8 @@ def _parse_timestamp_text(text: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(stable_text)
         if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
     except (ValueError, OverflowError):
         return None
 
@@ -152,7 +152,7 @@ def timestamp_age_at_least(value: object, duration_seconds: int, *, now: float |
         observed_us = numerator * 1_000_000 // denominator
     else:
         return False
-    started_us = (started - datetime(1970, 1, 1, tzinfo=timezone.utc)) // timedelta(microseconds=1)
+    started_us = (started - datetime(1970, 1, 1, tzinfo=UTC)) // timedelta(microseconds=1)
     return observed_us - started_us >= duration_seconds * 1_000_000
 
 
@@ -171,7 +171,7 @@ def chronology_key(value: Any) -> tuple[int, datetime, str]:
 
 
 def now_utc() -> datetime:
-    return datetime.now(timezone.utc).replace(microsecond=0)
+    return datetime.now(UTC).replace(microsecond=0)
 
 
 def now_utc_iso() -> str:
@@ -179,11 +179,11 @@ def now_utc_iso() -> str:
 
 
 def now_local_iso(*, timespec: str = "seconds") -> str:
-    return datetime.now(timezone.utc).astimezone().isoformat(timespec=timespec)
+    return datetime.now(UTC).astimezone().isoformat(timespec=timespec)
 
 
 def utc_isoformat(value: datetime) -> str:
-    return value.astimezone(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return value.astimezone(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def utc_timestamp() -> str:

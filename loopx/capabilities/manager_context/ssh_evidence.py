@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -540,7 +540,7 @@ def _entry_age_seconds(entry: dict[str, Any], now: datetime) -> float | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return max(0.0, (now - parsed).total_seconds())
 
 
@@ -603,7 +603,7 @@ def remote_evidence(
     every source whether it was read, cached, refused or left for the next Turn.
     """
 
-    now = now or datetime.now(timezone.utc)
+    now = now or datetime.now(UTC)
     if type(window_days) is not int or not 1 <= window_days <= 90:
         raise ValueError("window_days must be 1..90")
     identity = _scope_identity(root, channel, owner)
@@ -676,7 +676,7 @@ def remote_evidence(
                     "next_action": None,
                 }
                 continue
-        remaining = deadline - datetime.now(timezone.utc).timestamp()
+        remaining = deadline - datetime.now(UTC).timestamp()
         # One dial per Turn keeps the channel responsive: every other declared
         # source keeps its typed status and stays readable on the next Turn.
         if index >= MANAGER_REMOTE_EVIDENCE_MAX_HOSTS or remaining <= 1 or attempted:
@@ -712,7 +712,7 @@ def remote_evidence(
             ),
         )
         if packet.get("ok") is True:
-            read_at = datetime.now(timezone.utc).isoformat()
+            read_at = datetime.now(UTC).isoformat()
             fresh_rows = [
                 row for row in (packet.get("rows") or []) if isinstance(row, dict)
             ]

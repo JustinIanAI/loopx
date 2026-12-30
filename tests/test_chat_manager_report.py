@@ -1,5 +1,5 @@
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from loopx.chat.manager_history import read_manager_delivery_history
 from loopx.capabilities.manager_context import evidence_goal_scope, POLICY_SCHEMA
@@ -28,7 +28,7 @@ def test_filter_delivery_window_before_cap_and_exclude_accounting(tmp_path):
     ]
     p.write_text("\n".join(json.dumps(r) for r in rows))
     x = read_manager_delivery_history(
-        tmp_path, "alpha", now=datetime(2026, 1, 2, 2, tzinfo=timezone.utc), limit=1
+        tmp_path, "alpha", now=datetime(2026, 1, 2, 2, tzinfo=UTC), limit=1
     )
     assert x["coverage"]["matched"] == 1
     assert x["deliveries"][0]["todo_id"] == "todo_ship"
@@ -98,7 +98,7 @@ def test_new_day_does_not_evict_previous_day(tmp_path):
     ]
     p.write_text("\n".join(json.dumps(r) for r in rows))
     x = read_manager_delivery_history(
-        tmp_path, "alpha", now=datetime(2026, 1, 2, 3, tzinfo=timezone.utc), limit=1
+        tmp_path, "alpha", now=datetime(2026, 1, 2, 3, tzinfo=UTC), limit=1
     )
     assert x["coverage"]["included"] == 2
     assert x["coverage"]["omitted"] == 1
@@ -126,7 +126,7 @@ def test_report_retains_concrete_findings_without_fetching_artifacts(tmp_path):
     }
     p.write_text(json.dumps(row))
     result = read_manager_delivery_history(
-        tmp_path, "alpha", now=datetime(2026, 1, 2, 3, tzinfo=timezone.utc)
+        tmp_path, "alpha", now=datetime(2026, 1, 2, 3, tzinfo=UTC)
     )
     detail = result["deliveries"][0]["recorded_details"]
     assert detail["checkpoint_reason"] == row["vision_checkpoint"]["unchanged_reason"]

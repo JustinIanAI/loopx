@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence, cast
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import os
@@ -545,7 +545,7 @@ def build_skill_install_readback(
         "schema_version": SKILL_INSTALL_READBACK_SCHEMA_VERSION,
         **identity,
         "installed_at": installed_at
-        or datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
+        or datetime.now(UTC).replace(microsecond=0).isoformat(),
         "source": source,
         "materialized_skill_ids": normalized_ids,
         "skills": {

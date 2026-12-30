@@ -4,7 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -665,7 +665,7 @@ def test_discovered_home_becoming_a_loop_preserves_healthy_cadence(
     attach_host_thread_activity(payload, observers=codex_thread_observers([healthy.root]))
     attach_host_delivery_windows(
         payload, expectations=codex_delivery_expectations,
-        now=datetime(2026, 9, 25, 10, 6, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 6, tzinfo=UTC),
     )
     rows = payload["run_history"]["goals"][0]["host_thread_activity"]["threads"]
     assert [row["delivery_window"]["state"] for row in rows] == ["fresh", "unknown"]
@@ -805,7 +805,7 @@ def test_status_route_measures_a_lane_against_its_own_automation(
     window = _attached_delivery_window(
         payload,
         expectations=codex_delivery_expectations,
-        now=datetime(2026, 9, 25, 10, 7, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 7, tzinfo=UTC),
     )
 
     assert window["state"] == "fresh"
@@ -832,7 +832,7 @@ def test_status_route_does_not_measure_a_lane_against_another_threads_automation
     window = _attached_delivery_window(
         payload,
         expectations=codex_delivery_expectations,
-        now=datetime(2026, 9, 25, 10, 7, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 7, tzinfo=UTC),
     )
 
     assert window == _unknown_delivery_window()
@@ -854,7 +854,7 @@ def test_status_route_never_reports_fresh_from_an_unreadable_cadence(
     window = _attached_delivery_window(
         payload,
         expectations=codex_delivery_expectations,
-        now=datetime(2026, 9, 25, 10, 7, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 7, tzinfo=UTC),
     )
 
     assert window["state"] == "unknown"
@@ -868,7 +868,7 @@ def _just_now() -> str:
     measured as fresh against activity this recent.
     """
 
-    stamp = datetime.now(timezone.utc) - timedelta(seconds=30)
+    stamp = datetime.now(UTC) - timedelta(seconds=30)
     return f"{stamp:%Y-%m-%dT%H:%M:%S}.{stamp.microsecond // 1000:03d}Z"
 
 
@@ -1038,7 +1038,7 @@ def test_delivery_expectations_read_no_home_without_an_app_lane(tmp_path: Path) 
 def test_delivery_window_never_reports_absence_as_fresh() -> None:
     expected = HostDeliveryExpectation(expected_interval_minutes=5, source="test")
     observed = HostThreadActivity(state=HostThreadState.IDLE, last_event_at=T1)
-    now = datetime(2026, 9, 25, 10, 20, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 25, 10, 20, tzinfo=UTC)
 
     assert build_host_delivery_window(None, expected, now=now).to_payload() == {
         "schema_version": "loopx_host_delivery_window_v0",
@@ -1066,7 +1066,7 @@ def test_delivery_window_separates_fresh_from_stale_by_the_expected_cadence() ->
     observed = HostThreadActivity(state=HostThreadState.IDLE, last_event_at=T1)
 
     fresh = build_host_delivery_window(
-        observed, expected, now=datetime(2026, 9, 25, 10, 11, tzinfo=timezone.utc)
+        observed, expected, now=datetime(2026, 9, 25, 10, 11, tzinfo=UTC)
     )
     assert fresh.to_payload() == {
         "schema_version": "loopx_host_delivery_window_v0",
@@ -1081,7 +1081,7 @@ def test_delivery_window_separates_fresh_from_stale_by_the_expected_cadence() ->
     }
 
     stale = build_host_delivery_window(
-        observed, expected, now=datetime(2026, 9, 25, 10, 31, tzinfo=timezone.utc)
+        observed, expected, now=datetime(2026, 9, 25, 10, 31, tzinfo=UTC)
     )
     assert stale.state is HostDeliveryWindowState.STALE
     assert stale.age_seconds == 1560
@@ -1091,7 +1091,7 @@ def test_delivery_window_separates_fresh_from_stale_by_the_expected_cadence() ->
     later = HostThreadActivity(state=HostThreadState.IDLE, last_event_at=T2)
     assert (
         build_host_delivery_window(
-            later, expected, now=datetime(2026, 9, 25, 10, 11, tzinfo=timezone.utc)
+            later, expected, now=datetime(2026, 9, 25, 10, 11, tzinfo=UTC)
         ).state
         is HostDeliveryWindowState.FRESH
     )
@@ -1107,7 +1107,7 @@ def test_delivery_window_does_not_accept_future_timestamps(
     window = build_host_delivery_window(
         HostThreadActivity(state=HostThreadState.IDLE, last_event_at=activity_time),
         HostDeliveryExpectation(expected_interval_minutes=5, source="fixture"),
-        now=datetime(2026, 9, 25, 10, 6, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 6, tzinfo=UTC),
         delivered_at=delivery_time,
         require_evidence=require_evidence,
     )
@@ -1137,7 +1137,7 @@ def test_attach_reports_the_window_from_an_installed_automation(tmp_path: Path) 
     attach_host_delivery_windows(
         payload,
         expectations=lambda scopes: codex_delivery_expectations(scopes, homes=[home.root]),
-        now=datetime(2026, 9, 25, 10, 31, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 25, 10, 31, tzinfo=UTC),
     )
 
     observation = payload["run_history"]["goals"][0]["host_thread_activity"]

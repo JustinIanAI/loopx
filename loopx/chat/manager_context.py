@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable, Mapping
 import os
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any
 
 from .manager import manager_model_config
@@ -314,7 +314,7 @@ def _evidence_window(
         },
         "window_start": window_start,
         "window_end": window_end,
-        "observed_at": observed_at or datetime.now(timezone.utc).isoformat(),
+        "observed_at": observed_at or datetime.now(UTC).isoformat(),
         "applies_to": "recent_delivery_history",
         "remote_read": remote_read,
         "read_status": read_status,
@@ -757,7 +757,7 @@ def manager_turn_context(
             config_path=remote_config_path,
         )
     result["portfolio_snapshot_id"] = result["snapshot_id"]
-    result["collection_completed_at"] = datetime.now(timezone.utc).isoformat()
+    result["collection_completed_at"] = datetime.now(UTC).isoformat()
     result["snapshot_id"] = "sha256:" + hashlib.sha256(
         json.dumps(result, ensure_ascii=False, sort_keys=True).encode()
     ).hexdigest()

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 import shlex
 import subprocess
@@ -125,7 +125,7 @@ def test_captured_vision_contract_preserves_closeout_and_original_observation(
     from tests.control_plane.test_final_outcome_diagnostics import material_run
 
     run = material_run()
-    stamp = datetime.now(timezone.utc).isoformat()
+    stamp = datetime.now(UTC).isoformat()
     run.update(goal_id=GOAL_ID, agent_id=AGENT_ID, generated_at=stamp)
     run["agent_vision"].update(agent_id=AGENT_ID, generated_at=stamp)
     run["vision_checkpoint"].update(agent_id=AGENT_ID, generated_at=stamp)

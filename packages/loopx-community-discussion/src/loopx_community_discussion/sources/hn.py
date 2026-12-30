@@ -56,7 +56,7 @@ def _search(query: str, since_unix: int, limit: int = 200) -> dict[str, Any]:
 
 
 def collect_hn(days: int) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    since_unix = int((dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=days)).timestamp())
+    since_unix = int((dt.datetime.now(dt.UTC) - dt.timedelta(days=days)).timestamp())
     warnings: list[str] = []
     facts: list[dict[str, Any]] = []
     for query, default_type in (("loopx", "external_discussion"), ("loop engineering", "ecosystem_signal")):

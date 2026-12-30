@@ -15,7 +15,7 @@ import time
 from collections.abc import Sequence
 from bisect import bisect_right
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from itertools import chain
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -505,7 +505,7 @@ def acknowledge(
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _entry(root: Path, goal_id: str | None, agent_id: str | None, request_id: str, *,

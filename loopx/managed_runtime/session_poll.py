@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import logging
 import os
 from typing import Any
@@ -60,7 +60,7 @@ def launching_resources(
 ) -> set[str]:
     """Only stagger starts on a shared directory during admission."""
     launching = set()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     for session in sessions:
         if not isinstance(session, Mapping):
             continue

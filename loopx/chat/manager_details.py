@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -35,7 +35,7 @@ def read_manager_goal_details(
     todo_id: str | None = None, query: str = "",
 ) -> dict[str, Any]:
     """Use Core's canonical-first read; never parse a private project document."""
-    observed_at = datetime.now(timezone.utc).isoformat()
+    observed_at = datetime.now(UTC).isoformat()
     try:
         route = resolve_goal_source_runtime_route(registry_path=registry_path, goal_id=goal_id)
         result = list_goal_todos(

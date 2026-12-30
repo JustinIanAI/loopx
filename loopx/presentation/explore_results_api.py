@@ -1,6 +1,6 @@
 """Loopback read adapter for the canonical Explore result projection."""
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import subprocess
 from urllib.parse import parse_qs, urlparse
 
@@ -81,7 +81,7 @@ def _explicit_clock(value):
         return None
     try:
         clock = datetime.fromisoformat(value.strip())
-        return clock.astimezone(timezone.utc) if clock.utcoffset() is not None else None
+        return clock.astimezone(UTC) if clock.utcoffset() is not None else None
     except (ValueError, OverflowError):
         return None
 

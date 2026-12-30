@@ -1,7 +1,7 @@
 """A foreign User gate must not become the admitted Agent's stop instruction."""
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 
 import pytest
@@ -94,7 +94,7 @@ def test_foreign_gate_cannot_override_stop_or_quota(tmp_path, provider, control)
     data = json.loads(registry.read_text())
     if control == "stopped":
         data["goals"][0]["activation"] = build_goal_activation(
-            state="stopped", updated_at=datetime.now(timezone.utc).isoformat(),
+            state="stopped", updated_at=datetime.now(UTC).isoformat(),
             reason="Stop the isolated boundary fixture.",
         )
     else:

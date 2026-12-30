@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from pathlib import Path
 from unittest import mock
@@ -17,7 +17,7 @@ from loopx.chat.store import (
 
 
 def _old_iso(hours: float = 48.0) -> str:
-    return (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat().replace("+00:00", "Z")
+    return (datetime.now(UTC) - timedelta(hours=hours)).isoformat().replace("+00:00", "Z")
 
 
 def test_startup_maintenance_skips_full_reads_on_compacted_terminal_turns(tmp_path: Path) -> None:

@@ -24,6 +24,7 @@ from loopx.extensions.lark.goal_topic_runtime import stream_lark_goal_topic_prof
 from loopx.extensions.lark.goal_topic_runtime_service import LarkGoalTopicRuntimeService
 from loopx.file_lock import try_exclusive_file_lock
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 
 @pytest.fixture(autouse=True, scope="module")
@@ -453,7 +454,7 @@ def test_one_callback_consumer_dispatches_both_card_protocols(tmp_path: Path):
 
 def test_chat_callback_service_preserves_operation_owner_and_private_session(steward, monkeypatch, tmp_path):
     import test_lark_goal_channel_operation as operation_fixture
-    from datetime import datetime, timezone
+    from datetime import datetime
     from loopx.capabilities.native_chat.project_context import coordination_runtime_root
     from loopx.extensions.lark import goal_channel_operation, goal_topic_runtime
 
@@ -516,7 +517,7 @@ def test_chat_callback_service_preserves_operation_owner_and_private_session(ste
             "payload_digest": operation["payload_digest"], "claim_id": operation["claim"]["claim_id"],
             "executor_revision": operation["executor_revision"], "summary": "Synthetic operation completed.",
             "simulation": True, "external_write_performed": False,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
         }
 
     monkeypatch.setattr(goal_channel_operation, "_execute_claimed_operation", execute)

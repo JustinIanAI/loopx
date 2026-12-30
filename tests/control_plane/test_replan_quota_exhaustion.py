@@ -1,5 +1,5 @@
 """Fresh replan work needs remaining compute; settlement retains its own owner."""
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import shlex
 from pathlib import Path
@@ -168,7 +168,7 @@ def test_exhausted_window_preserves_only_the_admitted_replan(
 
     # Another lane spends the remaining slot after the guard is committed.
     # Seed an ordinary ledger entry and let the production CLI account for it.
-    timestamp = datetime.now(timezone.utc).isoformat()
+    timestamp = datetime.now(UTC).isoformat()
     spend = {
         "classification": "quota_slot_spent", "generated_at": timestamp,
         "goal_id": CLI_GOAL, "agent_id": "different-agent",

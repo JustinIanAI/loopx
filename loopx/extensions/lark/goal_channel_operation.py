@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import re
@@ -524,7 +524,7 @@ def deliver_goal_channel_operation_card(
     )
     route = goal_channel_delivery_route(goal_id, lambda _goal_id: binding)
     card = build_goal_channel_operation_card(
-        proposal, now_ms=int(datetime.now(timezone.utc).timestamp() * 1000)
+        proposal, now_ms=int(datetime.now(UTC).timestamp() * 1000)
     )
     card_digest = _digest(card)
     key = str(operation["confirmation_digest"])
@@ -614,7 +614,7 @@ def deliver_goal_channel_operation_card(
     # Identity verification can cross the deadline. Fresh delivery uses the
     # shared TS expiry guard; historical callback reconstruction stays timeless.
     build_goal_channel_operation_card(
-        proposal, now_ms=int(datetime.now(timezone.utc).timestamp() * 1000)
+        proposal, now_ms=int(datetime.now(UTC).timestamp() * 1000)
     )
     try:
         sent = dict(session.send(card, key, route, receipt_message_id=prior_message_id))
@@ -675,7 +675,7 @@ def deliver_goal_channel_operation_card(
             delivery={
                 **delivery_binding,
                 "message_id": message_id,
-                "delivered_at": datetime.now(timezone.utc).isoformat(),
+                "delivered_at": datetime.now(UTC).isoformat(),
             },
         )
         store.record_operation_delivery_snapshot(
@@ -982,7 +982,7 @@ def recover_goal_channel_operation_results(
                     "app_id": str(current_delivery["app_id"]),
                     "card_digest": _digest(result_card),
                     "transport": "message_patch",
-                    "delivered_at": datetime.now(timezone.utc).isoformat(),
+                    "delivered_at": datetime.now(UTC).isoformat(),
                     **_result_delivery_stage(current),
                 },
             )
@@ -1212,7 +1212,7 @@ def handle_goal_channel_operation_callback(
                         "app_id": str(delivery["app_id"]),
                         "card_digest": _digest(result_card),
                         "transport": "callback_update",
-                        "delivered_at": datetime.now(timezone.utc).isoformat(),
+                        "delivered_at": datetime.now(UTC).isoformat(),
                         **_result_delivery_stage(decided),
                     },
                 )

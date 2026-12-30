@@ -8,7 +8,7 @@ payloads, card contents, principals, transcripts, or host-native traces.
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path, PurePosixPath
@@ -39,7 +39,7 @@ def _instant(value: object, *, field: str) -> datetime:
         raise ValueError(f"{field} must be an ISO-8601 timestamp") from exc
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError(f"{field} must include a timezone")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def _capture_instant(value: object, *, field: str) -> tuple[datetime, str]:

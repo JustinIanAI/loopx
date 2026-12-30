@@ -5,7 +5,7 @@ import json
 import os
 import stat
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -449,7 +449,7 @@ def handle_agent_turn_recall_command(
                 payload = run_agent_turn_recall(
                     config,
                     situation,
-                    observed_at=datetime.now(timezone.utc).isoformat(),
+                    observed_at=datetime.now(UTC).isoformat(),
                     read_authority_checkpoints=read_checkpoints,
                 ) | {
                     "goal_id": goal_id,

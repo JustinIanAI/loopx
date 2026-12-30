@@ -8,7 +8,7 @@ import shlex
 import shutil
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from hashlib import sha256
 from pathlib import Path
 
@@ -1126,7 +1126,7 @@ def test_quota_cli_all_detail_matches_repeated_canonical_selectors(
     # Compare selectors at the same observation instant, including freshness.
     monkeypatch.setattr(
         "loopx.control_plane.runtime.time.now_utc",
-        lambda: datetime(2026, 1, 2, tzinfo=timezone.utc),
+        lambda: datetime(2026, 1, 2, tzinfo=UTC),
     )
     with _stable_budget_fixture_root(tmp_path / "quota-detail-all") as stable_root:
         project, runtime, registry_path, state_file = _write_fixture(

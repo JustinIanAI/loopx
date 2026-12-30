@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
@@ -283,7 +283,7 @@ def observed_at_microseconds(value: str) -> int | Fraction:
     """Exact UTC microseconds, including precision datetime would truncate."""
 
     parsed = parse_observed_at(value)
-    elapsed = parsed - datetime.min.replace(tzinfo=timezone.utc)
+    elapsed = parsed - datetime.min.replace(tzinfo=UTC)
     key: int | Fraction = (elapsed.days * 86_400 + elapsed.seconds) * 1_000_000 + elapsed.microseconds
     zone_start = max(value.rfind("+"), value.rfind("-"), value.rfind("Z"))
     for match in re.finditer(r"[.,](\d+)", value):

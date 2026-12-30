@@ -1,5 +1,5 @@
 """Long-running interactive input keeps its real lifecycle and explicit limits."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from types import SimpleNamespace
 import queue
 
@@ -68,7 +68,7 @@ def test_queued_input_survives_long_wait_and_keeps_exact_identity(tmp_path, monk
     class Future(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime.now(timezone.utc) + timedelta(days=2)
+            return datetime.now(UTC) + timedelta(days=2)
     monkeypatch.setattr(chat_store, "datetime", Future)
     replay, created = store.create_queued_turn(sid, client_turn_id="original", message=turn["message"])
     assert not created and replay["turn_id"] == turn["turn_id"]

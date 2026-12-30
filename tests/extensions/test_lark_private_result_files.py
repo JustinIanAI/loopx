@@ -14,6 +14,7 @@ from test_native_steward_private import steward, finish  # noqa: F401
 
 from loopx.capabilities.manager_context import acknowledge, _root, _write, POLICY_SCHEMA
 from loopx.capabilities.manager_context.roundtrip import drain, report, reply_status
+from datetime import UTC
 
 pytestmark = pytest.mark.skipif(os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"),
                                 reason="result file snapshots require POSIX no-follow directory opens")
@@ -89,10 +90,10 @@ def test_remapped_message_resource_recovers_without_upload_or_send(file_return):
     state["download_available"] = True
     # Reload the real store; recovery must use the saved message's resource key.
     from loopx.chat.store import ChatSessionStore
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     recovered = ChatSessionStore(transport.core.controller.store.root.parent)
     drain(sender.root, sender.server.registry_path, recovered, sender,
-          now=datetime.now(timezone.utc) + timedelta(minutes=10))
+          now=datetime.now(UTC) + timedelta(minutes=10))
     assert reply_status(sender.root, route)[0]["status"] == "delivered"
     assert len(replies) == len(uploads) == 1 and uploads == [raw]
     assert len(downloads) == 2
@@ -100,7 +101,7 @@ def test_remapped_message_resource_recovers_without_upload_or_send(file_return):
 
 @pytest.mark.parametrize("change", [{"deleted": True}, {"reply_to": "om_elsewhere"}, None])
 def test_resource_read_rechecks_the_saved_post_before_downloading(file_return, monkeypatch, change):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.extensions.lark import return_files
 
     sender, _, _, route, _, provider, transport, replies, _, _, publish, uploads, downloads, _ = file_return
@@ -127,7 +128,7 @@ def test_resource_read_rechecks_the_saved_post_before_downloading(file_return, m
     assert reads == ["om_out_worker_1"] and not downloads
     assert reply_status(sender.root, route)[0]["status"] == "verification_required"
     drain(sender.root, sender.server.registry_path, store, sender,
-          now=datetime.now(timezone.utc) + timedelta(minutes=10))
+          now=datetime.now(UTC) + timedelta(minutes=10))
     assert len(uploads) == len(replies) == 1
     assert len(downloads) == (1 if change is None else 0)
     assert reply_status(sender.root, route)[0]["status"] == ("delivered" if change is None else "explicit_unverified")
@@ -147,16 +148,16 @@ def test_file_completion_feedback_waits_for_verified_bytes(file_return, monkeypa
     drain(sender.root, sender.server.registry_path, transport.core.controller.store, sender)
     assert cleanups == []
     state["download_available"] = True
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     drain(sender.root, sender.server.registry_path, transport.core.controller.store, sender,
-          now=datetime.now(timezone.utc) + timedelta(minutes=10))
+          now=datetime.now(UTC) + timedelta(minutes=10))
     assert reply_status(sender.root, route)[0]["status"] == "delivered"
     assert len(cleanups) == 1
 
 
 @pytest.mark.parametrize("update_id", [None, "file-result"])
 def test_route_failure_after_send_preserves_attempt_without_resending(file_return, monkeypatch, update_id):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     sender, _, _, route, _, provider, transport, replies, _, _, publish, uploads, _, state = file_return
     store = transport.core.controller.store
@@ -179,7 +180,7 @@ def test_route_failure_after_send_preserves_attempt_without_resending(file_retur
     def unavailable(**kwargs):
         raise ValueError("source unavailable")
     monkeypatch.setattr(transport, "return_inbox", unavailable)
-    now = datetime.now(timezone.utc) + timedelta(minutes=10)
+    now = datetime.now(UTC) + timedelta(minutes=10)
     drain(sender.root, sender.server.registry_path, store, sender, now=now)
     after = json.loads(path.read_text())
     assert after["status"] == "explicit_unverified"
@@ -299,7 +300,7 @@ def test_worker_ingress_returns_the_file_through_the_original_app(file_return, s
 
 
 def test_split_file_result_recovers_all_posts_and_downloads_only_the_last(file_return):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     sender, session, turn, route, _, provider, transport, replies, workspace, raw, _, uploads, downloads, state = file_return
     # The shared provider already records distinct remote posts in send order.
@@ -326,7 +327,7 @@ def test_split_file_result_recovers_all_posts_and_downloads_only_the_last(file_r
     assert content[-1]["files"][0]["key"] == "file_result_fixture"
     state["download_available"] = True
     drain(sender.root, sender.server.registry_path, store, sender,
-        now=datetime.now(timezone.utc) + timedelta(minutes=10))
+        now=datetime.now(UTC) + timedelta(minutes=10))
     assert reply_status(sender.root, route)[0]["status"] == "delivered"
     assert len(replies) == count and uploads == [raw] and len(downloads) == 2
     assert all(call[call.index("--message-id") + 1] == messages[-1]["message_id"] for call in downloads)

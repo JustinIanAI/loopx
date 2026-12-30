@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any
 
 from .control_plane.runtime.time import parse_timestamp
@@ -74,7 +74,7 @@ def build_interface_budget_cadence(
     freshness_hours: int = DEFAULT_INTERFACE_BUDGET_FRESHNESS_HOURS,
 ) -> dict[str, Any]:
     checked_dt = parse_timestamp(checked_at)
-    now_dt = parse_timestamp(now) if now is not None else datetime.now(timezone.utc)
+    now_dt = parse_timestamp(now) if now is not None else datetime.now(UTC)
     headrooms = [
         headroom
         for surface in surfaces
@@ -127,7 +127,7 @@ def compact_interface_budget_cadence(
     next_due_at = str(value.get("next_check_due_at") or "").strip()
     checked_dt = parse_timestamp(checked_at)
     next_due_dt = parse_timestamp(next_due_at)
-    now_dt = parse_timestamp(now) if now is not None else datetime.now(timezone.utc)
+    now_dt = parse_timestamp(now) if now is not None else datetime.now(UTC)
     overdue = bool(next_due_dt and now_dt and now_dt >= next_due_dt)
     within_budget = value.get("within_budget") is True
     headroom_remaining = _number(value.get("headroom_remaining"))

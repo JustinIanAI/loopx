@@ -6,7 +6,7 @@ import os
 import stat
 import tempfile
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -366,7 +366,7 @@ def run_configured_agent_turn_recall(
             }
         )
 
-    effective_observed_at = observed_at or datetime.now(timezone.utc).isoformat()
+    effective_observed_at = observed_at or datetime.now(UTC).isoformat()
     result = run_agent_turn_recall(
         config,
         situation,

@@ -275,7 +275,7 @@ def test_steward_return_reconciles_single_text_with_receiver_ledger(
     import shutil
     import sqlite3
     from contextlib import closing
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import SimpleNamespace
 
     from loopx.capabilities.manager_context import acknowledge, roundtrip
@@ -312,7 +312,7 @@ def test_steward_return_reconciles_single_text_with_receiver_ledger(
         db.execute("CREATE TABLE inbox (id INTEGER PRIMARY KEY, chat TEXT, source TEXT, content TEXT)")
         db.execute("CREATE TABLE attempts (request_key TEXT, scan_day INTEGER)")
     recent_keys = {}
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     current_time = start
 
     class ReturnClock(datetime):

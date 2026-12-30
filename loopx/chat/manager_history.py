@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -30,7 +30,7 @@ def delivery_history_window(window_start=None, window_end=None):
     if (start.tzinfo is None or end.tzinfo is None
             or not timedelta(0) < end - start <= timedelta(days=90)):
         raise ValueError("delivery window must be positive, offset-aware and at most 90 days")
-    return start.astimezone(timezone.utc), end.astimezone(timezone.utc)
+    return start.astimezone(UTC), end.astimezone(UTC)
 
 
 def _recorded_web_references(references):
@@ -146,7 +146,7 @@ def read_manager_delivery_history(
         "window_days": None if window else lookback_days,
         **({"window_bounds": "[start,end)", "window_complete": end <= now} if window else {}),
         **({"includes_outcome_gaps": True} if include_outcome_gaps else {}),
-        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "observed_at": datetime.now(UTC).isoformat(),
         "deliveries": [],
     }
     try:

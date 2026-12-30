@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import os
 import subprocess
 from pathlib import Path
@@ -117,7 +117,7 @@ def _freshness(
             if freshness_commit
             else None
         ),
-        now=datetime(2026, 7, 13, 4, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 13, 4, tzinfo=UTC),
     )
 
 
@@ -489,7 +489,7 @@ def test_python_distribution_ignores_archive_manifest_version(tmp_path: Path) ->
             "revision_relation": "installed_behind",
         },
         python_distribution=_installed_distribution(installer="pip"),
-        now=datetime(2026, 7, 13, 4, tzinfo=timezone.utc),
+        now=datetime(2026, 7, 13, 4, tzinfo=UTC),
     )
 
     assert freshness["status"] == "python_distribution"

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import UTC
 import json
 import os
 from pathlib import Path
@@ -348,14 +349,14 @@ def test_default_invocation_persists_backoff_state(
 
 
 def test_compact_observation_caps_idle_sleep_at_the_earliest_deadline(tmp_path, monkeypatch):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from loopx.cli_commands.quota_presentation import project_scheduler_observation
     from loopx.control_plane.scheduler import scheduler_hint
     from loopx.control_plane.scheduler.arbitration import SchedulerArbitration, SchedulerDisposition
     from loopx.control_plane.scheduler.execution_context import scheduler_execution_context_for_runtime_profile
 
-    monkeypatch.setattr(scheduler_hint, "now_utc", lambda: datetime(2026, 10, 1, tzinfo=timezone.utc))
+    monkeypatch.setattr(scheduler_hint, "now_utc", lambda: datetime(2026, 10, 1, tzinfo=UTC))
     payload = {
         "ok": True, "should_run": False,
         "interaction_contract": {"agent_channel": {"must_attempt": False}},

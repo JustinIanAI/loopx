@@ -12,7 +12,7 @@ import json
 import os
 import tempfile
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -260,7 +260,7 @@ def collect_capture_host_diagnostics(
 ) -> dict[str, Any]:
     """Read registered capture host records without opening private spools."""
 
-    current = now or datetime.now(timezone.utc)
+    current = now or datetime.now(UTC)
     directory = runtime_root / CAPTURE_HOST_HEALTH_DIRNAME
     hosts: list[dict[str, Any]] = []
     for record_path in sorted(directory.glob("*.json")) if directory.is_dir() else ():

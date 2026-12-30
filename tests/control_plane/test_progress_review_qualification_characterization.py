@@ -1,7 +1,7 @@
 """Complete public-safe readback parity; retire crossing pins with the Python facade."""
 from collections import Counter
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from difflib import unified_diff
 import hashlib
 import json
@@ -187,7 +187,7 @@ def test_large_legal_receipt_batch_uses_the_existing_snapshot_transport(service)
             },
         )
         observed['run']['generated_at'] = (
-            datetime(2026, 9, 21, tzinfo=timezone.utc) + timedelta(seconds=index)
+            datetime(2026, 9, 21, tzinfo=UTC) + timedelta(seconds=index)
         ).strftime('%Y-%m-%dT%H:%M:%SZ')
         write_progress_review_receipt(runner.root, runner.goal_id, observed)
     result = external_progress_review_context(goal, runner.root)
@@ -215,7 +215,7 @@ def test_assist_256_receipt_batch_evaluates_obligation_via_snapshot_transport(se
     runs = []
     for index in range(256):
         generated_at = (
-            datetime(2026, 9, 21, tzinfo=timezone.utc) + timedelta(seconds=index)
+            datetime(2026, 9, 21, tzinfo=UTC) + timedelta(seconds=index)
         ).strftime('%Y-%m-%dT%H:%M:%SZ')
         observed = receipt(
             goal_id=runner.goal_id,

@@ -275,7 +275,7 @@ source = ["loopx"]
 relative_files = true
 
 [tool.ruff.lint]
-extend-select = ["W191"]
+extend-select = ["W191", "UP017"]
 
 [tool.mypy]
 python_version = "3.11"

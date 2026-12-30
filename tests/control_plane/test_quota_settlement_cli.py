@@ -9,7 +9,7 @@ import shlex
 import subprocess
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -1506,7 +1506,7 @@ def test_typed_outcome_gap_settles_exact_turn_without_becoming_progress(
     assert mismatch_rc == 1, mismatch
     assert "settlement binding does not match" in mismatch["error"]
 
-    due_at = (datetime.now(timezone.utc) + timedelta(minutes=5)).replace(
+    due_at = (datetime.now(UTC) + timedelta(minutes=5)).replace(
         microsecond=0
     ).isoformat().replace("+00:00", "Z")
     wait_rc, wait = _run_cli(
@@ -3108,7 +3108,7 @@ def test_unbound_automatic_turn_backs_off_until_explicit_selection(
     _initialize_fixture_authority(project, runtime, provider=provider)
     # Anchor the synthetic clock in the past so recorded ACK timestamps are also
     # elapsed relative to wall-clock time when LOOPX_TEST_FORCE_SUBPROCESS_CLI=1.
-    clock = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(minutes=30)
+    clock = datetime.now(UTC).replace(microsecond=0) - timedelta(minutes=30)
     monkeypatch.setattr(scheduler_hint, "now_utc", lambda: clock)
     guard_args = ("quota", "should-run", "--codex-app", "--goal-id", GOAL_ID, "--agent-id", AGENT_ID)
 
@@ -5914,7 +5914,7 @@ def test_same_second_historical_ack_requires_writeback_after_admission(
     )
     assert rc == 0 and refreshed["appended"] is True, refreshed
     assert refreshed["autonomous_replan_ack"]["semantic_delta"]["obligation_id"] == obligation
-    same_second = recorded.replace(microsecond=0).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    same_second = recorded.replace(microsecond=0).astimezone(UTC).isoformat().replace("+00:00", "Z")
     index_path = runtime / "goals" / GOAL_ID / "runs" / "index.jsonl"
     rows = [json.loads(line) for line in index_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     matched_runs = [row for row in rows if row.get("turn_instance_id") == later_turn]
@@ -5935,7 +5935,7 @@ def test_same_second_historical_ack_requires_writeback_after_admission(
         "after", "time_after_log_before", "receipt_fill", "foreign_todo", "blank_identity",
     }
     written_at = (recorded + timedelta(microseconds=1 if time_after else -1)).astimezone(
-        timezone.utc).isoformat().replace("+00:00", "Z")
+        UTC).isoformat().replace("+00:00", "Z")
     log_path = runtime / "goals" / GOAL_ID / "rollout-event-log.jsonl"
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     event = next(item for item in events
@@ -6025,7 +6025,7 @@ def test_retired_instance_writeback_cannot_drop_same_second_historical_ack(
     )
     assert rc == 0 and refreshed["appended"] is True, refreshed
     assert refreshed["autonomous_replan_ack"]["semantic_delta"]["obligation_id"] == obligation
-    same_second = recorded.replace(microsecond=0).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    same_second = recorded.replace(microsecond=0).astimezone(UTC).isoformat().replace("+00:00", "Z")
     index_path = runtime / "goals" / GOAL_ID / "runs" / "index.jsonl"
     rows = [json.loads(line) for line in index_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     matched_runs = [row for row in rows if row.get("turn_instance_id") == later_turn]
@@ -6037,8 +6037,8 @@ def test_retired_instance_writeback_cannot_drop_same_second_historical_ack(
         payload["generated_at"] = same_second
         source.write_text(json.dumps(payload), encoding="utf-8")
     index_path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    written_at = (recorded + timedelta(microseconds=1)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
-    retired_at = (recorded - timedelta(seconds=1)).astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    written_at = (recorded + timedelta(microseconds=1)).astimezone(UTC).isoformat().replace("+00:00", "Z")
+    retired_at = (recorded - timedelta(seconds=1)).astimezone(UTC).isoformat().replace("+00:00", "Z")
     log_path = runtime / "goals" / GOAL_ID / "rollout-event-log.jsonl"
     events = [json.loads(line) for line in log_path.read_text(encoding="utf-8").splitlines() if line.strip()]
     event = next(item for item in events

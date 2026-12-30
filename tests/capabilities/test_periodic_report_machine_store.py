@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -51,7 +51,7 @@ def _apply(runtime_root: Path, defaults: dict) -> dict:
         machine_defaults=defaults,
         execute=True,
         expected_plan_revision=preview["plan_revision"],
-        now=datetime(2026, 9, 3, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 3, tzinfo=UTC),
     )
 
 
@@ -189,7 +189,7 @@ def test_rollback_restores_the_exact_prior_policy_and_is_idempotent(
         transaction_id=update["transaction_id"],
         execute=True,
         expected_plan_revision=preview["plan_revision"],
-        now=datetime(2026, 9, 3, 1, tzinfo=timezone.utc),
+        now=datetime(2026, 9, 3, 1, tzinfo=UTC),
     )
 
     assert result["status"] == "rolled_back"

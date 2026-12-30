@@ -11,6 +11,7 @@ import pytest
 from loopx.chat import agent as chat_agent
 from loopx.capabilities.native_chat import codex_auth
 from loopx.capabilities.native_chat.project_context import ChatProjectContexts
+from datetime import UTC
 
 
 def provider_fixture(home, provider, thread_id="original-thread"):
@@ -295,7 +296,7 @@ def test_installed_native_resume_preserves_original_provider_across_transport_sw
     """Real SDK outcomes; only the prior synthetic input is a fixture, never resume."""
     import queue
     import threading
-    from datetime import datetime, timezone
+    from datetime import datetime
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     binary = os.environ['LOOPX_TEST_NATIVE_CODEX_BINARY']
     home, work = tmp_path / 'native', tmp_path / 'work'
@@ -335,7 +336,7 @@ def test_installed_native_resume_preserves_original_provider_across_transport_sw
         thread_id = thread['id']
         # Native allocates its path before persisting the first input. Supply
         # minimal prior input with the real native-returned ID/path/metadata.
-        stamp = datetime.fromtimestamp(thread['createdAt'], timezone.utc).isoformat()
+        stamp = datetime.fromtimestamp(thread['createdAt'], UTC).isoformat()
         path = Path(thread['path'])
         path.parent.mkdir(parents=True, exist_ok=True)
         rows = [{'timestamp': stamp, 'type': 'session_meta', 'payload': {

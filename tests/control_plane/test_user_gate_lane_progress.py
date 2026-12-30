@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -580,7 +580,7 @@ def test_acked_human_gate_advances_despite_unrelated_historical_host_failure(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     monkeypatch.setattr(scheduler_hint_module, "now_utc", lambda: now)
     payload = build_quota_should_run(
         _status_payload(gate_action_kind="refine_benchmark_treatment", blocks_deferred=True),

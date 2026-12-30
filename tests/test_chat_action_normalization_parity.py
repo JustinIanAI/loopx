@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import json
 import math
@@ -113,7 +113,7 @@ def _make_service(tmp_path: Path) -> ChatActionService:
 
 def _op_request(payload: dict[str, object], *, simulated: bool = True, executor: dict[str, object] | None = None) -> dict[str, object]:
     digest = _digest(payload)
-    expires = utc_isoformat(datetime.now(timezone.utc) + timedelta(hours=2))
+    expires = utc_isoformat(datetime.now(UTC) + timedelta(hours=2))
     return {
         "schema_version": "loopx_operation_request_v0",
         "goal_id": "g1",

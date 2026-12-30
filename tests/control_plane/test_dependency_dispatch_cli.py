@@ -1,7 +1,7 @@
 """Actual work after local gates and dated waits, using public local providers."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import shlex
 import sys
@@ -232,14 +232,14 @@ def test_dated_wait_rechecks_current_readiness_and_dispatches_original_work_once
     original = resume_condition.build_todo_resume_evaluation_request
 
     def evaluated(*args, **kwargs):
-        instant = datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=clock["seconds"])
+        instant = datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=clock["seconds"])
         kwargs["evaluated_at"] = instant.isoformat().replace("+00:00", "Z")
         return original(*args, **kwargs)
 
     monkeypatch.setattr(resume_condition, "build_todo_resume_evaluation_request", evaluated)
     # Native canonical queries receive the owning runtime clock directly.
     monkeypatch.setattr("loopx.control_plane.runtime.time.now_utc",
-        lambda: datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=clock["seconds"]))
+        lambda: datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=clock["seconds"]))
     vision = goal.root / "dated-vision.json"
     vision.write_text(json.dumps({"schema_version": "goal_vision_replan_contract_v0", "state": "vision_drift_detected",
         "todo_delta": [f"activate:{waiting}"], "vision_patch": {"advancement_policy": "as_needed",

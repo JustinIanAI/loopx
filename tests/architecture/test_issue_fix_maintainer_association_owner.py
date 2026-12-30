@@ -49,7 +49,7 @@ from __future__ import annotations
 
 import ast
 import pathlib
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 import pytest
 
@@ -163,7 +163,7 @@ def test_the_candidate_reader_loads_the_borrowed_name_and_binds_neither() -> Non
 
 ANCHOR_URL = "https://github.com/o/r/issues/1#issuecomment-anchor"
 REPLY_URL = "https://github.com/o/r/issues/1#issuecomment-reply"
-ANCHOR_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
+ANCHOR_AT = datetime(2026, 1, 1, tzinfo=UTC)
 
 
 def _signal(

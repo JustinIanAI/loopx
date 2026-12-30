@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from typing import Any
 
@@ -58,7 +58,7 @@ def test_receipt_path_fails_closed_without_state_path() -> None:
 def test_record_and_read_receipt_round_trip(tmp_path: Path) -> None:
     state_path = tmp_path / "goals" / "goal-1.md"
     goal = {"id": "goal-1", "state_file": "goals/goal-1.md", "repo": str(tmp_path)}
-    now = datetime(2026, 8, 13, 10, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 13, 10, 0, 0, tzinfo=UTC)
     receipt = record_host_poll_receipt(
         goal,
         state_path,
@@ -79,7 +79,7 @@ def test_record_and_read_receipt_round_trip(tmp_path: Path) -> None:
 def test_receipt_increments_poll_count_and_marks_terminal_stops(tmp_path: Path) -> None:
     state_path = tmp_path / "goals" / "goal-1.md"
     goal = {"id": "goal-1", "state_file": "goals/goal-1.md", "repo": str(tmp_path)}
-    now = datetime(2026, 8, 13, 10, 0, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 13, 10, 0, 0, tzinfo=UTC)
     first = record_host_poll_receipt(
         goal, state_path, agent_id=None, decision=run_now_decision(), now=now
     )

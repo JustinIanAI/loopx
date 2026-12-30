@@ -5,7 +5,7 @@ from typing import Any, cast
 import os
 import shutil
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 from pathlib import Path
 
@@ -213,7 +213,7 @@ def archive_runtime_goal(
     if source.resolve().parent != goals_root:
         raise ValueError("runtime goal directory resolved outside the goals root")
 
-    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     archive_base = (
         archive_root.expanduser() if archive_root else runtime_root / "archived-goals"
     )

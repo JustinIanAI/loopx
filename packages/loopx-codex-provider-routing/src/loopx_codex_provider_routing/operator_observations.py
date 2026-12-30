@@ -21,12 +21,12 @@ def utc_timestamp(value: Any) -> str | None:
         return None
     try:
         if re.fullmatch("\\d+(?:\\.\\d+)?", raw):
-            parsed = dt.datetime.fromtimestamp(float(raw), tz=dt.timezone.utc)
+            parsed = dt.datetime.fromtimestamp(float(raw), tz=dt.UTC)
         else:
             parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=dt.timezone.utc)
-            parsed = parsed.astimezone(dt.timezone.utc)
+                parsed = parsed.replace(tzinfo=dt.UTC)
+            parsed = parsed.astimezone(dt.UTC)
     except (OverflowError, ValueError):
         return None
     return parsed.isoformat(timespec="seconds").replace("+00:00", "Z")

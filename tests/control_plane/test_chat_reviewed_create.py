@@ -1,6 +1,6 @@
 """Reviewed App creates must retain their revision through the actual write."""
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from http.client import HTTPConnection
 from threading import Thread
 
@@ -152,7 +152,7 @@ def test_http_create_uses_goal_runtime(tmp_path, monkeypatch, provider, route, k
             def interrupt_after_create(*args, **kwargs):
                 raise OSError("Interrupted after the reviewed Monitor was created")
 
-            monitor_time = datetime.now(timezone.utc).replace(microsecond=0)
+            monitor_time = datetime.now(UTC).replace(microsecond=0)
             monkeypatch.setattr("loopx.chat.actions.now_utc", lambda: monitor_time)
             monkeypatch.setattr("loopx.control_plane.todos.provider_create.now_local", lambda: monitor_time.isoformat())
             with monkeypatch.context() as fault:

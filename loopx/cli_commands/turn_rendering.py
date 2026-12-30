@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import shlex
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -346,7 +346,7 @@ def render_loopx_turn_execution_markdown(payload: dict[str, object]) -> str:
     admission: dict[str, Any] = raw_admission if isinstance(raw_admission, dict) else {}
     next_ms = admission.get("next_eligible_at_ms")
     next_at = (
-        datetime.fromtimestamp(next_ms / 1000, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+        datetime.fromtimestamp(next_ms / 1000, tz=UTC).isoformat().replace("+00:00", "Z")
         if isinstance(next_ms, (int, float)) and not isinstance(next_ms, bool)
         else None
     )

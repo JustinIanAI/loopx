@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import http.client
 import json
@@ -231,7 +231,7 @@ def test_concurrent_retry_cancel_and_interruption_preserve_one_effect(
     record = work._record(ident)
     record.update(
         status="rendering",
-        updated_at=(datetime.now(timezone.utc) - timedelta(minutes=4)).isoformat(),
+        updated_at=(datetime.now(UTC) - timedelta(minutes=4)).isoformat(),
     )
     media._save(work._bundle(ident) / "record.json", record)
     assert work.inspect(ident)["status"] == "interrupted"

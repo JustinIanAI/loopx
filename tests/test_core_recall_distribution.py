@@ -3,7 +3,7 @@
 import json
 import os
 import subprocess
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -53,7 +53,7 @@ def _install_fixture_provider(tmp_path, core_python, configuration):
         "schema_version": "reward_memory_active_record_v0", "corpus_id": corpus["corpus_id"],
         "candidate_ref": "candidate:checked-artifact", "target_class": corpus["class_id"],
         "content_summary": guidance, "scope": corpus["scope"],
-        "lifecycle": {"state": "active", "expires_at": (datetime.now(timezone.utc) + timedelta(days=1)).isoformat()},
+        "lifecycle": {"state": "active", "expires_at": (datetime.now(UTC) + timedelta(days=1)).isoformat()},
     }
     trace = tmp_path / "provider-operations"
     source = f'''#!{core_python}

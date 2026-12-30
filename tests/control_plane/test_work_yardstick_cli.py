@@ -4,7 +4,7 @@ The deterministic actor proves transport/adoption attribution, not model quality
 or a causal benchmark gain. No evaluator, credentials or active Goal are used.
 """
 import hashlib
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from itertools import groupby
 import json
 from pathlib import Path
@@ -1262,7 +1262,7 @@ def test_work_yardstick_successor_remains_current_after_clock_rollback(tmp_path,
 
     project, runtime, path = setup(tmp_path, provider=provider)
     source = tmp_path / "finding.json"
-    wall_time = datetime.now(timezone.utc).replace(microsecond=100000)
+    wall_time = datetime.now(UTC).replace(microsecond=100000)
 
     class AttachmentClock(datetime):
         @classmethod
@@ -1337,7 +1337,7 @@ def test_committed_pending_capture_recovers_after_disable_without_new_authority(
 
     command = refresh_command(turn, source)
 
-    wall_time = datetime.now(timezone.utc).replace(microsecond=100001)
+    wall_time = datetime.now(UTC).replace(microsecond=100001)
 
     class AttachmentClock(datetime):
         @classmethod

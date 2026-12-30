@@ -6,7 +6,7 @@ import hashlib
 import json
 import os
 from collections.abc import Iterator, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from .goal_channel_contracts import bindings_for_goal
@@ -301,7 +301,7 @@ def record_source_assignment(
         "assigned_owner": owner_kind,
         "assigned_goal_id": goal_id,
         "assigned_target_ref": target_ref,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     }
     return _write_source_handling(path, payload)
 
@@ -356,7 +356,7 @@ def record_source_completion(
         "assigned_target_ref": target_ref,
         "manager_completed": manager_completed,
         "completed_workers": completed_workers,
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": datetime.now(UTC).isoformat(),
     }
     return _write_source_handling(path, payload)
 

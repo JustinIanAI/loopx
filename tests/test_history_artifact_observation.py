@@ -7,7 +7,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -24,7 +24,7 @@ def history_case(tmp_path, monkeypatch):
     index.parent.mkdir(parents=True)
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
-    start = datetime(2026, 9, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 9, 1, tzinfo=UTC)
     now = start + timedelta(seconds=1001)
     monkeypatch.setattr(
         "loopx.control_plane.runtime.run_context_retention.now_utc_iso",

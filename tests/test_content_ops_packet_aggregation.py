@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -45,7 +45,7 @@ def test_aggregation_timestamp_resolves_at_call_time(
     connector_packets, monkeypatch, builder, timestamp_args
 ):
     for hour in (10, 11):
-        now = datetime(2030, 1, 2, hour, tzinfo=timezone.utc)
+        now = datetime(2030, 1, 2, hour, tzinfo=UTC)
         monkeypatch.setattr(runtime_time, "now_utc", lambda: now)
         payload = builder(**connector_packets, **timestamp_args)
         aggregate_surface = payload.get("surface", payload)
@@ -73,7 +73,7 @@ def test_report_timestamp_resolves_at_call_time(
     monkeypatch, builder, extra_args, report_key, timestamp_args
 ):
     for hour in (10, 11):
-        clock = Mock(return_value=datetime(2030, 1, 2, hour, tzinfo=timezone.utc))
+        clock = Mock(return_value=datetime(2030, 1, 2, hour, tzinfo=UTC))
         monkeypatch.setattr(runtime_time, "now_utc", clock)
         payload = builder(
             channel_count=2, recent_record_count=50, report_count=5, api_request_count=54,
@@ -111,11 +111,11 @@ def test_content_ops_cli_timestamp(connector_packets, tmp_path, generated_at, co
     if generated_at is not None:
         argv.extend(["--generated-at", generated_at])
 
-    before = datetime.now(timezone.utc).replace(microsecond=0)
+    before = datetime.now(UTC).replace(microsecond=0)
     result = subprocess.run(
         argv, cwd=Path(__file__).resolve().parents[1], capture_output=True, text=True, check=True
     )
-    after = datetime.now(timezone.utc).replace(microsecond=0)
+    after = datetime.now(UTC).replace(microsecond=0)
     payload = json.loads(result.stdout)
     assert payload["ok"] is True
     if command == "aggregate-packets":

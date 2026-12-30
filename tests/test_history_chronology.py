@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from typing import Any
@@ -347,7 +347,6 @@ def test_load_index_reuses_artifact_existence_checks_for_duplicate_rows(
 def test_load_index_snapshot_rejects_comma_multi_object_and_preserves_u2028_and_time_parity(
     tmp_path: Path,
 ) -> None:
-    from datetime import timezone
     from loopx.control_plane.runtime.time import chronology_key, parse_timestamp
 
     index_path = tmp_path / "index.jsonl"
@@ -374,10 +373,10 @@ def test_load_index_snapshot_rejects_comma_multi_object_and_preserves_u2028_and_
     assert snap.records[0]["note"] == "line\u2028break"
 
     assert parse_timestamp("2026-11-27T23:23:55Z") == datetime(
-        2026, 11, 27, 23, 23, 55, tzinfo=timezone.utc
+        2026, 11, 27, 23, 23, 55, tzinfo=UTC
     )
     assert parse_timestamp("2026-11-27T23:23:55.123456Z") == datetime(
-        2026, 11, 27, 23, 23, 55, 123456, tzinfo=timezone.utc
+        2026, 11, 27, 23, 23, 55, 123456, tzinfo=UTC
     )
     assert parse_timestamp("2026-11-27T24:00:00Z") is None
     assert chronology_key("2026-11-27T23:23:55.000000Z")[0] == 1
@@ -410,7 +409,6 @@ def test_load_index_snapshot_rejects_comma_multi_object_and_preserves_u2028_and_
 
 
 def test_parse_timestamp_offset_fast_path_matches_full_normalizer() -> None:
-    from datetime import timezone
 
     from loopx.control_plane.runtime.time import (
         _parse_timestamp_text,
@@ -447,9 +445,9 @@ def test_parse_timestamp_offset_fast_path_matches_full_normalizer() -> None:
             try:
                 parsed = datetime.fromisoformat(stable)
                 expected = (
-                    parsed.replace(tzinfo=timezone.utc)
+                    parsed.replace(tzinfo=UTC)
                     if parsed.tzinfo is None
-                    else parsed.astimezone(timezone.utc)
+                    else parsed.astimezone(UTC)
                 )
             except (ValueError, OverflowError):
                 expected = None

@@ -6,7 +6,7 @@ It calculates boundaries.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, UTC
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -82,7 +82,7 @@ def _occurrences(schedule: dict[str, str], center: date) -> list[datetime]:
             continue
         wall = datetime.combine(day, time(int(fields["BYHOUR"]), int(fields["BYMINUTE"])))
         try:
-            candidate = wall.replace(tzinfo=zone, fold=0).astimezone(timezone.utc)
+            candidate = wall.replace(tzinfo=zone, fold=0).astimezone(UTC)
             roundtrip = candidate.astimezone(zone).replace(tzinfo=None)
         except OverflowError:
             continue
@@ -95,7 +95,7 @@ def _occurrences(schedule: dict[str, str], center: date) -> list[datetime]:
 def _current(now: datetime) -> datetime:
     if now.tzinfo is None or now.utcoffset() is None:
         raise ValueError("cadence evaluation time must include a UTC offset")
-    return now.astimezone(timezone.utc)
+    return now.astimezone(UTC)
 
 
 def report_cadence_next_due_at(raw: object, *, now: datetime) -> str | None:

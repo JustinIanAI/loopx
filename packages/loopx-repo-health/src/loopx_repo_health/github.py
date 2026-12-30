@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from statistics import quantiles
 from typing import Any
 
@@ -131,7 +131,7 @@ class GitHubRepoHealthCollector:
         self._rate_limit_remaining: int | None = None
 
     def collect(self) -> RepoHealthSnapshot:
-        captured_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        captured_at = datetime.now(UTC).isoformat(timespec="seconds")
         repo_meta, headers = _request_json(f"/repos/{self.owner}/{self.repo}")
         self._rate_limit_remaining = _rate_limit_remaining(headers)
         repo = {

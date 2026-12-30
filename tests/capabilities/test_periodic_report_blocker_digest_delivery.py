@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 from pathlib import Path
 from typing import Any
@@ -309,7 +309,7 @@ def test_goal_configuration_and_cadence_journal_blocker_digest_rollover(
     assert subscription["blocker_digest"]["locale"] == "zh"
 
     # Monday 09:35 Asia/Shanghai == 01:35 UTC
-    mon = datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc)
+    mon = datetime(2026, 12, 14, 1, 35, tzinfo=UTC)
     adm1 = admit_cadence_window(
         runtime_root=runtime_root,
         goal_id=goal_id,
@@ -340,12 +340,12 @@ def test_goal_configuration_and_cadence_journal_blocker_digest_rollover(
         goal_id=goal_id,
         agent_id="worker-alpha",
         subscription=subscription,
-        now=datetime(2026, 12, 14, 3, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 14, 3, 0, tzinfo=UTC),
     )
     assert adm1_again["status"] == "already_delivered"
 
     # Tuesday 09:35 Asia/Shanghai rolls over and archives Monday so streak lookup succeeds.
-    tue = datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc)
+    tue = datetime(2026, 12, 15, 1, 35, tzinfo=UTC)
     adm2 = admit_cadence_window(
         runtime_root=runtime_root,
         goal_id=goal_id,
@@ -461,9 +461,9 @@ def test_managed_session_blocker_digest_zero_llm_multi_day_folding_and_empty_sup
 
     # Mon, Tue, Wed -> Day 1 full, Day 2 full, Day 3 anti-fatigue collapsed!
     days = [
-        datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc),
-        datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc),
-        datetime(2026, 12, 16, 1, 35, tzinfo=timezone.utc),
+        datetime(2026, 12, 14, 1, 35, tzinfo=UTC),
+        datetime(2026, 12, 15, 1, 35, tzinfo=UTC),
+        datetime(2026, 12, 16, 1, 35, tzinfo=UTC),
     ]
     results = []
     for day in days:
@@ -485,7 +485,7 @@ def test_managed_session_blocker_digest_zero_llm_multi_day_folding_and_empty_sup
     update_goal_todo(**common, todo_id=blocker_id, role="agent", status="open")
     thu_receipt, thu_mutated = runner.deliver_due(
         _SESSION_ID,
-        now=datetime(2026, 12, 17, 1, 35, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 17, 1, 35, tzinfo=UTC),
     )
     assert thu_mutated is True
     assert thu_receipt["outcome"] == "suppressed_empty"
@@ -882,7 +882,7 @@ def test_retry_anchors_history_start_at_to_immutable_window_due_at(
     # +messages-mget fails. The pending window and frozen blocker_digest_intent (including
     # verified target_digest) are retained on disk.
     with pytest.raises((RuntimeError, ValueError)):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=UTC))
 
     assert cli_state["send_calls"] == 1
     assert cli_state["send_calls_by_chat"] == {"oc_demo_chat_1": 1}
@@ -907,7 +907,7 @@ def test_retry_anchors_history_start_at_to_immutable_window_due_at(
     # Attempt 2 while bound to channel B must fail closed: zero sends to B, zero history reads
     # or settlement against B, same window remains pending.
     with pytest.raises(RuntimeError, match="target or project-Bot identity changed"):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 15, 0, 2, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 15, 0, 2, tzinfo=UTC))
 
     journal_after_rebind = read_cadence_journal(runtime_root=runtime_root, goal_id=goal_id)
     assert journal_after_rebind is not None
@@ -925,7 +925,7 @@ def test_retry_anchors_history_start_at_to_immutable_window_due_at(
     }
     cli_state["message_meta"]["om_channel_b_copy"] = ("oc_demo_chat_2", "cli_a1b2c3d4e5f60718")
     with pytest.raises(RuntimeError, match="target or project-Bot identity changed"):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 15, 0, 3, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 15, 0, 3, tzinfo=UTC))
     assert cli_state["send_calls"] == 1
     assert cli_state["send_calls_by_chat"].get("oc_demo_chat_2", 0) == 0
     journal_still_pending = read_cadence_journal(runtime_root=runtime_root, goal_id=goal_id)
@@ -937,7 +937,7 @@ def test_retry_anchors_history_start_at_to_immutable_window_due_at(
     _write_demo_goal_channel_binding(tmp_path, goal_id, chat_id="oc_demo_chat_1")
     receipt, mutated = runner.deliver_due(
         _SESSION_ID,
-        now=datetime(2026, 12, 15, 0, 5, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 15, 0, 5, tzinfo=UTC),
     )
     assert mutated is True
     assert receipt["window_id"] == window_id_attempt_1
@@ -1023,7 +1023,7 @@ def test_retry_fails_closed_on_project_bot_drift_and_legacy_intent_without_targe
 
     # Attempt 1 sends to channel A with Bot 1, then fails readback.
     with pytest.raises((RuntimeError, ValueError)):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=UTC))
     assert cli_state["send_calls"] == 1
 
     # Rebind same channel A to a DIFFERENT project bot: retry must fail closed with zero new sends.
@@ -1036,7 +1036,7 @@ def test_retry_fails_closed_on_project_bot_drift_and_legacy_intent_without_targe
         bot_display_name="Demo Project Bot Two",
     )
     with pytest.raises(RuntimeError, match="target or project-Bot identity changed"):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 40, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 40, tzinfo=UTC))
     assert cli_state["send_calls"] == 1
 
     # Restore original Bot 1 binding, then simulate a legacy unsettled intent on disk without
@@ -1049,7 +1049,7 @@ def test_retry_fails_closed_on_project_bot_drift_and_legacy_intent_without_targe
 
     calls_before_legacy_retry = len(cli_state["calls"])
     with pytest.raises(RuntimeError, match="lacks verified target identity digest"):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 45, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 45, tzinfo=UTC))
     assert len(cli_state["calls"]) == calls_before_legacy_retry
     assert cli_state["send_calls"] == 1
     still_pending = read_cadence_journal(runtime_root=runtime_root, goal_id=goal_id)
@@ -1070,7 +1070,7 @@ def test_retry_fails_closed_on_project_bot_drift_and_legacy_intent_without_targe
     journal_path.write_text(json.dumps(raw_journal, indent=2), encoding="utf-8")
     next_receipt, next_mutated = runner.deliver_due(
         _SESSION_ID,
-        now=datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 15, 1, 35, tzinfo=UTC),
     )
     assert next_mutated is True
     assert next_receipt["outcome"] == "delivered"
@@ -1081,7 +1081,7 @@ def test_retry_fails_closed_on_project_bot_drift_and_legacy_intent_without_targe
     # The subsequent window on the same verified target increments cleanly to streak 2.
     day3_receipt, day3_mutated = runner.deliver_due(
         _SESSION_ID,
-        now=datetime(2026, 12, 16, 1, 35, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 16, 1, 35, tzinfo=UTC),
     )
     assert day3_mutated is True
     assert day3_receipt["outcome"] == "delivered"
@@ -1153,7 +1153,7 @@ def test_retry_reconciles_first_card_when_all_blockers_cleared_before_retry(
     )
 
     with pytest.raises((RuntimeError, ValueError)):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=UTC))
     assert cli_state["send_calls"] == 1
 
     # Clear all blockers before retry; retry must reconcile the sent card rather than recording suppressed_empty.
@@ -1161,7 +1161,7 @@ def test_retry_reconciles_first_card_when_all_blockers_cleared_before_retry(
 
     receipt, mutated = runner.deliver_due(
         _SESSION_ID,
-        now=datetime(2026, 12, 14, 1, 42, tzinfo=timezone.utc),
+        now=datetime(2026, 12, 14, 1, 42, tzinfo=UTC),
     )
     assert mutated is True
     assert receipt["outcome"] == "delivered"
@@ -1247,7 +1247,7 @@ def test_subscription_disabled_during_history_lookup_blocks_before_send(
     )
 
     with pytest.raises(RuntimeError, match="no longer active"):
-        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc))
+        runner.deliver_due(_SESSION_ID, now=datetime(2026, 12, 14, 1, 35, tzinfo=UTC))
 
     assert disabled_during_history["applied"] is True
     assert cli_state["send_calls"] == 0
@@ -1380,7 +1380,7 @@ def test_pump_process_managed_session_with_real_chat_session_store_and_admission
         def submit_turn(self, *args: Any, **kwargs: Any) -> Any:
             raise AssertionError("blocker-digest must never submit an LLM turn")
 
-    due_monday = datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc)
+    due_monday = datetime(2026, 12, 14, 1, 35, tzinfo=UTC)
 
     class _FrozenDateTime(datetime):
         @classmethod
@@ -1508,7 +1508,7 @@ def test_configuration_guard_blocks_stranding_edit_on_pending_blocker_digest_int
         ),
     )
 
-    day1 = datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc)
+    day1 = datetime(2026, 12, 14, 1, 35, tzinfo=UTC)
     with pytest.raises(RuntimeError, match="could not verify project-Bot send and readback"):
         runner.deliver_due(_SESSION_ID, now=day1)
 
@@ -1557,7 +1557,7 @@ def test_configuration_guard_blocks_stranding_edit_on_pending_blocker_digest_int
 
     # 7. After reconciliation succeeds, editing locale is allowed and next window delivers normally.
     _save_config(edited_locale)
-    day2 = datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc)
+    day2 = datetime(2026, 12, 15, 1, 35, tzinfo=UTC)
     receipt2, mutated2 = runner.deliver_due(_SESSION_ID, now=day2)
     assert mutated2 is True
     assert receipt2["outcome"] == "delivered"
@@ -1649,11 +1649,11 @@ def test_anti_fatigue_folding_resets_when_goal_channel_or_bot_rebinds_across_win
         )
 
         weekdays = [
-            datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc),  # Mon
-            datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc),  # Tue
-            datetime(2026, 12, 16, 1, 35, tzinfo=timezone.utc),  # Wed
-            datetime(2026, 12, 17, 1, 35, tzinfo=timezone.utc),  # Thu
-            datetime(2026, 12, 18, 1, 35, tzinfo=timezone.utc),  # Fri
+            datetime(2026, 12, 14, 1, 35, tzinfo=UTC),  # Mon
+            datetime(2026, 12, 15, 1, 35, tzinfo=UTC),  # Tue
+            datetime(2026, 12, 16, 1, 35, tzinfo=UTC),  # Wed
+            datetime(2026, 12, 17, 1, 35, tzinfo=UTC),  # Thu
+            datetime(2026, 12, 18, 1, 35, tzinfo=UTC),  # Fri
         ]
         receipts: list[dict[str, Any]] = []
         for idx, day in enumerate(weekdays):
@@ -1875,11 +1875,11 @@ def test_anti_fatigue_folding_threshold_one_expands_first_rebind_and_new_blocker
         )
 
         weekdays = [
-            datetime(2026, 12, 14, 1, 35, tzinfo=timezone.utc),  # Day 1 (Mon): A, initial
-            datetime(2026, 12, 15, 1, 35, tzinfo=timezone.utc),  # Day 2 (Tue): A, repeat
-            datetime(2026, 12, 16, 1, 35, tzinfo=timezone.utc),  # Day 3 (Wed): B, rebind
-            datetime(2026, 12, 17, 1, 35, tzinfo=timezone.utc),  # Day 4 (Thu): B, +new blocker
-            datetime(2026, 12, 18, 1, 35, tzinfo=timezone.utc),  # Day 5 (Fri): B, repeat
+            datetime(2026, 12, 14, 1, 35, tzinfo=UTC),  # Day 1 (Mon): A, initial
+            datetime(2026, 12, 15, 1, 35, tzinfo=UTC),  # Day 2 (Tue): A, repeat
+            datetime(2026, 12, 16, 1, 35, tzinfo=UTC),  # Day 3 (Wed): B, rebind
+            datetime(2026, 12, 17, 1, 35, tzinfo=UTC),  # Day 4 (Thu): B, +new blocker
+            datetime(2026, 12, 18, 1, 35, tzinfo=UTC),  # Day 5 (Fri): B, repeat
         ]
         receipts: list[dict[str, Any]] = []
         for idx, day in enumerate(weekdays):

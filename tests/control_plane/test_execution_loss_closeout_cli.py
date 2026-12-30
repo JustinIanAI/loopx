@@ -1,7 +1,7 @@
 """A lost execution generation can close only its original Turn, without spend."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from hashlib import sha256
 import json
 import shlex
@@ -266,9 +266,9 @@ def _fixture(tmp_path, monkeypatch, capsys, provider, *, prepared=True,
 
         # Registered transport clock seams, never edits to persisted lease bytes.
         monkeypatch.setattr(runtime_time, "datetime", AfterExpiryDatetime)
-        monkeypatch.setattr(task_lease, "now_utc", lambda: after_expiry.astimezone(timezone.utc))
+        monkeypatch.setattr(task_lease, "now_utc", lambda: after_expiry.astimezone(UTC))
         monkeypatch.setattr(rollout_event_log, "_now_iso", lambda: runtime_time.now_local_iso(timespec="microseconds"))
-        assert runtime_time.now_utc() == after_expiry.astimezone(timezone.utc)
+        assert runtime_time.now_utc() == after_expiry.astimezone(UTC)
         replacement = _claim(context, replacement_owner, "execution-loss-replacement-claim")
         context["current_claim"] = replacement
         assert replacement["claim_operation_id"] != claim["claim_operation_id"]
@@ -587,7 +587,7 @@ def test_guard_cannot_requalify_a_replaced_pre_epoch_receipt(tmp_path, monkeypat
 ])
 def test_replacement_and_closeout_in_receipt_second(tmp_path, monkeypatch, capsys, provider,
                                                    whole_second_writer):
-    second = datetime.now(timezone.utc).replace(microsecond=0)
+    second = datetime.now(UTC).replace(microsecond=0)
     clock = second + timedelta(milliseconds=250)
 
     class FixtureDatetime(datetime):

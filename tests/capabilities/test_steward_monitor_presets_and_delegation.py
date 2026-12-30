@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import http.client
 import json
 from pathlib import Path
@@ -79,7 +79,7 @@ def test_collect_signal_monitor_delegation_filter_lifecycle_and_fail_closed(
         "result_hash": None,
     }
 
-    current_time = {"value": datetime(2026, 12, 8, 11, 0, 0, tzinfo=timezone.utc)}
+    current_time = {"value": datetime(2026, 12, 8, 11, 0, 0, tzinfo=UTC)}
     current_rows: list[dict[str, Any]] = [
         {
             "request_id": "1" * 64,
@@ -140,7 +140,7 @@ def test_collect_signal_monitor_delegation_filter_lifecycle_and_fail_closed(
     assert snap1["delegation_summary"]["active_healthy_count"] == 1
 
     # T+1h45m: still <2h -> stable hash, 0 model calls.
-    current_time["value"] = datetime(2026, 12, 8, 11, 45, 0, tzinfo=timezone.utc)
+    current_time["value"] = datetime(2026, 12, 8, 11, 45, 0, tzinfo=UTC)
     obs2, follow2 = collect_signal_monitor(
         controller,
         actor=actor,
@@ -171,7 +171,7 @@ def test_collect_signal_monitor_delegation_filter_lifecycle_and_fail_closed(
     fail_tracking["raise"] = False
 
     # T+2h05m: crosses min_ack_stall_hours -> stalled_unacknowledged, triggers follow-up.
-    current_time["value"] = datetime(2026, 12, 8, 12, 5, 0, tzinfo=timezone.utc)
+    current_time["value"] = datetime(2026, 12, 8, 12, 5, 0, tzinfo=UTC)
     obs3, follow3 = collect_signal_monitor(
         controller,
         actor=actor,
@@ -189,7 +189,7 @@ def test_collect_signal_monitor_delegation_filter_lifecycle_and_fail_closed(
     # Adopted + open Owner user_gate in context["goals"] stays active_healthy past 6h.
     current_rows[0]["decision"] = {"status": "adopt", "at": "2026-12-08T12:10:00Z"}
     current_rows[0]["inbox_state"] = "adopted"
-    current_time["value"] = datetime(2026, 12, 8, 19, 30, 0, tzinfo=timezone.utc)
+    current_time["value"] = datetime(2026, 12, 8, 19, 30, 0, tzinfo=UTC)
     obs4, _ = collect_signal_monitor(
         controller,
         actor=actor,

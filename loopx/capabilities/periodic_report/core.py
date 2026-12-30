@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 
 from ...public_safe_text import PUBLIC_SAFE_SLUG_PATTERN
@@ -163,7 +163,7 @@ def _timestamp(value: object, label: str) -> str:
         raise ValueError(f"{label} must be an ISO-8601 timestamp") from exc
     if parsed.tzinfo is None:
         raise ValueError(f"{label} must include a UTC offset")
-    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _normalize_window(raw: object) -> dict[str, str]:

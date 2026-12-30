@@ -10,7 +10,7 @@ import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 from ...control_plane.effect_runtime import (
@@ -499,7 +499,7 @@ def _parse_review_epoch_ms(value: object) -> int | None:
     except ValueError:
         return None
     if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
+        parsed = parsed.replace(tzinfo=UTC)
     return int(round(parsed.timestamp() * 1000))
 
 

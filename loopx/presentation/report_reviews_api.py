@@ -6,11 +6,12 @@ from urllib.parse import parse_qs, urlparse
 
 from ..capabilities.periodic_report.review import report_review_inventory, read_report_review
 from ..control_plane.coordination.local_authority import CanonicalAuthorityRequired
+from datetime import UTC
 
 
 class ReportReviewsRequestMixin:
     def _report_review_destination(self) -> None:
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from ..capabilities.periodic_report.cadence import report_cadence_next_due_at
         from ..capabilities.periodic_report.goal_configuration import configuration_summary, uses_default_review_destination
@@ -30,7 +31,7 @@ class ReportReviewsRequestMixin:
                 "available": resolve_default_report_feedback_route(goal_id, bindings) is not None,
                 "configured": configured,
                 "enabled": enabled,
-                "next_due_at": report_cadence_next_due_at(config["schedule"], now=datetime.now(timezone.utc))
+                "next_due_at": report_cadence_next_due_at(config["schedule"], now=datetime.now(UTC))
                 if enabled and config.get("schedule") is not None else None,
             })
         except (KeyError, OSError, TypeError, ValueError, RuntimeError):

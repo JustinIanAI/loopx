@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import json
 import os
 from pathlib import Path
@@ -56,7 +56,7 @@ def _resolve_python(requested: str) -> Path:
 
 
 def _release_id(requested: str | None, releases_dir: Path) -> str:
-    base = requested or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    base = requested or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     candidate = base
     suffix = 2
     while (releases_dir / candidate).exists():
@@ -503,7 +503,7 @@ def install_windows(
     bundle_builder = source_root / "scripts/chat_bundle.py"
     releases_dir = install_root / "releases"
     releases_dir.mkdir(parents=True, exist_ok=True)
-    installed_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    installed_at = datetime.now(UTC).replace(microsecond=0).isoformat()
 
     with exclusive_file_lock(install_root / ".install-guard"):
         if bundle_builder.is_file():

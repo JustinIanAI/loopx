@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import date, datetime, timezone
+from datetime import date, datetime, UTC
 import hashlib
 from importlib import import_module
 import json
@@ -982,7 +982,7 @@ def collect_active_extension_presentation_surfaces(
     """Read active, doctor-ready surface declarations and revision-bound data."""
 
     state_path = Path(state_file).expanduser()
-    observed_at = now or datetime.now(timezone.utc)
+    observed_at = now or datetime.now(UTC)
     if observed_at.tzinfo is None:
         raise ValueError("presentation surface collection `now` must be timezone-aware")
     items: list[Payload] = []

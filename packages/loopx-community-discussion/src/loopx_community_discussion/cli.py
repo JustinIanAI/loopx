@@ -64,7 +64,7 @@ def build_scan(owner: str, repo: str, days: int) -> dict[str, Any]:
     }
     return {
         "schema_version": SCAN_SCHEMA_VERSION,
-        "scan_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat(),
+        "scan_at": dt.datetime.now(dt.UTC).replace(microsecond=0).isoformat(),
         "window_days": days,
         "repo": {"owner": owner.strip(), "name": repo.strip()},
         "stats": {

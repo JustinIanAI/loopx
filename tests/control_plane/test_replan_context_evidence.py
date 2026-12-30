@@ -4,7 +4,7 @@ import json
 import shlex
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -232,7 +232,7 @@ def test_generated_omitted_read_recovers_full_agent_history_before_limit(tmp_pat
     }]}))
     index = runtime / "goals/evidence-goal/runs/index.jsonl"
     index.parent.mkdir(parents=True)
-    start = datetime(2026, 8, 18, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 18, tzinfo=UTC)
     own = []
     for i in range(221):
         own.append(_run(generated_at=(start + timedelta(seconds=i)).isoformat(),
@@ -275,10 +275,10 @@ def test_generated_omitted_read_recovers_full_agent_history_before_limit(tmp_pat
 
 @pytest.mark.parametrize("count", [40, 12000])
 def test_truncated_display_cannot_make_an_old_blocker_new(count):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.control_plane.work_items.progress_observation import semantic_delta_from_writeback
 
-    start = datetime(2026, 8, 19, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 8, 19, 1, tzinfo=UTC)
     rows = [_run(generated_at=(start + timedelta(seconds=i)).isoformat(), progress_observation={
         "schema_version": "typed_progress_observation_v0", "result_class": "blocked",
         "blocker_id": f"blocker-{i}", "evidence_ids": [f"proof-{i}"],

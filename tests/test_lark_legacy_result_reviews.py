@@ -1,5 +1,5 @@
 """Independent original-source returns through the existing worker and native protocol."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -96,7 +96,7 @@ def test_original_worker_returns_each_legacy_message_without_replaying_business(
         artifact.write_text("catalog-item:verified")
         Path(store.load_session(earlier[1]["session_id"])["codex_home"]).mkdir(parents=True, exist_ok=True)
         runtime.adapters.pop(earlier[1]["session_id"]).close_session()
-        clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+        clock = datetime.now(UTC) + timedelta(seconds=61)
         class AfterBackoff(datetime):
             @classmethod
             def now(cls, tz=None):

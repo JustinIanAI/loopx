@@ -17,6 +17,7 @@ from canonical_authority_fixture import initialize_canonical_source_fixture
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 
 from loopx.control_plane.effect_runtime import restart_effect_runtime
+from datetime import UTC
 
 REPO = Path(__file__).resolve().parents[2]
 GOAL = "scheduled-vision-fixture"
@@ -250,13 +251,13 @@ def test_mixed_replan_settles_vision_after_linking_delegation_to_todo(tmp_path, 
     subject = (*scope, "--request-id", incoming["request_id"])
     guard = ("quota", "should-run", "--codex-app", "--context-delivery", "off", *scope, "--turn-instance-id")
     def record_peer_result(index):
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from loopx.capabilities.explore.result_log import (
             append_explore_result_event, build_explore_finding_event, build_explore_node_event, explore_result_log_path,
         )
         log = explore_result_log_path(runtime, GOAL)
-        stamp = datetime.now(timezone.utc).isoformat()
+        stamp = datetime.now(UTC).isoformat()
         node = f"question-peer-{index}"
         append_explore_result_event(log, build_explore_node_event(
             goal_id=GOAL, agent_id=sender, node_id=node, node_kind="question", recorded_at=stamp,
@@ -830,13 +831,13 @@ def test_real_cli_worker_keeps_automatic_wait_alive_and_honors_explicit_stop(
 @pytest.mark.parametrize("provider", ["file", "sqlite"])
 def test_deferred_todo_without_vision_wakes_original_agent_at_deadline(tmp_path, isolated_effect, monkeypatch, provider):
     from argparse import Namespace
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.control_plane.runtime import time as runtime_time
 
     monkeypatch.syspath_prepend(str(REPO / "scripts"))
     import external_scheduler_worker as worker
 
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     due = now + timedelta(hours=2, seconds=17)
 
     class FixtureDatetime(datetime):

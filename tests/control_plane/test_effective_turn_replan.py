@@ -6,7 +6,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -855,7 +855,7 @@ def test_due_stride_replan_survives_successor_transition_until_decision(
                 alias = {**({"goal_ref": persisted["goal_ref"]} if "goal_ref" in persisted else {}),
                          "agent_id": AGENT_ID,
                          "turn_instance_id": "stride-due-replan",
-                         "generated_at": datetime.now(timezone.utc).isoformat(),
+                         "generated_at": datetime.now(UTC).isoformat(),
                          "classification": classification}
                 assert project_replan_history(
                     [alias, *reversed(runs)], operation="periodic", agent_id=AGENT_ID,
@@ -902,7 +902,7 @@ def test_verified_negative_work_counts_without_a_score_gain(tmp_path: Path) -> N
         cwd=project,
     )
     assert rc == 0, guard
-    due = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat(
+    due = (datetime.now(UTC) + timedelta(minutes=10)).isoformat(
         timespec="seconds"
     )
     rc, waiting = _run_cli(

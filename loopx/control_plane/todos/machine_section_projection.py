@@ -14,7 +14,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 from ..runtime.time import parse_timestamp
 from ..coordination.coordination_state_contract import (
@@ -194,7 +194,7 @@ def _validate_projection_decision_scope(
         ) from exc
 
 
-_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _created_at_micros(record: Mapping[str, object]) -> tuple[int, int]:

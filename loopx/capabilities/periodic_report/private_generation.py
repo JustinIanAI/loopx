@@ -8,7 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -322,7 +322,7 @@ def freeze_private_report(*, root: Path, window: dict[str, Any], response: dict[
         # model attempt never becomes permission to regenerate it automatically.
         atomic_write_json(response_path, response)
         authored = _load_editorial_response(request=request, response_path=response_path)
-        generated_at = datetime.now(timezone.utc).isoformat()
+        generated_at = datetime.now(UTC).isoformat()
         document = build_periodic_report_document(title=authored["title"], generated_at=generated_at,
             period_window={"start_at": window["start_at"], "end_at": window["due_at"]},
             profile=window["profile_ref"], sources=_report_sources(authored, request, generated_at),

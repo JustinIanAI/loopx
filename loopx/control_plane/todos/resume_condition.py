@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import json
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from typing import Any
 from pathlib import Path
 
@@ -105,7 +105,7 @@ def normalize_todo_resume_when(value: Any) -> str | None:
             parsed = datetime.fromisoformat(
                 timestamp.replace("Z", "+00:00").replace("z", "+00:00")
             )
-            utc = parsed.astimezone(timezone.utc)
+            utc = parsed.astimezone(UTC)
         except (OverflowError, ValueError):
             return None
         if parsed.tzinfo is None:

@@ -9,7 +9,7 @@ import runpy
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -101,7 +101,7 @@ def _check(
         "result_schema_version": EXPECTED_RESULT_SCHEMA_BY_QUALIFICATION[
             qualification_id
         ],
-        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(UTC).isoformat(),
         **(verify_tree_fields(str((source or {}).get("git_commit", commit))) if qualification_id == "verify_tree"
            else {"result_digest": DIGEST, "summary": _summary(qualification_id, commit=commit)}),
     }
@@ -788,7 +788,7 @@ def test_qualify_release_commit_resume_requires_exact_source_and_reduces_junit(
         "status": "passed",
         "result_schema_version": "pytest_summary_v0",
         "result_digest": runner._canonical_sha256(counts),
-        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": datetime.now(UTC).isoformat(),
         "summary": counts,
     }
     manifest = _manifest(source=expected)

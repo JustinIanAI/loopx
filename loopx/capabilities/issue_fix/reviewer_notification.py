@@ -5,7 +5,7 @@ import json
 import re
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, UTC
 from pathlib import Path, PurePosixPath
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -306,7 +306,7 @@ def reviewer_notification_idempotency_key(
 
 def _parse_delivery_observed_at(value: str | None) -> datetime:
     if value is None:
-        return datetime.now(timezone.utc)
+        return datetime.now(UTC)
     text = str(value).strip()
     if not text:
         raise ValueError("delivery_observed_at must not be empty")
@@ -360,7 +360,7 @@ def _delivery_window_decision(
         "timezone": timezone_name,
         "start": start_text,
         "end": end_text,
-        "observed_at": observed.astimezone(timezone.utc)
+        "observed_at": observed.astimezone(UTC)
         .isoformat()
         .replace("+00:00", "Z"),
     }
@@ -369,7 +369,7 @@ def _delivery_window_decision(
         if local >= next_start:
             next_start += timedelta(days=1)
         decision["not_before"] = (
-            next_start.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+            next_start.astimezone(UTC).isoformat().replace("+00:00", "Z")
         )
     return decision
 

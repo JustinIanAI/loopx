@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from contextlib import nullcontext
 
 import pytest
@@ -70,7 +70,7 @@ def test_facade_builds_through_bounded_should_run_module(monkeypatch) -> None:
     # Compare both entrypoints at one observation instant; all freshness and
     # authority fields remain part of the exact parity assertion below.
     monkeypatch.setattr("loopx.control_plane.runtime.time.now_utc",
-        lambda: datetime(2026, 1, 1, tzinfo=timezone.utc))
+        lambda: datetime(2026, 1, 1, tzinfo=UTC))
     payload = _advancement_quota_payload()
 
     facade_packet = facade_build_quota_should_run(payload, goal_id=GOAL_ID)

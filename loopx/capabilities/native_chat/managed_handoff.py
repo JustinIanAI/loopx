@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager, ExitStack, suppress
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -105,7 +105,7 @@ def _confirm(launch: SessionLaunch, target: Any, checkout: Path) -> None:
 def _admit(controller: Any, row: dict[str, Any], selection: dict[str, Any]) -> Path:
     try:
         _resolve("require_regular_session_paths")(controller.store, selection["session_id"])
-        capacity_at = None if "reconnect_after_turn_id" in selection else datetime.now(timezone.utc).isoformat()
+        capacity_at = None if "reconnect_after_turn_id" in selection else datetime.now(UTC).isoformat()
         if (controller.closed.is_set() or row.get("session_id") != selection["session_id"]
                 or not row.get("managed_agent_id") or not row.get("managed_workspace_path")
                 # Permission edits launch nothing. The locked handoff check owns

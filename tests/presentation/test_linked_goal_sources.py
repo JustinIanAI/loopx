@@ -5,7 +5,7 @@ solver, model account or installed App is changed by this regression suite.
 """
 import copy
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from pathlib import Path
@@ -134,7 +134,7 @@ def native_source(w, name='original', task_text='Check the original question aga
 
 def strategy_runs(raw):
     """Independent native index fixture: old strategies survive the status window."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
 
     runs = Path(raw['runtime_root']) / 'goals' / 'solver-goal' / 'runs'
     runs.mkdir(parents=True, exist_ok=True)
@@ -147,7 +147,7 @@ def strategy_runs(raw):
                            'stopped': ['Rejected candidate: negative result retained.'],
                            'unresolved_questions': ['Actual subsequent adoption remains unknown.']}}
         rows.append({'goal_id': 'solver-goal', 'agent_id': 'source-worker',
-            'generated_at': (datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(minutes=41 * index)).isoformat(),
+            'generated_at': (datetime(2026, 1, 1, tzinfo=UTC) + timedelta(minutes=41 * index)).isoformat(),
             'classification': 'state_recorded', 'json_path': str(runs / f'record-{index}.json'),
             'agent_vision': vision})
     # Accounting records are not fabricated strategy versions.

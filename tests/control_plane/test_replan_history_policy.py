@@ -7,6 +7,7 @@ from loopx.status import (
     autonomous_replan_periodic_review_from_runs,
 )
 from loopx.control_plane.work_items.progress_observation import typed_progress_repeat_trigger
+from datetime import UTC
 
 AGENT = "history-worker"
 
@@ -239,11 +240,11 @@ def test_long_history_keeps_evidence_beyond_rpc_limit() -> None:
 
 
 def test_streak_codec_carries_one_clock_for_all_monitor_facts(monkeypatch) -> None:
-    from datetime import datetime, timezone
+    from datetime import datetime
     from loopx.control_plane.work_items import replan_history_codec as codec
 
     calls, clocks = [], []
-    observed = datetime(2030, 1, 1, tzinfo=timezone.utc)
+    observed = datetime(2030, 1, 1, tzinfo=UTC)
 
     def clock():
         clocks.append(True)

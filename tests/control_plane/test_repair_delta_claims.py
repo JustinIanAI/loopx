@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 
 from loopx.control_plane.work_items.repair_delta import (
     repair_delta_kinds_have_accountable_progress,
@@ -26,7 +26,7 @@ def _validate(
         advancement_policy=advancement_policy,
         next_action_changed=False,
         vision_patch_written=False,
-        observed_at=datetime(2026, 8, 1, tzinfo=timezone.utc),
+        observed_at=datetime(2026, 8, 1, tzinfo=UTC),
         selected_todo_id=selected_todo_id,
         newest_first_runs=newest_first_runs,
     )

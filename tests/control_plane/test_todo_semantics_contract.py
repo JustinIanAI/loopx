@@ -52,6 +52,7 @@ from loopx.control_plane.todos.todo_semantics import (
     todo_summary_monitor_writeback_supported,
     todo_summary_open_count,
 )
+from datetime import UTC
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 _IGNORE_MARKER = "type" + ": ignore"
@@ -488,11 +489,11 @@ def test_scoped_monitor_handle_excludes_peer_only_fallback() -> None:
 
 
 def test_summary_reuse_expires_on_time_change_or_new_facts(monkeypatch: pytest.MonkeyPatch) -> None:
-    from datetime import datetime, timezone
+    from datetime import datetime
     from loopx.control_plane.scheduler.external_evidence_observation import projected_monitor_handle
 
     clock = 10
-    monkeypatch.setattr(todo_summary_semantics.monitor_todo, "now_utc", lambda: datetime.fromtimestamp(clock, timezone.utc))
+    monkeypatch.setattr(todo_summary_semantics.monitor_todo, "now_utc", lambda: datetime.fromtimestamp(clock, UTC))
     row = {
         "task_class": TODO_TASK_CLASS_MONITOR, "status": "open", "text": "Observe", "target_key": "github_pr:42",
         "next_due_at": "1970-01-01T00:00:12Z", "expires_at": "1970-01-01T00:00:14Z",

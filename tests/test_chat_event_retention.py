@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import gc
 import json
 from pathlib import Path
@@ -24,7 +24,7 @@ def _write_completed_turn(root: Path, *, with_events: bool = True) -> tuple[Path
                 "turn_id": "turn",
                 "status": "completed",
                 "completed_at": (
-                    datetime.now(timezone.utc) - timedelta(days=2)
+                    datetime.now(UTC) - timedelta(days=2)
                 ).isoformat(),
             }
         ),

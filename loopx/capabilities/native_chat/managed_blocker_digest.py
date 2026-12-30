@@ -9,7 +9,7 @@ dispatches verified Goal Channel delivery without ever starting an LLM turn.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 import inspect
 from pathlib import Path
@@ -128,7 +128,7 @@ class ManagedSessionBlockerDigest:
         actor, subscription, registry_path, runtime_root = resolved
         goal_id = str(actor["goal_id"])
         agent_id = str(actor["agent_id"])
-        evaluated_at = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+        evaluated_at = (now or datetime.now(UTC)).astimezone(UTC)
 
         def _live_subscription() -> dict[str, object] | None:
             latest = self.subscription(session_id)

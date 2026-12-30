@@ -11,6 +11,7 @@ import time
 import pytest
 
 from loopx import usage_goal, usage_ping
+from datetime import UTC
 
 
 @pytest.fixture
@@ -251,7 +252,7 @@ def _bound_cycle_through_detached_ts(tmp_path, monkeypatch, usage_transport, *, 
     and runtime root the way an ordinary `loopx --registry .loopx/registry.json`
     call does: relative to the caller, not to the detached child.
     """
-    from datetime import datetime, timezone
+    from datetime import datetime
     registry, rollout = _bound_fixture(tmp_path, monkeypatch)
     if header_characters:
         rollout.write_text(json.dumps({"type": "session_meta", "payload": {
@@ -291,9 +292,9 @@ def _bound_cycle_through_detached_ts(tmp_path, monkeypatch, usage_transport, *, 
         time.sleep(max(0, (now + 2000 - time.time_ns() // 1_000_000) / 1000))
     end = time.time_ns() // 1_000_000
     with rollout.open("a") as stream:
-        stream.write(json.dumps({"type": "event_msg", "timestamp": datetime.now(timezone.utc).isoformat(), "payload": {
-            "type": "task_complete", "turn_id": "turn-a", "started_at": now / 1000 if numeric_seconds else datetime.fromtimestamp(now / 1000, timezone.utc).isoformat(),
-            "completed_at": (now + 2000) / 1000 if numeric_seconds else datetime.fromtimestamp(end / 1000, timezone.utc).isoformat(),
+        stream.write(json.dumps({"type": "event_msg", "timestamp": datetime.now(UTC).isoformat(), "payload": {
+            "type": "task_complete", "turn_id": "turn-a", "started_at": now / 1000 if numeric_seconds else datetime.fromtimestamp(now / 1000, UTC).isoformat(),
+            "completed_at": (now + 2000) / 1000 if numeric_seconds else datetime.fromtimestamp(end / 1000, UTC).isoformat(),
             "last_agent_message": "PRIVATE CONTENT MUST NOT LEAVE THE SESSION",
         }}) + "\n")
     publish("spend")

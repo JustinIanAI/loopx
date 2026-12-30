@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import closing, contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 import shlex
@@ -287,16 +287,16 @@ def test_cli_recovers_later_context_without_concluding_deferred_requests(inbox):
     assert read_ids(root) == set(expected[:20])
     assert first.get("next_cursor"), "pending request 21 has no recovery cursor"
 
-    second_started = datetime.now(timezone.utc)
+    second_started = datetime.now(UTC)
     second = cli(root, registry, "read", "--cursor", first["next_cursor"])
-    second_finished = datetime.now(timezone.utc)
+    second_finished = datetime.now(UTC)
     assert ids(second) == expected[20:40] and second["has_more"]
     assert second["items"][0]["brief"] == brief
     assert read_ids(root) == set(expected[:40])
     # Every CLI invocation starts a fresh process; replay never consumes a page.
-    replay_started = datetime.now(timezone.utc)
+    replay_started = datetime.now(UTC)
     replay = cli(root, registry, "read", "--cursor", first["next_cursor"])
-    replay_finished = datetime.now(timezone.utc)
+    replay_finished = datetime.now(UTC)
     stable_pages = []
     for page, started, finished in (
         (second, second_started, second_finished),

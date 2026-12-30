@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -427,7 +427,7 @@ def _retire_failed_cadence_window_locked(*, runtime_root: Path, goal_id: str,
             raise ValueError("the failed window retirement changed its source")
         return current
     current["retirement"] = {"reason": reason,
-        "source_receipt_id": source_receipt_id, "retired_at": datetime.now(timezone.utc).isoformat()}
+        "source_receipt_id": source_receipt_id, "retired_at": datetime.now(UTC).isoformat()}
     atomic_write_json(cadence_journal_path(runtime_root, goal_id), current)
     return current
 
@@ -496,7 +496,7 @@ def _reserve_window(path: Path, window: dict[str, Any], now: datetime,
                     supersedes: str | None) -> dict[str, Any]:
     entry = {
         "schema_version": JOURNAL_SCHEMA, "goal_id": window["goal_id"],
-        "window": window, "admitted_at": now.astimezone(timezone.utc).isoformat(),
+        "window": window, "admitted_at": now.astimezone(UTC).isoformat(),
         "publication": None,
         **({"supersedes": supersedes} if supersedes else {}),
     }

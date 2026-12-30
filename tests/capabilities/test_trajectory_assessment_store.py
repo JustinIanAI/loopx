@@ -7,7 +7,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 from loopx.control_plane.collaboration.action_store import (
@@ -934,7 +934,7 @@ def _request_usage_fixture():
     rows[8:8] = [request("two", "b", tokens(40, 20, 5), tokens(160, 90, 22))]
     for i, row in enumerate(rows):
         row["timestamp"] = (
-            datetime(2026, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=i)
+            datetime(2026, 1, 1, tzinfo=UTC) + timedelta(seconds=i)
         ).isoformat()
     return "\n".join(json.dumps(row) for row in rows) + "\n"
 
@@ -1164,7 +1164,7 @@ def test_large_usage_real_cli_register_readback_and_replay(pack, monkeypatch):
     from loopx.control_plane import effect_runtime
 
     scope, _, old, input_path, sources, _ = pack
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    start = datetime(2026, 1, 1, tzinfo=UTC)
     rows = [dict(type="session_meta", payload=dict(id="solver-session"))]
     for turn in range(1, 4501):
         payloads = [
@@ -1602,7 +1602,7 @@ def test_authenticated_loopx_card_decisions_capture_through_registration_cli(
 ):
     scope, _, original, input_path, sources, _ = pack
     store = ChatActionStore(scope["runtime_root"] / "chat" / "actions")
-    now = datetime.now(timezone.utc).replace(microsecond=0)
+    now = datetime.now(UTC).replace(microsecond=0)
     start = now - timedelta(minutes=10)
     operation_delivered = now - timedelta(minutes=8)
     operation_confirmed = now - timedelta(minutes=3)

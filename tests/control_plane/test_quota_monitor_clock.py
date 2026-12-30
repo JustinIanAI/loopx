@@ -1,7 +1,7 @@
 """Quota monitor selection uses full source, one instant and existing fences."""
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import subprocess
 import sys
@@ -25,7 +25,7 @@ from tests.control_plane.test_monitor_followthrough_contract import (
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
-NOW = datetime(2030, 1, 1, tzinfo=timezone.utc)
+NOW = datetime(2030, 1, 1, tzinfo=UTC)
 
 
 def monitor(todo_id: str, **fields: object) -> dict:

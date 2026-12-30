@@ -6,7 +6,7 @@ import re
 import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -159,7 +159,7 @@ def _timestamp(value: object, label: str) -> str:
         raise ValueError(f"{label} must be an ISO timestamp") from exc
     if parsed.tzinfo is None:
         raise ValueError(f"{label} must include a timezone")
-    return parsed.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _source_ref(value: object) -> str:

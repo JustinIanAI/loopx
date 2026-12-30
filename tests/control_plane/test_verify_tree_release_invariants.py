@@ -18,7 +18,7 @@ import json
 import os
 import subprocess
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from math import ceil
 from pathlib import Path
 from typing import Any
@@ -1078,7 +1078,7 @@ def test_verify_tree_unbound_vision_ack_does_not_permanently_cover_the_gap(
         initial_todos=[waiting] if scenario == "typed_wait" else None,
     )
     age = timedelta(minutes=5) if scenario in {"cooldown", "newer_evidence"} else timedelta(hours=2)
-    acknowledgement_at = datetime.now(timezone.utc).replace(microsecond=0) - age
+    acknowledgement_at = datetime.now(UTC).replace(microsecond=0) - age
     rows = [json.loads(line) for line in index.read_text().splitlines()]
     ack, = (row["autonomous_replan_ack"] for row in rows if "autonomous_replan_ack" in row)
     acknowledged_id = ack["semantic_delta"]["obligation_id"]

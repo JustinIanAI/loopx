@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import logging
 import time
 from typing import Protocol
@@ -66,7 +66,7 @@ def _schedule_soonest_monitor_backoff(
     if not all_monitors:
         return
     soonest = min(_monitor_deadline(row) for row in all_monitors)
-    remaining = (soonest - datetime.now(timezone.utc)).total_seconds()
+    remaining = (soonest - datetime.now(UTC)).total_seconds()
     if remaining > 0:
         cache[binding_id] = time.monotonic() + min(60, remaining)
 
@@ -219,7 +219,7 @@ def pump_steward_monitors(
     if controller.closed.is_set() or cancelled():
         return []
     changed = pump_managed_session_monitors(
-        controller, cancelled=cancelled, now_utc=lambda: datetime.now(timezone.utc),
+        controller, cancelled=cancelled, now_utc=lambda: datetime.now(UTC),
     )
     try:
         bindings: _BindingsReaderProtocol | None = getattr(

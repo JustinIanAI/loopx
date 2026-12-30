@@ -17,6 +17,7 @@ from loopx.extensions.lark.event_inbox import (
     project_lark_event_inbox_urgency,
 )
 from loopx.extensions.lark.inbox_reply import read_verified_reply_receipt, record_verified_reply_receipt
+from datetime import UTC
 
 
 def _init_inbox(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -143,7 +144,7 @@ def test_live_steer_verified_reply_recovers_after_first_ack_oserror_across_store
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When live_steer has only a delivery receipt (turn_for_client is None) and first ACK fails, re-scan ACKs."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from types import SimpleNamespace
 
     from loopx.chat.store import ChatSessionStore
@@ -158,8 +159,8 @@ def test_live_steer_verified_reply_recovers_after_first_ack_oserror_across_store
     project.mkdir()
     runtime.mkdir()
     collector, inbox_a, _, _ = _write_multi_route_collector(project)
-    started = datetime.now(timezone.utc) - timedelta(seconds=30)
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    started = datetime.now(UTC) - timedelta(seconds=30)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
     mid = "om_live_steer_retry01"
     ingest_lark_event_inbox(
         project=project,
@@ -327,7 +328,7 @@ def test_steering_feedback_alone_preserves_unanswered_mentions_across_failed_sta
     failed_status: str,
 ) -> None:
     """Interim steering notices must not record final-answer receipts or ACK unanswered mentions on failure."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from unittest.mock import Mock
 
     from loopx.extensions.lark.inbox_reply import read_verified_reply_receipt
@@ -341,8 +342,8 @@ def test_steering_feedback_alone_preserves_unanswered_mentions_across_failed_sta
     project.mkdir()
     runtime.mkdir()
     collector, inbox_a, inbox_b, _ = _write_multi_route_collector(project)
-    started = datetime.now(timezone.utc) - timedelta(seconds=30)
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    started = datetime.now(UTC) - timedelta(seconds=30)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
     for inbox_cfg_path, route_key, mid in [
         (inbox_a, "group_a", "om_steer_only_a"),
         (inbox_b, "group_b", "om_steer_only_b"),
@@ -466,7 +467,7 @@ def test_steering_feedback_followed_by_final_answer_then_timeout_acks_cleanly(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """When steering notice runs first and a real final answer is later sent before timeout, cleanup ACKs."""
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from unittest.mock import Mock
 
     from loopx.extensions.lark.conversation_interaction import deliver_lark_markdown_reply
@@ -484,8 +485,8 @@ def test_steering_feedback_followed_by_final_answer_then_timeout_acks_cleanly(
     project.mkdir()
     runtime.mkdir()
     collector, inbox_a, _, _ = _write_multi_route_collector(project)
-    started = datetime.now(timezone.utc) - timedelta(seconds=30)
-    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+    started = datetime.now(UTC) - timedelta(seconds=30)
+    now_ms = int(datetime.now(UTC).timestamp() * 1000)
     mid = "om_steer_then_ans"
     ingest_lark_event_inbox(
         project=project,

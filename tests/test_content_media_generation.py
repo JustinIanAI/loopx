@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import http.client
 import importlib.util
@@ -56,7 +56,7 @@ def brief():
         "return_last_frame": True,
         "quote": {
             "cny_per_million_tokens": 70,
-            "checked_at": datetime.now(timezone.utc).isoformat(),
+            "checked_at": datetime.now(UTC).isoformat(),
             "source_url": "https://console.volcengine.com/ark/region:cn-beijing/docs/model-pricing",
             "max_estimated_cny": 8,
         },

@@ -19,7 +19,7 @@ store, or spend quota.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 from pathlib import Path
 import re
@@ -395,7 +395,7 @@ def collect_host_delivery_diagnosis(
     diagnosis = {
         "schema_version": HOST_DELIVERY_DIAGNOSIS_SCHEMA_VERSION,
         "window_schema_version": HOST_DELIVERY_WINDOW_SCHEMA_VERSION,
-        "observed_at": (observed_at or datetime.now(timezone.utc)).isoformat(),
+        "observed_at": (observed_at or datetime.now(UTC)).isoformat(),
         "status": status,
         "reason": reason,
         "lane_count": len(lanes),
@@ -553,7 +553,7 @@ def _empty_diagnosis(reason: str) -> dict[str, Any]:
     return {
         "schema_version": HOST_DELIVERY_DIAGNOSIS_SCHEMA_VERSION,
         "window_schema_version": HOST_DELIVERY_WINDOW_SCHEMA_VERSION,
-        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "observed_at": datetime.now(UTC).isoformat(),
         "status": "not_applicable",
         "reason": reason,
         "lane_count": 0,

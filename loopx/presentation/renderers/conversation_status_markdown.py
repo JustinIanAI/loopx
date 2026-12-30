@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import PurePath
 from typing import Any
 
@@ -31,7 +31,7 @@ def _automation_cadence_line(snapshot: Mapping[str, Any]) -> str | None:
             if isinstance(next_at, bool) or not isinstance(next_at, int) or next_at < 0:
                 raise ValueError("invalid next eligible time")
             exact = datetime.fromtimestamp(
-                next_at / 1000, timezone.utc
+                next_at / 1000, UTC
             ).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         except (OverflowError, OSError, ValueError):
             return "自动执行状态暂不可读，不能据此判断可启动。"

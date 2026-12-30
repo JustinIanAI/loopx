@@ -16,6 +16,7 @@ from loopx.control_plane.status.autonomous_replan_projection import (
     open_replan_obligation_inventory as _open_replan_obligation_inventory,
 )
 from loopx.control_plane.projects.registry_codec import load_project_registry
+from datetime import UTC
 
 
 def _monitor_repeat_runs(*, goal_ref: dict, count: int = 6) -> list[dict]:
@@ -424,7 +425,7 @@ def test_root_initialization_cannot_shrink_source_goal_commitments(source_goal, 
 
 
 def test_existing_causal_binding_allows_lease_reacquisition_after_replan_settlement(source_goal, tmp_path, capsys, monkeypatch):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.control_plane.goals import goal_amendment_runtime
 
     f = source_goal
@@ -433,7 +434,7 @@ def test_existing_causal_binding_allows_lease_reacquisition_after_replan_settlem
     assert view["replan_observations"][0]["state"] == "settled"
     # Advance only the trusted clock input; the real lease decision and provider
     # must issue a new epoch. No mocked acceptance or active user Goal is used.
-    later = (datetime.now(timezone.utc) + timedelta(minutes=10)).isoformat()
+    later = (datetime.now(UTC) + timedelta(minutes=10)).isoformat()
     monkeypatch.setattr(goal_amendment_runtime, "now_utc_iso", lambda: later)
     code, continued = _call(f, tmp_path, capsys, "claim", {
         **_basis(view), "todo_id": view["intent"]["created_todo_ids"][0],

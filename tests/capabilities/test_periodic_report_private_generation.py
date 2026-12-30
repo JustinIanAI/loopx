@@ -3,7 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 from html import escape
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -66,7 +66,7 @@ def _prepared_report(tmp_path: Path):
             },
             None,
         ),
-        now=datetime(2026, 10, 24, 12, tzinfo=timezone.utc),
+        now=datetime(2026, 10, 24, 12, tzinfo=UTC),
     )["window"]
     fact = {
         "fact_id": "portfolio_coverage",

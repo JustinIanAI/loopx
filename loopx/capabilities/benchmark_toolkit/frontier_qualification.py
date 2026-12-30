@@ -9,7 +9,7 @@ primitive probing, and receipt digest computation live in the single TypeScript 
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import fnmatch
 import json
 import os
@@ -411,7 +411,7 @@ def build_acceptance_metric_efficiency_receipt(
     ts_text = (
         recorded_at
         if recorded_at is not None
-        else datetime.now(timezone.utc).isoformat()
+        else datetime.now(UTC).isoformat()
     )
     payload: dict[str, Any] = {
         "metric_node_id": metric_node_id,

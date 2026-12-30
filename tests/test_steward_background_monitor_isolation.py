@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -190,7 +190,7 @@ def test_advancement_followup_waits_for_human_idle_then_dispatches_without_throt
         actor,
         todo_id,
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=2)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=2)).isoformat(),
     )
     store.update_session(sid, status="busy", active_turn_id="busy-human-turn")
     getattr(runtime, "_steward_monitor_next_check", {}).clear()

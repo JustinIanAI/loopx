@@ -1,7 +1,7 @@
 """End-to-end tests for generic natural-language Steward monitor Todos (Scheme C)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from pathlib import Path
 from time import sleep
@@ -80,7 +80,7 @@ def _mark_watch_due(runtime, actor, created_todo_id):
         actor,
         created_todo_id,
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
     )
 
 
@@ -90,7 +90,7 @@ def _defer_default_watch(runtime, actor, default_watch):
         actor,
         default_watch["todo_id"],
         "--next-due-at",
-        (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+        (datetime.now(UTC) + timedelta(hours=2)).isoformat(),
     )
 
 
@@ -696,7 +696,7 @@ def test_scoped_signal_monitor_overlong_work_evidence_commits_and_precommit_retr
     base_client = native_steward_client_id(actor, base_token)
 
     # Simulate a historical pre-commit validation_failed turn (zero kernel/Steward writes).
-    recent_completed = (datetime.now(timezone.utc) - timedelta(seconds=10)).isoformat()
+    recent_completed = (datetime.now(UTC) - timedelta(seconds=10)).isoformat()
     simulated_failed_turn = {
         "turn_id": "turn-sim-failed",
         "client_turn_id": base_client,
@@ -713,13 +713,13 @@ def test_scoped_signal_monitor_overlong_work_evidence_commits_and_precommit_retr
     # Within 60s cooldown, retry is withheld.
     assert resolve_advancement_turn_id(store, actor, adv_todo) is None
     # After cooldown expires, single .precommit-retry token is returned.
-    assert resolve_advancement_turn_id(store, actor, adv_todo, now=datetime.now(timezone.utc).timestamp() + 120) == (
+    assert resolve_advancement_turn_id(store, actor, adv_todo, now=datetime.now(UTC).timestamp() + 120) == (
         base_token + ADVANCEMENT_PRECOMMIT_RETRY_SUFFIX
     )
     # If any side effect or kernel write occurred, retry is strictly forbidden.
     committed_like = {
         **simulated_failed_turn,
-        "completed_at": (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat(),
+        "completed_at": (datetime.now(UTC) - timedelta(seconds=120)).isoformat(),
         "response": {
             "steward_owner_report_queued": True,
             "native_loopx": {
@@ -741,7 +741,7 @@ def test_scoped_signal_monitor_overlong_work_evidence_commits_and_precommit_retr
         loopx_execution=True,
         loopx_request={"operation": "native_turn", "host": "codex-app-server", "actor": actor, "turn_instance_id": base_token, "todo_id": adv_todo["todo_id"], "work_kind": "native_turn", "validation_command": None},
     ).turn
-    completed_ts = (datetime.now(timezone.utc) - timedelta(seconds=120)).isoformat()
+    completed_ts = (datetime.now(UTC) - timedelta(seconds=120)).isoformat()
     store.update_turn(
         sid,
         failed_turn["turn_id"],
@@ -824,8 +824,8 @@ def test_resolve_advancement_turn_id_handles_selection_deferral_and_precommit_re
     pre_adm_tok = pre_tok + ADVANCEMENT_ADMISSION_RETRY_SUFFIX
     pre_adm_cid = native_steward_client_id(actor, pre_adm_tok)
     old_completed = "2026-11-21T08:00:00Z"
-    now_after_cooldown = datetime(2026, 11, 21, 8, 5, 0, tzinfo=timezone.utc).timestamp()
-    now_in_cooldown = datetime(2026, 11, 21, 8, 0, 20, tzinfo=timezone.utc).timestamp()
+    now_after_cooldown = datetime(2026, 11, 21, 8, 5, 0, tzinfo=UTC).timestamp()
+    now_in_cooldown = datetime(2026, 11, 21, 8, 0, 20, tzinfo=UTC).timestamp()
 
     class _FakeStore:
         def __init__(self, mapping: dict[str, dict]) -> None:
@@ -1438,7 +1438,7 @@ def test_exhausted_zero_write_monitor_followup_rearms_on_next_due_poll(
         actor,
         monitor_todo_id,
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
     )
     monkeypatch.setattr(monitor_mod, "_observe_github_repository_prs", lambda repo, **_kw: {
         "status": "ok",
@@ -1475,7 +1475,7 @@ def test_exhausted_zero_write_monitor_followup_rearms_on_next_due_poll(
 
     adv_todo = _current_followup()
     base_token = advancement_turn_id(adv_todo)
-    aged_completed = (datetime.now(timezone.utc) - timedelta(seconds=180)).isoformat()
+    aged_completed = (datetime.now(UTC) - timedelta(seconds=180)).isoformat()
     zero_write_failure = {
         "native_loopx": _failed_validation(
             result_kind="host_failure",
@@ -1590,10 +1590,10 @@ def test_exhausted_zero_write_monitor_followup_rearms_on_next_due_poll(
         # distinct observation use a later clock second than the persisted one.
         previous = datetime.fromisoformat(local_watch_row(runtime, actor, monitor_todo_id)["last_checked_at"])
         next_second = previous + timedelta(seconds=1)
-        delay = (next_second - datetime.now(timezone.utc)).total_seconds()
+        delay = (next_second - datetime.now(UTC)).total_seconds()
         if delay > 0:
             sleep(delay)
-        due = (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat()
+        due = (datetime.now(UTC) - timedelta(seconds=5)).isoformat()
         edit_local_watch(runtime, actor, monitor_todo_id, "--next-due-at", due)
         return due
 
@@ -1686,7 +1686,7 @@ def test_signal_monitor_followup_rebinds_model_context_after_new_authorized_goal
         actor,
         created_todo_id,
         "--next-due-at",
-        (datetime.now(timezone.utc) - timedelta(seconds=5)).isoformat(),
+        (datetime.now(UTC) - timedelta(seconds=5)).isoformat(),
     )
 
     import loopx.capabilities.native_chat.steward_monitor as monitor_mod

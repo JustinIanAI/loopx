@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 
 import pytest
@@ -232,7 +232,7 @@ CADENCE_POLICY_CASES = [
 def test_scheduler_hint_cadence_policy_decision_table(
     monkeypatch, tmp_path: Path, case: dict
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     if case["decision"] == "agent_wait":
         decision = _agent_wait_decision()
     elif case["decision"] == "monitor_wait":
@@ -272,7 +272,7 @@ def test_scheduler_hint_cadence_policy_decision_table(
 def test_monitor_identity_ignores_recommended_action_text_mutation(
     monkeypatch, tmp_path: Path
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     original = _monitor_decision(
         now=now,
         minutes_until_due=119,
@@ -308,7 +308,7 @@ def test_monitor_ack_settles_before_progression_and_avoids_3_6_3_flip(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     decision = _monitor_decision(now=now, minutes_until_due=31)
     first = _hint(monkeypatch, decision, now=now)
     first_app = first["app_automation"]
@@ -351,7 +351,7 @@ def test_monitor_ack_settles_before_progression_and_avoids_3_6_3_flip(
 
 
 def test_monitor_near_due_under_floor_uses_tight_cadence(monkeypatch) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     decision = _monitor_decision(now=now, minutes_until_due=7, cadence="30m")
     first = _hint(monkeypatch, decision, now=now)
 
@@ -365,7 +365,7 @@ def test_monitor_progression_advances_after_elapsed_interval_and_then_converges(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     decision = _monitor_decision(now=now, minutes_until_due=119, cadence="30m")
     first = _hint(monkeypatch, decision, now=now)
     settled_15 = _ack_state(
@@ -425,7 +425,7 @@ def test_capability_bridge_wait_backs_off_and_material_work_resets(
     monkeypatch,
     tmp_path: Path,
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     bridge = _capability_bridge_decision()
 
     first = _hint(monkeypatch, bridge, now=now)
@@ -527,7 +527,7 @@ def test_monitor_deadline_clamp_resets_progression_before_native_ack(
     host_already_tightened: bool,
     human_gate: bool,
 ) -> None:
-    now = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
     decision = _monitor_decision(now=now, minutes_until_due=55, cadence="60m")
     if human_gate:
         decision["effective_action"] = "operator_gate_notify"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
@@ -305,7 +305,7 @@ def preview_reply_block(
         conversations.bindings._core("collaboration.steward.authorize_creation", {
             "context": context,
             "proposal": {**request, "created_at": created},
-            "now": datetime.now(timezone.utc).isoformat(),
+            "now": datetime.now(UTC).isoformat(),
             "operation": "preview",
             "repository_authorized": repo_ok,
         })

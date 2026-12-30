@@ -5,7 +5,7 @@ Collection is explicit. No subscription, artifact or cursor is written.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from typing import Any
@@ -41,7 +41,7 @@ def collect_manager_report_source(
     if bounds is None:
         raise ValueError("a portfolio report requires an exact evidence window")
     start, end = bounds
-    observed = datetime.now(timezone.utc)
+    observed = datetime.now(UTC)
     if end > observed:
         raise ValueError("the portfolio report window is not complete")
     window = {"window_start": start.isoformat(), "window_end": end.isoformat()}

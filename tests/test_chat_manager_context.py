@@ -2,7 +2,7 @@
 
 from contextlib import closing
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -339,7 +339,7 @@ def _write_delivery_index(root, goal_id, rows):
 def test_turn_context_reads_a_bounded_window_and_declares_sources(
     monkeypatch, tmp_path
 ):
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # A week question needs more than today; the per-day and total bounds must
     # still hold, and the newest receipt must stay fully readable. The six day
     # buckets are anchored to a fixed UTC time-of-day on the previous UTC day so
@@ -524,7 +524,7 @@ def test_turn_context_reports_health_for_every_declared_source(monkeypatch, tmp_
         "alpha",
         [
             {
-                "generated_at": datetime.now(timezone.utc).isoformat(),
+                "generated_at": datetime.now(UTC).isoformat(),
                 "goal_id": "alpha",
                 "agent_id": "worker",
                 "todo_id": "todo_1",
@@ -809,7 +809,7 @@ def test_unread_window_keeps_its_bounds_and_unchanged_seam_default(
 ):
     from loopx.chat.manager_history import read_manager_delivery_history
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     _write_delivery_index(
         tmp_path,
         "alpha",

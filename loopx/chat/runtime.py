@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from contextlib import ExitStack, nullcontext
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import json
 import logging
@@ -1638,7 +1638,7 @@ class ChatRuntimeController(ChatSessionLifecycleMixin):
             self.store.append_event(session_id, turn_id, kind="transport.retry_planned", payload={
                 "attempt": attempt, "upstream_turn_id": original,
                 "binding_sha256": retry_binding["sha256"], "readback": proof,
-                "not_before": (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat(),
+                "not_before": (datetime.now(UTC) + timedelta(seconds=delay)).isoformat(),
             })
             label = ("模型暂时繁忙" if native_error_info == "serverOverloaded"
                      else "上游路由暂时不可用" if native_error_info == "other" else "连接暂时中断")

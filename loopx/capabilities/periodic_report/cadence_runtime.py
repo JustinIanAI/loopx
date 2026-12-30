@@ -1,7 +1,7 @@
 """Calendar admission through the existing turn-start and intent surfaces."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from importlib import import_module
 from pathlib import Path
 import shlex
@@ -103,7 +103,7 @@ def build_periodic_report_cadence_hooks(
             return current_subscription
 
         admission = _resolve("admit_cadence_window")(runtime_root=runtime_root, goal_id=goal_id,
-            agent_id=agent_id, subscription=subscription, now=now or datetime.now(timezone.utc),
+            agent_id=agent_id, subscription=subscription, now=now or datetime.now(UTC),
             subscription_resolver=resolve_current_subscription)
         window = admission["window"]
         error_code = (

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 
 import pytest
 
@@ -337,7 +337,7 @@ def test_true_user_gate_still_blocks_required_non_delivery_work() -> None:
 def test_human_gate_respects_a_tighter_continuous_monitor_deadline(
     monkeypatch,
 ) -> None:
-    current_time = datetime(2026, 8, 25, 23, 59, tzinfo=timezone.utc)
+    current_time = datetime(2026, 8, 25, 23, 59, tzinfo=UTC)
     monkeypatch.setattr(
         scheduler_hint_module,
         "now_utc",
@@ -599,7 +599,7 @@ def test_python_source_codec_does_not_coerce_non_boolean_authority(flag) -> None
 def test_automatic_dated_wait_bounds_rechecks_without_finite_stop(minutes, progression):
     payload = _payload(mode="agent_scope_wait", should_run=False, user_required=False,
         must_attempt=False, delivery_allowed=False, quiet_noop_allowed=True)
-    evaluated = datetime(2099, 1, 1, tzinfo=timezone.utc)
+    evaluated = datetime(2099, 1, 1, tzinfo=UTC)
     due = (evaluated + timedelta(minutes=minutes)).isoformat().replace("+00:00", "Z")
     resume = f"resume_at:{due}"
     payload["vision_wait_state"] = {

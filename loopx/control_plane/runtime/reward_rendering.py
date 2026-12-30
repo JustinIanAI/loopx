@@ -13,7 +13,7 @@ import json
 import math
 from pathlib import Path
 from collections.abc import Iterable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from enum import Enum
 
 from ...public_safe_text import TEXT_OWNER_CATEGORIES, classify_private_text
@@ -33,12 +33,12 @@ _RESULT_SCHEMA = "reward_rendering_policy_result_v0"
 
 def now_utc() -> str:
     """Return UTC ISO-8601 timestamp truncated to whole seconds."""
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def now_local() -> str:
     """Return local ISO-8601 timestamp truncated to whole seconds."""
-    return datetime.now(timezone.utc).astimezone().replace(microsecond=0).isoformat()
+    return datetime.now(UTC).astimezone().replace(microsecond=0).isoformat()
 
 
 def public_safe_text_guidance(label: str) -> str:

@@ -5,7 +5,7 @@ import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone, UTC
 from pathlib import Path
 
 import pytest
@@ -401,7 +401,7 @@ def test_original_receipt_conflict_readback_recovers_the_same_result(tmp_path, e
         sends.append((route, source_session, source_turn, text))
         return {"reply_verified": True, "idempotency_key": "sha256:" + "a" * 64}
 
-    admitted_at = datetime(2026, 9, 28, tzinfo=timezone.utc)
+    admitted_at = datetime(2026, 9, 28, tzinfo=UTC)
     assert drain(tmp_path, registry, store, sender, now=admitted_at) == (0 if exact else 1)
     assert sends == []
     state_path = result_path.with_name("conclusion.delivery.json")
@@ -795,7 +795,7 @@ def test_exact_return_single_flight_outlives_admission_without_holding_lifetime(
 ) -> None:
     registry = _create_source_registry(tmp_path)
     store, _, receipt = _external_manager_request(tmp_path, registry)
-    admitted_at = datetime(2026, 9, 28, tzinfo=timezone.utc)
+    admitted_at = datetime(2026, 9, 28, tzinfo=UTC)
 
     entered = threading.Event()
     release = threading.Event()
@@ -852,7 +852,7 @@ def test_exact_external_return_does_not_resend_after_expired_unknown_admission(
     store, _, receipt = _external_manager_request(
         tmp_path, registry, source_id="external:source"
     )
-    admitted_at = datetime(2026, 9, 28, tzinfo=timezone.utc)
+    admitted_at = datetime(2026, 9, 28, tzinfo=UTC)
     state_path = (
         _root(tmp_path)
         / "replies"
@@ -924,7 +924,7 @@ def test_exact_external_return_verifies_after_recreation_without_resend(
     monkeypatch.setattr('loopx.usage_ping.observe_verified_return', lambda: observations.append('verified'))
     registry = _create_source_registry(tmp_path)
     store, _, receipt = _external_manager_request(tmp_path, registry)
-    admitted_at = datetime(2026, 9, 28, tzinfo=timezone.utc)
+    admitted_at = datetime(2026, 9, 28, tzinfo=UTC)
 
     class Transport:
         send_calls = 0
@@ -1055,7 +1055,7 @@ def test_unreadable_return_registry_preserves_the_original_attempt(tmp_path, mon
             return {"verification_performed": True, "reply_verified": True}
 
     transport = Transport()
-    started = datetime(2026, 9, 28, tzinfo=timezone.utc)
+    started = datetime(2026, 9, 28, tzinfo=UTC)
     with pytest.raises(SystemExit, match="stopped after provider attempt"):
         drain(tmp_path, registry, store, transport, now=started)
     original_state = state_path.read_bytes()
@@ -1397,7 +1397,7 @@ def test_committed_result_waits_for_active_caller_then_returns(tmp_path, exact):
         tmp_path, "delivery", "builder", receipt["request_id"], "conclusion", "Public input checked.",
         registry=registry, caller_goal_ref=receipt.get("goal_ref"),
     )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     drain(tmp_path, registry, store, None, now=now)
     assert not any(m.get("origin") == "manager_followup" for m in store.messages(session["session_id"]))
     store.update_turn(session["session_id"], turn["turn_id"], status="failed", response=None)

@@ -21,6 +21,7 @@ from loopx.control_plane.collaboration.peers import read_inbox, request
 from loopx.capabilities.manager_context.roundtrip import (
     ReturnService, drain, project_chat_session_snapshot, recover_source_chat_provenance,
 )
+from datetime import UTC
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
@@ -221,7 +222,7 @@ def test_split_store_handoff_can_forward_source_context(tmp_path, monkeypatch, p
 def test_prewrite_return_retains_typed_cause_and_recovers_original_result(
     tmp_path, monkeypatch, provider, reason, typed,
 ):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.capabilities.manager_context.roundtrip import ReturnResolutionBlocked, reply_status
 
     root, registry, store, session, turn, receipt = source_request(tmp_path, monkeypatch, provider=provider)
@@ -244,7 +245,7 @@ def test_prewrite_return_retains_typed_cause_and_recovers_original_result(
         writes.append("original audience")
         return {"reply_verified": True, "idempotency_key": "synthetic-provider-receipt"}
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     expected = reason if typed else "original_route_or_return_delivery_unavailable"
     for offset in (0, 10):
         drain(root, registry, store, sender, now=now + timedelta(minutes=offset))

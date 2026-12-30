@@ -20,7 +20,7 @@ durable, owner-decided ``speak_grant_request`` state machine.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import hashlib
 import json
 from pathlib import Path
@@ -85,7 +85,7 @@ _MAX_ONE_SHOT_GRANTS_PER_CHAT = 64
 
 
 def _utc_now() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return datetime.now(UTC).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
 def _validate_chat_id(chat_id: str) -> str:

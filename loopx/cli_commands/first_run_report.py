@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import platform
 import sys
 from urllib.parse import urlencode
@@ -33,7 +33,7 @@ def collect_first_run_report() -> dict[str, object]:
         "os": os_label,
         "arch": platform.machine(),
         "python": sys.version.split()[0],
-        "reported_at": datetime.now(timezone.utc).isoformat(),
+        "reported_at": datetime.now(UTC).isoformat(),
         "issue_url": _issue_url(title),
         "sent": False,
     }

@@ -8,7 +8,7 @@ schedule while sharing neutral failure-witness infrastructure.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import time
 
 from ..capabilities.native_chat.pump_witness import (
@@ -78,7 +78,7 @@ def _process_managed_session(
     from ..capabilities.native_chat.steward_managed_mode import ManagedContinuationPaused, ManagedSessionTurn
     from ..chat.ingress_common import ChatTurnPreconditionFailed
 
-    clock_utc = now_utc or (lambda: datetime.now(timezone.utc))
+    clock_utc = now_utc or (lambda: datetime.now(UTC))
     session_id, managed_agent_id = str(session["session_id"]), session.get("managed_agent_id")
     key, deferred = "session." + session_id, "stagger." + session_id
     if not idle_for_poll(

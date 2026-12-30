@@ -1,5 +1,5 @@
 """The original delivery worker, not a manual replay, recovers routing outages."""
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 from pathlib import Path
 
@@ -30,7 +30,7 @@ def test_original_worker_reviews_interrupted_effects_once_without_replaying_busi
     # Native effects below are independently read over the original protocol.
     store.update_turn(original["session_id"], original["turn_id"], error_code="server_restarted",
         delta_count=7,
-        completed_at=(datetime.now(timezone.utc) - timedelta(minutes=2)).isoformat())
+        completed_at=(datetime.now(UTC) - timedelta(minutes=2)).isoformat())
     failed = store.load_turn(original["session_id"], original["turn_id"])
     artifact = workspace / "existing-result.md"
     artifact.write_text("Already written by the original execution.\n")
@@ -115,7 +115,7 @@ def test_original_worker_reviews_interrupted_effects_once_without_replaying_busi
         # Cross routing/quota backoff: immediate rejection alone could hide a
         # later writable replay of the original request after review failure.
         store.update_turn(recovered["session_id"], recovered["turn_id"],
-            completed_at=(datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat())
+            completed_at=(datetime.now(UTC) - timedelta(minutes=10)).isoformat())
     selected.reconcile_request(path)
     assert not selected.core.context_recovery_candidate(ref)
     delivered = json.loads(path.read_text())
@@ -194,7 +194,7 @@ def test_original_scanner_recovers_across_another_failure_and_restart(steward, m
     old_notice = json.loads(path.read_text())["deliveries"]["terminal"]
     old_body = dict(provider.messages[old_notice["attempt"]["message_ref"]])
 
-    clock = [datetime.now(timezone.utc) + timedelta(seconds=61)]
+    clock = [datetime.now(UTC) + timedelta(seconds=61)]
     class AfterBackoff(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -335,7 +335,7 @@ def test_original_worker_recovers_historical_user_only_routing_failure(steward, 
     fake.write_text(source.replace('if "typed terminal failure" in json.dumps(request.get("params") or {}):', 'if False:'))
     if fault == "changed-source":
         provider.messages[event["message_id"]]["content"] = "Changed requirement"
-    clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+    clock = datetime.now(UTC) + timedelta(seconds=61)
     class AfterBackoff(datetime):
         @classmethod
         def now(cls, tz=None):
@@ -430,7 +430,7 @@ def test_steward_recovers_pre_execution_authorization_scope_failure(
     transport_path = transport.root / f"{ref}.json"
     old_notice = json.loads(transport_path.read_text())["deliveries"]["terminal"]
 
-    clock = datetime.now(timezone.utc) + timedelta(seconds=61)
+    clock = datetime.now(UTC) + timedelta(seconds=61)
 
     class AfterBackoff(datetime):
         @classmethod

@@ -14,7 +14,7 @@ import os
 import re
 import subprocess
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, UTC
 from pathlib import Path
 
 
@@ -362,7 +362,7 @@ def main() -> None:
         if args.since and args.until
         else infer_next_window()
     )
-    today = parse_date(args.today) if args.today else datetime.now(timezone.utc).date()
+    today = parse_date(args.today) if args.today else datetime.now(UTC).date()
     note_path = NOTES_DIR / window.filename
 
     if today < window.open_after and not args.force:

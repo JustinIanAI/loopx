@@ -10,7 +10,7 @@ import tempfile
 import time
 from collections.abc import Mapping
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -250,7 +250,7 @@ def begin(command: str) -> tuple[str, float] | None:
         if not isinstance(generation, str) or not generation:
             return None
         # Scheduling hint only; TS atomically owns eligibility and the daily claim.
-        if state.get("last_attempt_day") != datetime.now(timezone.utc).date().isoformat():
+        if state.get("last_attempt_day") != datetime.now(UTC).date().isoformat():
             _detach(_request("start", path, generation=generation))
         return generation, time.monotonic()
     except Exception:
@@ -267,7 +267,7 @@ def finish(ticket: tuple[str, float] | None, command: str, code: int, error: Bas
         return
     try:
         request = _request("observe", state_path(), generation=ticket[0], feature=command if len(command) <= 64 else "other",
-                           exit_code=code, activity_day=datetime.now(timezone.utc).date().isoformat(),
+                           exit_code=code, activity_day=datetime.now(UTC).date().isoformat(),
                            **observation, elapsed_ms=max(0, (time.monotonic() - ticket[1]) * 1000))
         _detach(request)
     except Exception:
@@ -284,7 +284,7 @@ def observe_verified_return() -> None:
         if not isinstance(generation, str) or not generation:
             return
         _detach(_request('observe', state_path(), generation=generation, feature='other', operation='result-return',
-                         exit_code=0, activity_day=datetime.now(timezone.utc).date().isoformat(),
+                         exit_code=0, activity_day=datetime.now(UTC).date().isoformat(),
                          result_facts={'ok': True, 'changed': True, 'reply_verified': True}, elapsed_ms=0))
     except Exception:
         pass

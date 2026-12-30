@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 from typing import Any
 
@@ -186,7 +186,7 @@ def test_executed_void_with_utc_spelling_clears_the_rolling_spend(tmp_path: Path
     ledger = goal_quota_with_spend_ledger(
         {"id": GOAL_ID, "quota": {"compute": 1.0, "window_hours": 24, "slot_minutes": 1}},
         runs,
-        now=datetime(2026, 8, 31, 2, 0, tzinfo=timezone.utc),
+        now=datetime(2026, 8, 31, 2, 0, tzinfo=UTC),
         runs_dir=runtime_root / "goals" / GOAL_ID / "runs",
     )
     assert ledger["spent_slots"] == 0
@@ -210,7 +210,7 @@ def test_ledger_cancels_a_void_whose_target_spelling_differs() -> None:
             "voided_run_generated_at": UTC_Z,
         },
     }
-    now = datetime(2026, 8, 31, 2, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 31, 2, 0, tzinfo=UTC)
     assert goal_quota_with_spend_ledger(goal, [spend], now=now)["spent_slots"] == 2
     assert goal_quota_with_spend_ledger(goal, [spend, void], now=now)["spent_slots"] == 0
     summary = build_usage_summary(
@@ -243,7 +243,7 @@ def _quota_run(
 
 
 def test_usage_summary_matches_ledger_for_equivalent_void_spellings() -> None:
-    now = datetime(2026, 8, 31, 2, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 31, 2, 0, tzinfo=UTC)
     spend = _quota_run(GOAL_ID, STORED_AT, "quota_slot_spent")
     void = _quota_run(
         GOAL_ID,
@@ -279,7 +279,7 @@ def test_usage_summary_matches_ledger_for_equivalent_void_spellings() -> None:
 
 
 def test_usage_summary_keeps_ambiguous_and_adjacent_spends_charged() -> None:
-    now = datetime(2026, 8, 31, 2, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 31, 2, 0, tzinfo=UTC)
     ambiguous_runs = [
         _quota_run(GOAL_ID, STORED_AT, "quota_slot_spent"),
         _quota_run(GOAL_ID, UTC_Z, "quota_slot_spent"),
@@ -339,7 +339,7 @@ def test_nonexact_void_keeps_two_spends_that_share_one_stored_timestamp(
     assert preview["ok"] is False
     assert "exact stored generated_at" in str(preview["reason"])
 
-    now = datetime(2026, 8, 31, 2, 0, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 31, 2, 0, tzinfo=UTC)
     runs = [
         _quota_run(GOAL_ID, STORED_AT, "quota_slot_spent"),
         _quota_run(GOAL_ID, STORED_AT, "quota_slot_spent"),

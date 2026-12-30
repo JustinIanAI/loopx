@@ -16,6 +16,7 @@ from test_native_steward_private import steward as steward_fixture, finish
 from loopx.entrypoint import main
 from loopx.capabilities.native_chat.steward_turn import StewardTurnHost
 from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from datetime import UTC
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -1457,7 +1458,7 @@ def test_managed_host_does_not_borrow_another_execution_lease(steward, tmp_path,
 
 
 def test_report_failure_proof_lock_and_contradiction_lifecycle(tmp_path, monkeypatch):
-    from datetime import datetime, timezone
+    from datetime import datetime
     from types import SimpleNamespace
     import loopx.capabilities.native_chat.report_failure_proof as proof_module
     from pathlib import Path
@@ -1491,7 +1492,7 @@ def test_report_failure_proof_lock_and_contradiction_lifecycle(tmp_path, monkeyp
         goal_id="goal-1",
         agent_id="agent-1",
         subscription=subscription,
-        now=datetime(2026, 1, 2, 10, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 2, 10, tzinfo=UTC),
     )["window"]
     original = {
         "origin": "native_loopx",
@@ -1611,7 +1612,7 @@ def test_report_failure_proof_lock_and_contradiction_lifecycle(tmp_path, monkeyp
         goal_id="goal-1",
         agent_id="agent-1",
         subscription=subscription,
-        now=datetime(2026, 1, 2, 10, tzinfo=timezone.utc),
+        now=datetime(2026, 1, 2, 10, tzinfo=UTC),
     )["window"]
     fresh_folder = attempt_directory(fresh_root, fresh_window)
     fresh_folder.mkdir(parents=True)

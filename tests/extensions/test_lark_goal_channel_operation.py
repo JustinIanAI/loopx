@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from collections.abc import Mapping
 import hashlib
 import html
@@ -845,7 +845,7 @@ def _prepare(store: ChatActionStore, registry_path: Path) -> dict[str, Any]:
                 },
                 "destination_account_ref": "account:simulation",
                 "expires_at": (
-                    datetime.now(timezone.utc) + timedelta(hours=1)
+                    datetime.now(UTC) + timedelta(hours=1)
                 ).isoformat(),
                 "authorized_principals": [f"lark:{OPERATOR_ID}"],
                 "executor": _finance_extension(revision="simulator-v0"),
@@ -1059,7 +1059,7 @@ def _event(proposal: dict[str, Any], card: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "card.action.trigger",
         "event_id": "evt_operation_card_fixture",
-        "timestamp": str(int(datetime.now(timezone.utc).timestamp() * 1000)),
+        "timestamp": str(int(datetime.now(UTC).timestamp() * 1000)),
         "operator_id": OPERATOR_ID,
         "message_id": proposal["operation"]["delivery"]["message_id"],
         "chat_id": CHAT_ID,
@@ -1466,7 +1466,7 @@ def _cli_prepare_options(tmp_path: Path, registry: Path, runtime: Path) -> dict[
                 "projection": _simulated_trade_projection(),
                 "destination_account_ref": "account:simulation",
                 "expires_at": (
-                    datetime.now(timezone.utc) + timedelta(hours=1)
+                    datetime.now(UTC) + timedelta(hours=1)
                 ).isoformat(),
                 "authorized_principals": [f"lark:{OPERATOR_ID}"],
                 "executor": _finance_extension(revision="simulator-v0"),
@@ -1673,7 +1673,7 @@ def _filled_outcome(operation):
         "summary": "Simulation completed without an external venue write.",
         "simulation": True,
         "external_write_performed": False,
-        "observed_at": datetime.now(timezone.utc).isoformat(),
+        "observed_at": datetime.now(UTC).isoformat(),
     }
 
 
@@ -1754,7 +1754,7 @@ def test_microsecond_callback_completes_simulation_and_result_delivery(
     card = sent_cards[durable["operation"]["delivery"]["message_id"]]
     event = {
         **_event(durable, card),
-        "timestamp": str(int(datetime.now(timezone.utc).timestamp() * 1_000_000)),
+        "timestamp": str(int(datetime.now(UTC).timestamp() * 1_000_000)),
     }
 
     def executor(claimed: dict[str, Any]) -> dict[str, Any]:
@@ -1995,7 +1995,7 @@ def test_concurrent_callback_replay_dispatches_the_claim_once(tmp_path: Path) ->
             "summary": "Simulation completed once.",
             "simulation": True,
             "external_write_performed": False,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
         }
 
     def invoke() -> None:
@@ -2070,7 +2070,7 @@ def test_callback_does_not_claim_result_delivery_without_native_readback(
             "summary": "Simulation completed once.",
             "simulation": True,
             "external_write_performed": False,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
         }
 
     receipt = handle_goal_channel_operation_callback(
@@ -2135,7 +2135,7 @@ def test_restart_recovers_only_claimed_non_effectful_simulation(
             "interaction_kind": "card_button",
             "confirmation_digest": operation["confirmation_digest"],
             "card_digest": operation["delivery"]["card_digest"],
-            "confirmed_at": datetime.now(timezone.utc).isoformat(),
+            "confirmed_at": datetime.now(UTC).isoformat(),
             "actor_class": HUMAN_ACTOR_CLASS,
             "verification_kind": AUTHENTICATED_LARK_CARD_CALLBACK,
         },
@@ -2155,7 +2155,7 @@ def test_restart_recovers_only_claimed_non_effectful_simulation(
             "summary": "Recovered simulation completed without an external write.",
             "simulation": True,
             "external_write_performed": False,
-            "observed_at": datetime.now(timezone.utc).isoformat(),
+            "observed_at": datetime.now(UTC).isoformat(),
         }
 
     monkeypatch.setattr(
@@ -2245,7 +2245,7 @@ def test_prepare_rejects_stale_executor_revision_before_any_persistence(
                 "projection": _simulated_trade_projection(),
                 "destination_account_ref": "account:simulation",
                 "expires_at": (
-                    datetime.now(timezone.utc) + timedelta(hours=1)
+                    datetime.now(UTC) + timedelta(hours=1)
                 ).isoformat(),
                 "authorized_principals": [f"lark:{OPERATOR_ID}"],
                 "executor": _finance_extension(revision="requested-v1"),
@@ -2302,7 +2302,7 @@ def test_prepare_rejects_unresolvable_executor_without_private_leak(
                 "projection": _simulated_trade_projection(),
                 "destination_account_ref": "account:simulation",
                 "expires_at": (
-                    datetime.now(timezone.utc) + timedelta(hours=1)
+                    datetime.now(UTC) + timedelta(hours=1)
                 ).isoformat(),
                 "authorized_principals": [f"lark:{OPERATOR_ID}"],
                 "executor": _finance_extension(revision="simulator-v0"),

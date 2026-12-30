@@ -10,7 +10,7 @@ empty because the intake cannot express any.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 from typing import Any
 
 from .envelope import (
@@ -30,7 +30,7 @@ FIXTURE_AGENT_ID = "agent-dsh-fixture"
 FIXTURE_OBSERVER_ID = "dsh-session-events-fixture"
 FIXTURE_BUFFER_BOUND = 20
 FIXTURE_UNCERTAIN_CLOCK_MS = 1500
-FIXTURE_START = datetime(2026, 9, 1, 12, 0, 0, tzinfo=timezone.utc)
+FIXTURE_START = datetime(2026, 9, 1, 12, 0, 0, tzinfo=UTC)
 FIXTURE_RUN_IDENTITY = ObserverRunIdentity(
     worker_id="dsh-worker-fixture",
     model_id="model-fixture",

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 from pathlib import Path
 
 import pytest
@@ -19,7 +19,7 @@ NOW = '2026-11-02T12:00:00+00:00'
 class Clock(datetime):
     @classmethod
     def now(cls, tz=None):
-        return datetime(2026, 11, 2, 12, tzinfo=timezone.utc)
+        return datetime(2026, 11, 2, 12, tzinfo=UTC)
 
 
 def cases():

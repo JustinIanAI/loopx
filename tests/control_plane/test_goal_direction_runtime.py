@@ -12,6 +12,7 @@ from test_goal_amendment_authority import source_goal  # noqa: F401
 from loopx.cli import main
 from loopx.control_plane.coordination.local_authority import read_canonical_todos_if_promoted
 from loopx.control_plane.goals.source_session_recreation import RecreateGoalRequest, recreate_goal_instance
+from datetime import UTC
 
 
 def call(fixture, tmp_path, capsys, operation, parameters=None, *, actor=None, execute=False):
@@ -199,7 +200,7 @@ def test_recreated_lifetime_cannot_acknowledge_old_offer(source_goal, tmp_path, 
 
 
 def test_unavailable_read_supersedes_old_success_and_requires_new_delivery(source_goal, tmp_path, capsys, monkeypatch):
-    from datetime import datetime, timedelta, timezone
+    from datetime import datetime, timedelta
     from loopx.control_plane.goals import direction_runtime
 
     f, document, _, request = setup(source_goal, tmp_path, capsys)
@@ -212,7 +213,7 @@ def test_unavailable_read_supersedes_old_success_and_requires_new_delivery(sourc
     class RewoundClock(datetime):
         @classmethod
         def now(cls, tz=None):
-            return datetime.now(timezone.utc) - timedelta(days=1)
+            return datetime.now(UTC) - timedelta(days=1)
     monkeypatch.setattr(direction_runtime, "datetime", RewoundClock)
     code, failed = call(f, tmp_path, capsys, "read", {**request, "operation_id": "unavailable"}, actor="agent-a", execute=True)
     assert code == 1 and failed["read_outcome"] == "unavailable" and "content" not in failed, failed
