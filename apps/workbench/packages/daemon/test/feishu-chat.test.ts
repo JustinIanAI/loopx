@@ -20,6 +20,7 @@ import {
   quotedLookupOf,
   quotedMessageIdOf,
   sentMessageId,
+  stripFeishuMentions,
   type FeishuChatOptions,
 } from '../src/feishu-chat.js';
 import { FEISHU_CARD_MAX_BYTES, cardByteLength, type FeishuCardPayload } from '../src/feishu-chat-cards.js';
@@ -212,7 +213,7 @@ async function setup(config: Record<string, unknown> = {}, options: FeishuChatOp
 test('inboundOf parses text, post rich text, image and cardAction cleanly; quote lookups read either envelope', () => {
   const text = '  原样\n第二行\t\n';
   assert.deepEqual(inboundOf(event('om_flat', text, { reply_to: 'om_reply' })), {
-    messageId: 'om_flat', chatId: 'oc_private', text, sender: 'ou_owner', parent: 'om_reply',
+    messageId: 'om_flat', chatId: 'oc_private', chatType: 'p2p', text, sender: 'ou_owner', parent: 'om_reply',
   });
   const raw = {
     event: {
@@ -223,7 +224,7 @@ test('inboundOf parses text, post rich text, image and cardAction cleanly; quote
       },
     },
   };
-  assert.deepEqual(inboundOf(raw), { messageId: 'om_raw', chatId: 'oc_private', text, sender: 'ou_owner', parent: 'om_parent' });
+  assert.deepEqual(inboundOf(raw), { messageId: 'om_raw', chatId: 'oc_private', chatType: 'p2p', text, sender: 'ou_owner', parent: 'om_parent' });
   assert.equal(inboundOf(event('om_json', '{"text":"literal JSON from the user"}'))?.text, '{"text":"literal JSON from the user"}');
   assert.equal(inboundOf(event('om_rooted', 'x', { root_id: 'om_root' }))?.parent, 'om_root');
   // A line without a quote field names no parent: routing must not invent one.
@@ -276,10 +277,55 @@ test('inboundOf parses text, post rich text, image and cardAction cleanly; quote
   assert.equal(act?.messageId, 'om_card1');
   assert.equal(act?.actionValue.a, 'approval');
 
+  // Group and topic chats parse with chatType and mention metadata; bot-authored and malformed events stay rejected.
+  const rawGroup = {
+    header: { event_type: 'im.message.receive_v1' },
+    event: {
+      sender: { sender_id: { open_id: 'ou_owner' }, sender_type: 'user' },
+      message: {
+        message_id: 'om_group_mention',
+        chat_id: 'oc_group_1',
+        chat_type: 'group',
+        message_type: 'text',
+        content: JSON.stringify({ text: '@_user_1 check build' }),
+        mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot_1' }, name: 'LoopX Bot' }],
+      },
+    },
+  };
+  assert.deepEqual(inboundOf(rawGroup), {
+    messageId: 'om_group_mention',
+    chatId: 'oc_group_1',
+    chatType: 'group',
+    text: '@_user_1 check build',
+    sender: 'ou_owner',
+    parent: null,
+    mentions: [{ key: '@_user_1', id: 'ou_bot_1', name: 'LoopX Bot' }],
+  });
+  const topicInbound = inboundOf(event('om_topic_1', '@_user_1 /status', {
+    chat_id: 'oc_topic_1',
+    chat_type: 'topic',
+    is_at_me: true,
+    mentions: [{ key: '@_user_1', open_id: 'ou_bot_1', name: 'LoopX', is_bot: true }],
+  }));
+  assert.deepEqual(topicInbound, {
+    messageId: 'om_topic_1',
+    chatId: 'oc_topic_1',
+    chatType: 'topic',
+    text: '@_user_1 /status',
+    sender: 'ou_owner',
+    parent: null,
+    mentions: [{ key: '@_user_1', id: 'ou_bot_1', name: 'LoopX', isBot: true }],
+    atBot: true,
+  });
+  assert.equal(stripFeishuMentions('@_user_1  /status', [{ key: '@_user_1', id: 'ou_bot_1', name: 'LoopX' }]), '/status');
+  assert.equal(stripFeishuMentions('@LoopX\u2005run tests', [{ name: 'LoopX', id: 'ou_bot_1' }]), 'run tests');
+  assert.equal(stripFeishuMentions('keep   plain text'), 'keep   plain text');
+
   for (const value of [
     null, [], {}, event('invalid'), event('om_bad', 'x', { sender_id: null }),
-    event('om_bad', 'x', { chat_id: null }), event('om_group', 'x', { chat_type: 'group' }),
+    event('om_bad', 'x', { chat_id: null }), event('om_unknown_chat', 'x', { chat_type: 'channel' }),
     event('om_bot', 'x', { sender_type: 'app' }),
+    event('om_group_bot', 'x', { chat_type: 'group', sender_type: 'app' }),
   ]) {
     assert.equal(inboundOf(value), null);
   }
@@ -1544,25 +1590,27 @@ test('the fixture keeps to lark-cli 1.0.65: a typed reply never reads the piped 
   }
 });
 
-test('unsupported attachment replies with clear hint; group, bot, and stranger messages stay rejected', async () => {
+test('unsupported attachment replies with clear hint; un-allowlisted group, bot, and stranger messages stay rejected', async () => {
   const h = await setup();
   try {
     h.settings();
     h.deliver(
       event('om_stranger', 'x', { sender_id: 'ou_stranger' }),
-      event('om_group', 'x', { chat_type: 'group' }),
+      event('om_group', 'x', { chat_id: 'oc_group_unlisted', chat_type: 'group' }),
       event('om_bot', 'x', { sender_type: 'app' }),
       event('om_audio', '{"file_key":"file_1"}', { message_type: 'audio' }),
       event('om_empty', '  \n'),
     );
-    await wait(async () => (await h.chat.status()).dropped === 3, 'rejected private messages to be recorded');
+    await wait(async () => (await h.chat.status()).dropped === 4, 'rejected messages including un-allowlisted group to be recorded');
     await h.sent(1);
     const records = (await h.chat.status()).records;
     assert.equal(records.find(row => row.key === 'om_stranger')?.reason, 'not_owner');
-    for (const id of ['om_group', 'om_bot']) assert.equal(records.find(row => row.key === id), undefined);
+    assert.equal(records.find(row => row.key === 'om_group')?.result, 'dropped');
+    assert.equal(records.find(row => row.key === 'om_group')?.reason, 'group_not_allowed');
+    assert.equal(records.find(row => row.key === 'om_bot'), undefined);
     for (const id of ['om_audio', 'om_empty']) assert.equal(records.find(row => row.key === id)?.reason, 'unsupported');
     assert.equal(h.store.listThreads().length, 0);
-    // Clear hint replied for unsupported audio attachment, none for stranger or empty.
+    // Clear hint replied for unsupported audio attachment, none for stranger, un-allowlisted group, or empty.
     assert.equal(h.replies().length, 1);
     assert.equal(to(h.replies()[0]), 'om_audio');
     assert.match(replyText(h.replies()[0]), /暂不支持.*语音/);
@@ -2024,10 +2072,13 @@ test('HTTP settings/status/setup/login/test routes enforce authentication, valid
   });
   try {
     assert.equal((await fetch(base + 'settings')).status, 401);
-    assert.deepEqual(await (await api('settings')).json(), { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false });
+    assert.deepEqual(await (await api('settings')).json(), { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false, allowedGroupChats: [] });
     assert.equal((await fetch(base + 'login', { method: 'POST' })).status, 401);
     assert.equal((await api('login', 'POST')).status, 409);
-    for (const body of [{ enabled: 'yes' }, { echoWeb: 1 }, { owner: 'bad-id' }, { agent: 'missing' }, { cwd: 'relative' }, { enabled: true }]) {
+    for (const body of [
+      { enabled: 'yes' }, { echoWeb: 1 }, { owner: 'bad-id' }, { agent: 'missing' }, { cwd: 'relative' }, { enabled: true },
+      { allowedGroupChats: 'oc_not_array' }, { allowedGroupChats: ['bad-chat'] },
+    ]) {
       assert.equal((await api('settings', 'PUT', body)).status, 400);
     }
     const saved = await api('settings', 'PUT', { agent: 'claude', cwd: h.dir, owner: 'ou_owner', echoWeb: true });
@@ -2385,6 +2436,272 @@ test('a queued approval rechecks the current owner and enabled state before writ
     await h.sent(2);
     assert.equal(h.manager.listPendingApprovals().length, 0);
     assert.deepEqual(h.cardVersions(messageId).map(tagOf), ['已批准']);
+  } finally {
+    await h.close();
+  }
+});
+
+test('allowlisted group chats isolate active threads per chat, strip mentions, and accept replies to bot cards', async () => {
+  const h = await setup();
+  try {
+    h.settings({ allowedGroupChats: ['oc_group_a', 'oc_group_b'] });
+
+    // 1. Owner starts a DM conversation.
+    h.deliver(event('om_dm_1', 'dm hello', { chat_id: 'oc_private', chat_type: 'p2p' }));
+    await h.sent(1);
+    const dmThreadId = h.chat.getActiveThreadId('oc_private', 'p2p');
+    assert.ok(dmThreadId);
+    assert.equal(h.chat.getActiveThreadId(), dmThreadId);
+
+    // 2. Owner mentions the bot in allowlisted Group A: creates isolated thread A with mention stripped.
+    h.deliver(event('om_ga_1', '@_user_1 group A first', {
+      chat_id: 'oc_group_a',
+      chat_type: 'group',
+      mentions: [{ key: '@_user_1', id: { open_id: 'ou_bot' }, name: 'LoopX' }],
+    }));
+    await h.sent(2);
+    const groupAThreadId = h.chat.getActiveThreadId('oc_group_a', 'group');
+    assert.ok(groupAThreadId);
+    assert.notEqual(groupAThreadId, dmThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), dmThreadId, 'DM active thread must not be mutated by Group A');
+    assert.equal(h.chat.getActiveThreadId(), dmThreadId);
+    const gaUserTexts = h.store.listEventsOfType(groupAThreadId, 'turn.started').map(e => String(e.data.text ?? ''));
+    assert.deepEqual(gaUserTexts, ['group A first']);
+
+    // Outbound bot reply in Group A persists chat_id = oc_group_a.
+    const botReplyGA1 = botMessageIdFor(h.replies()[1]);
+    assert.equal(h.store.feishuChatOf(botReplyGA1), 'oc_group_a');
+    assert.equal(h.store.feishuThreadOf(botReplyGA1, 'oc_group_a'), groupAThreadId);
+    assert.equal(h.store.feishuThreadOf(botReplyGA1, 'oc_group_b'), null);
+    assert.equal(h.store.feishuThreadOf(botReplyGA1, 'oc_private', { allowLegacyNullChat: true }), null);
+
+    // 3. Owner mentions the bot in allowlisted Group B: creates isolated thread B without affecting DM or Group A.
+    h.deliver(event('om_gb_1', '@_user_1 group B first', {
+      chat_id: 'oc_group_b',
+      chat_type: 'topic',
+      is_at_me: true,
+    }));
+    await h.sent(3);
+    const groupBThreadId = h.chat.getActiveThreadId('oc_group_b', 'topic');
+    assert.ok(groupBThreadId);
+    assert.notEqual(groupBThreadId, dmThreadId);
+    assert.notEqual(groupBThreadId, groupAThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_group_a', 'group'), groupAThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), dmThreadId);
+
+    // 4. Owner replies to bot's Group A card WITHOUT @bot: continues Group A's thread.
+    h.deliver(event('om_ga_2', 'follow up in group A', {
+      chat_id: 'oc_group_a',
+      chat_type: 'group',
+      reply_to: botReplyGA1,
+    }));
+    await h.sent(4);
+    assert.equal(h.store.listThreads().length, 3);
+    assert.equal(h.chat.getActiveThreadId('oc_group_a', 'group'), groupAThreadId);
+    const gaTurns = h.store.listEventsOfType(groupAThreadId, 'turn.started').map(e => String(e.data.text ?? ''));
+    assert.deepEqual(gaTurns, ['group A first', 'follow up in group A']);
+    assert.equal(h.chat.getActiveThreadId('oc_group_b', 'topic'), groupBThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), dmThreadId);
+  } finally {
+    await h.close();
+  }
+});
+
+test('group chat security gates drop non-owner, un-allowlisted, and unmentioned messages with zero replies and explicit records', async () => {
+  const h = await setup();
+  try {
+    // Even before owner is bound, group messages never set pendingOwner or send hints.
+    h.settings({ owner: '', allowedGroupChats: ['oc_group_ok'] });
+    h.deliver(event('om_group_no_owner', '@_user_1 hi', {
+      chat_id: 'oc_group_ok',
+      chat_type: 'group',
+      is_at_me: true,
+    }));
+    await wait(async () => (await h.chat.status()).dropped === 1, 'owner_missing group drop');
+    assert.equal((await h.chat.status()).pendingOwner, null);
+    assert.equal(h.replies().length, 0);
+
+    h.settings({ owner: 'ou_owner', allowedGroupChats: ['oc_group_ok'] });
+    h.deliver(
+      // Non-owner in allowlisted group even with @bot mention.
+      event('om_group_stranger', '@_user_1 run rm', {
+        chat_id: 'oc_group_ok',
+        chat_type: 'group',
+        sender_id: 'ou_colleague',
+        is_at_me: true,
+      }),
+      // Owner in un-allowlisted group with @bot mention.
+      event('om_group_unlisted', '@_user_1 hi', {
+        chat_id: 'oc_group_denied',
+        chat_type: 'group',
+        is_at_me: true,
+      }),
+      // Owner unmentioned chatter in allowlisted group.
+      event('om_group_chatter', 'lunch at noon?', {
+        chat_id: 'oc_group_ok',
+        chat_type: 'group',
+      }),
+      // Owner mentioning @all only in allowlisted group.
+      event('om_group_all', '@_all standup now', {
+        chat_id: 'oc_group_ok',
+        chat_type: 'group',
+        mentions: [{ key: '@_all', name: '所有人' }],
+      }),
+      // Owner mentioning a colleague with is_at_me: false.
+      event('om_group_colleague', '@_user_1 can you review?', {
+        chat_id: 'oc_group_ok',
+        chat_type: 'group',
+        is_at_me: false,
+        mentions: [{ key: '@_user_1', id: { open_id: 'ou_colleague' }, name: 'Alice' }],
+      }),
+      // Owner sending an unmentioned unsupported attachment in allowlisted group must not reply.
+      event('om_group_audio', '{"file_key":"file_1"}', {
+        chat_id: 'oc_group_ok',
+        chat_type: 'group',
+        message_type: 'audio',
+      }),
+    );
+
+    await wait(async () => (await h.chat.status()).dropped === 7, 'all 6 gated group messages to be recorded');
+    await pause(120);
+    const records = (await h.chat.status()).records;
+    assert.equal(records.find(r => r.key === 'om_group_no_owner')?.reason, 'owner_missing');
+    assert.equal(records.find(r => r.key === 'om_group_stranger')?.reason, 'not_owner');
+    assert.equal(records.find(r => r.key === 'om_group_unlisted')?.reason, 'group_not_allowed');
+    assert.equal(records.find(r => r.key === 'om_group_chatter')?.reason, 'group_not_mentioned');
+    assert.equal(records.find(r => r.key === 'om_group_all')?.reason, 'group_not_mentioned');
+    assert.equal(records.find(r => r.key === 'om_group_colleague')?.reason, 'group_not_mentioned');
+    assert.equal(records.find(r => r.key === 'om_group_audio')?.reason, 'group_not_mentioned');
+    assert.equal(h.store.listThreads().length, 0);
+    assert.equal(h.replies().length, 0);
+  } finally {
+    await h.close();
+  }
+});
+
+test('group slash commands (/list, /use, /status, /new) are scoped by chatId without affecting other chats', async () => {
+  const h = await setup();
+  try {
+    h.settings({ allowedGroupChats: ['oc_group_a', 'oc_group_b'] });
+
+    h.deliver(event('om_dm_t', 'dm task', { chat_id: 'oc_private', chat_type: 'p2p' }));
+    await h.sent(1);
+    const dmThreadId = h.chat.getActiveThreadId('oc_private', 'p2p')!;
+
+    h.deliver(event('om_ga_t', '@_user_1 group A task', { chat_id: 'oc_group_a', chat_type: 'group', is_at_me: true }));
+    await h.sent(2);
+    const groupAThreadId = h.chat.getActiveThreadId('oc_group_a', 'group')!;
+
+    h.deliver(event('om_gb_t', '@_user_1 group B task', { chat_id: 'oc_group_b', chat_type: 'group', is_at_me: true }));
+    await h.sent(3);
+    const groupBThreadId = h.chat.getActiveThreadId('oc_group_b', 'group')!;
+
+    // /list and /use in Group A only switch Group A's active thread.
+    h.deliver(event('om_ga_list', '@_user_1 /list', { chat_id: 'oc_group_a', chat_type: 'group', is_at_me: true }));
+    await h.sent(4);
+    h.deliver(event('om_ga_use', `@_user_1 /use ${dmThreadId.slice(0, 8)}`, { chat_id: 'oc_group_a', chat_type: 'group', is_at_me: true }));
+    await h.sent(5);
+    assert.equal(h.chat.getActiveThreadId('oc_group_a', 'group'), dmThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_group_b', 'group'), groupBThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), dmThreadId);
+
+    // /new in Group A clears only Group A's active thread.
+    h.deliver(event('om_ga_new', '@_user_1 /new', { chat_id: 'oc_group_a', chat_type: 'group', is_at_me: true }));
+    await h.sent(6);
+    assert.equal(h.chat.getActiveThreadId('oc_group_a', 'group'), null);
+    assert.equal(h.chat.getActiveThreadId('oc_group_b', 'group'), groupBThreadId);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), dmThreadId);
+
+    // /status in Group B reports Group B's active thread (not Group A's null or DM's thread).
+    h.deliver(event('om_gb_status', '@_user_1 /status', { chat_id: 'oc_group_b', chat_type: 'group', is_at_me: true }));
+    await h.sent(7);
+    assert.match(replyText(h.replies()[6]), /group B task/);
+    assert.notEqual(groupAThreadId, groupBThreadId);
+  } finally {
+    await h.close();
+  }
+});
+
+test('group allowlist honors PR #26 assistant profile & loop channel bindings and validates allowedGroupChats', async () => {
+  const h = await setup();
+  try {
+    h.settings();
+    assert.throws(() => h.chat.putSettings({ allowedGroupChats: 'oc_bad' }), /array/);
+    assert.throws(() => h.chat.putSettings({ allowedGroupChats: ['not_a_chat'] }), /invalid group chat_id/);
+    const saved = h.chat.putSettings({ allowedGroupChats: [' oc_explicit ', 'oc_explicit'] });
+    assert.deepEqual(saved.allowedGroupChats, ['oc_explicit']);
+
+    // Bind oc_assistant_group via personal.assistants hubSetting (PR #26 contract) and oc_loop_group via feishu.loopChannels.
+    h.store.saveHubSetting('personal.assistants', {
+      profiles: [{ id: 'coder', name: 'Coder', feishuChatId: 'oc_assistant_group' }],
+      chatActive: { oc_assistant_active: 'coder' },
+    });
+    h.store.saveHubSetting('feishu.loopChannels', [{ goalId: 'goal-1', chatId: 'oc_loop_group' }]);
+
+    assert.equal(h.chat.isGroupChatAllowed('oc_explicit'), true);
+    assert.equal(h.chat.isGroupChatAllowed('oc_assistant_group'), true);
+    assert.equal(h.chat.isGroupChatAllowed('oc_assistant_active'), true);
+    assert.equal(h.chat.isGroupChatAllowed('oc_loop_group'), true);
+    assert.equal(h.chat.isGroupChatAllowed('oc_unlisted'), false);
+
+    // Owner @bot in the assistant-bound group succeeds without being in allowedGroupChats.
+    h.deliver(event('om_assist_grp', '@_user_1 hello coder', {
+      chat_id: 'oc_assistant_group',
+      chat_type: 'group',
+      is_at_me: true,
+    }));
+    await h.sent(1);
+    assert.ok(h.chat.getActiveThreadId('oc_assistant_group', 'group'));
+  } finally {
+    await h.close();
+  }
+});
+
+test('legacy feishu.activeThread migrates for DM without leaking into group chats, and store lookups enforce chat_id scoping', async () => {
+  const h = await setup();
+  try {
+    h.settings({ allowedGroupChats: ['oc_group_iso'] });
+    const legacyDm = await h.manager.createThread({ agent: 'claude', cwd: h.dir, title: 'Legacy DM' });
+    // Simulate pre-migration state: only legacy feishu.activeThread and a legacy feishu_links row with chat_id = NULL.
+    h.store.saveHubSetting('feishu.activeThread', { threadId: legacyDm.id });
+    h.store.feishuLink('om_legacy_bot', null, legacyDm.id, 'ou_owner');
+
+    // Store chat-scoped lookups: legacy NULL chat_id resolves for DM (allowLegacyNullChat: true) but NEVER for a group chat.
+    assert.equal(h.store.feishuThreadOf('om_legacy_bot', 'oc_private', { allowLegacyNullChat: true }), legacyDm.id);
+    assert.equal(h.store.feishuThreadOf('om_legacy_bot', 'oc_group_iso'), null);
+    assert.equal(h.store.feishuLastOf(legacyDm.id, 'oc_private', { allowLegacyNullChat: true }), 'om_legacy_bot');
+    assert.equal(h.store.feishuLastOf(legacyDm.id, 'oc_group_iso'), null);
+
+    // Group chat must NOT inherit legacy feishu.activeThread.
+    assert.equal(h.chat.getActiveThreadId('oc_group_iso', 'group'), null);
+    h.deliver(event('om_iso_1', '@_user_1 isolated group turn', {
+      chat_id: 'oc_group_iso',
+      chat_type: 'group',
+      is_at_me: true,
+    }));
+    await h.sent(1);
+    const groupThreadId = h.chat.getActiveThreadId('oc_group_iso', 'group');
+    assert.ok(groupThreadId);
+    assert.notEqual(groupThreadId, legacyDm.id);
+
+    // DM migrates legacy feishu.activeThread into feishu.activeThreadsByChat[oc_private] and continues legacyDm.
+    h.deliver(event('om_dm_mig', 'continue legacy dm', {
+      chat_id: 'oc_private',
+      chat_type: 'p2p',
+    }));
+    await h.sent(2);
+    assert.equal(h.chat.getActiveThreadId('oc_private', 'p2p'), legacyDm.id);
+    const byChat = h.store.hubSetting<Record<string, string | null>>('feishu.activeThreadsByChat', {});
+    assert.equal(byChat['oc_private'], legacyDm.id);
+    assert.equal(byChat['oc_group_iso'], groupThreadId);
+
+    // Cross-chat feishuLastOf and feishuThreadOf isolation between oc_private and oc_group_iso.
+    assert.equal(h.store.feishuThreadOf('om_iso_1', 'oc_group_iso'), groupThreadId);
+    assert.equal(h.store.feishuThreadOf('om_iso_1', 'oc_private', { allowLegacyNullChat: true }), null);
+    assert.equal(h.store.feishuThreadOf('om_dm_mig', 'oc_private', { allowLegacyNullChat: true }), legacyDm.id);
+    assert.equal(h.store.feishuThreadOf('om_dm_mig', 'oc_group_iso'), null);
+    assert.ok(h.store.feishuLastOf(groupThreadId, 'oc_group_iso'));
+    assert.equal(h.store.feishuLastOf(groupThreadId, 'oc_private'), null);
   } finally {
     await h.close();
   }

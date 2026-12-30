@@ -54,7 +54,7 @@ import type { ThreadManager } from './threads.js';
 
 export { cardActionOf, type CardActionEvent };
 
-/** Talking to LoopX from Feishu: one private chat with a bot of its own, continuous sessions, live cards and interactive approvals. */
+/** Talking to LoopX from Feishu: private chat and allowlisted owner group chats, continuous sessions, live cards and interactive approvals. */
 export interface FeishuSettings {
   enabled: boolean;
   agent: string;
@@ -63,6 +63,15 @@ export interface FeishuSettings {
   owner: string;
   /** Also send back turns that were started on the web, in threads that began in Feishu. */
   echoWeb: boolean;
+  /** Explicit allowlist of Feishu group/topic chat_ids (oc_...) where the owner may talk to the bot. */
+  allowedGroupChats: string[];
+}
+export type FeishuChatType = 'p2p' | 'group' | 'topic';
+export interface InboundMention {
+  key?: string;
+  id?: string;
+  name?: string;
+  isBot?: boolean;
 }
 export type FeishuRealtime = 'off' | 'connecting' | 'live' | 'console-off' | 'busy-elsewhere' | 'unavailable' | 'error';
 export interface FeishuRecord {
@@ -80,15 +89,20 @@ export interface FeishuSetup { state: 'idle' | 'waiting' | 'done' | 'failed'; ur
 /** The bot gets its own lark-cli profile so it never shares an app (and its event connection) with another tool. */
 export const FEISHU_PROFILE = 'loopx-workbench';
 const ACTIVE_THREAD_SETTING_KEY = 'feishu.activeThread';
+const ACTIVE_THREADS_BY_CHAT_SETTING_KEY = 'feishu.activeThreadsByChat';
+const ASSISTANTS_SETTING_KEY = 'personal.assistants';
+const LOOP_CHANNELS_SETTING_KEY = 'feishu.loopChannels';
 const HANDLED_CARD_ACTIONS_SETTING_KEY = 'feishu.handledCardActions';
-const defaults: FeishuSettings = { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false };
+const defaults: FeishuSettings = { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false, allowedGroupChats: [] };
 const MAX_INBOUND = 8_000;
+const MAX_ALLOWED_GROUP_CHATS = 200;
 const SETUP_TIMEOUT_MS = 10 * 60_000;
 const DEFAULT_PROGRESS_DELAY_MS = 2_000;
 const DEFAULT_PROGRESS_THROTTLE_MS = 3_500;
 const RECENT_CLOSED_TTL_MS = 10 * 60_000;
 const MAX_BOUNDED_CACHE = 500;
 const MESSAGE_ID_RE = /^om_[\w-]+$/;
+const FEISHU_CHAT_ID_RE = /^oc_[\w-]{1,128}$/;
 const SAFE_RESOURCE_KEY_RE = /^[A-Za-z0-9_-]{2,128}$/;
 /** How long one message waits for the message it quotes before it goes on without that. */
 const DEFAULT_LOOKUP_TIMEOUT_MS = 5_000;
@@ -115,9 +129,12 @@ export interface FeishuChatOptions {
 export interface Inbound {
   messageId: string;
   chatId: string;
+  chatType: FeishuChatType;
   text: string;
   sender: string;
   parent: string | null;
+  mentions?: InboundMention[];
+  atBot?: boolean;
   images?: string[];
   messageType?: string;
   unsupportedType?: string;
@@ -352,6 +369,87 @@ export function parseSlashCommand(text: string): { cmd: string; rest: string } |
   return { cmd: match[1].toLowerCase(), rest: (match[2] ?? '').trim() };
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function parseInboundMentions(raw: unknown): InboundMention[] {
+  if (!Array.isArray(raw)) return [];
+  const out: InboundMention[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string') {
+      const trimmed = item.trim();
+      if (trimmed) out.push(trimmed.startsWith('@') ? { key: trimmed } : { id: trimmed });
+      continue;
+    }
+    const o = object(item);
+    const key = typeof o.key === 'string' && o.key.trim() ? o.key.trim() : undefined;
+    const idObj = object(o.id);
+    const rawId = typeof o.id === 'string'
+      ? o.id
+      : typeof idObj.open_id === 'string'
+        ? idObj.open_id
+        : typeof o.open_id === 'string'
+          ? o.open_id
+          : typeof idObj.user_id === 'string'
+            ? idObj.user_id
+            : undefined;
+    const id = rawId && rawId.trim() ? rawId.trim() : undefined;
+    const name = typeof o.name === 'string' && o.name.trim() ? o.name.trim() : undefined;
+    const isBot = typeof o.is_bot === 'boolean'
+      ? o.is_bot
+      : typeof o.isBot === 'boolean'
+        ? o.isBot
+        : o.type === 'app' || o.type === 'bot' || o.sender_type === 'app' || o.id_type === 'app_id'
+          ? true
+          : undefined;
+    if (key || id || name) {
+      out.push({
+        ...(key ? { key } : {}),
+        ...(id ? { id } : {}),
+        ...(name ? { name } : {}),
+        ...(isBot !== undefined ? { isBot } : {}),
+      });
+    }
+  }
+  return out;
+}
+
+/** Strips Feishu mention placeholders (`@_user_1`) and bot `@Name` prefixes before passing text to commands or agents. */
+export function stripFeishuMentions(text: string, mentions?: readonly InboundMention[], ownerId?: string): string {
+  let out = text;
+  let stripped = false;
+  for (const mention of mentions ?? []) {
+    if (mention.key === '@_all' || mention.id === '@_all') continue;
+    if (mention.key) {
+      const re = new RegExp(`${escapeRegExp(mention.key)}[ \\t\\u2005\\u00a0]*`, 'g');
+      const next = out.replace(re, '');
+      if (next !== out) { out = next; stripped = true; }
+    }
+    if (mention.name && mention.isBot !== false && (!ownerId || mention.id !== ownerId)) {
+      const re = new RegExp(`(^|[\\s\\u3000])@${escapeRegExp(mention.name)}(?:[ \\t\\u2005\\u00a0]+|$)`, 'g');
+      const next = out.replace(re, '$1');
+      if (next !== out) { out = next; stripped = true; }
+    }
+  }
+  const placeholderNext = out.replace(/@_user_\d+[ \t\u2005\u00a0]*/g, '');
+  if (placeholderNext !== out) { out = placeholderNext; stripped = true; }
+  return stripped ? out.trim() : out;
+}
+
+function hasBotMention(inbound: Inbound, settings: FeishuSettings): boolean {
+  if (inbound.atBot === true) return true;
+  if (inbound.atBot === false) return false;
+  const mentions = inbound.mentions ?? [];
+  if (mentions.length === 0) return false;
+  return mentions.some(m =>
+    m.key !== '@_all'
+    && m.id !== '@_all'
+    && m.isBot !== false
+    && (!settings.owner || m.id !== settings.owner),
+  );
+}
+
 /** One incoming event line to a message we may act on; null for anything else. */
 export function inboundOf(line: unknown): Inbound | null {
   const row = object(line);
@@ -366,27 +464,43 @@ export function inboundOf(line: unknown): Inbound | null {
   const messageId = m.message_id ?? m.id;
   const sender = typeof m.sender_id === 'string' ? m.sender_id : object(m.sender_id).open_id;
   if (typeof messageId !== 'string' || !MESSAGE_ID_RE.test(messageId) || typeof m.chat_id !== 'string' || typeof sender !== 'string') return null;
-  if (m.chat_type !== 'p2p' || (m.sender_type !== undefined && m.sender_type !== 'user')) return null;
+  if ((m.chat_type !== 'p2p' && m.chat_type !== 'group' && m.chat_type !== 'topic') || (m.sender_type !== undefined && m.sender_type !== 'user')) return null;
+  const chatType: FeishuChatType = m.chat_type;
   const parent = [m.reply_to, m.parent_id, m.root_id].find(v => typeof v === 'string' && v.startsWith('om_')) ?? null;
+  const mentions = parseInboundMentions(m.mentions);
+  const explicitAtBot = typeof m.is_at_me === 'boolean'
+    ? m.is_at_me
+    : typeof m.at_me === 'boolean'
+      ? m.at_me
+      : mentions.some(item => item.isBot === true)
+        ? true
+        : mentions.length > 0 && mentions.every(item => item.isBot === false)
+          ? false
+          : undefined;
+  const mentionMeta: Pick<Inbound, 'mentions' | 'atBot'> = {
+    ...(mentions.length > 0 ? { mentions } : {}),
+    ...(explicitAtBot !== undefined ? { atBot: explicitAtBot } : {}),
+  };
   const kind = typeof (m.message_type ?? m.msg_type) === 'string' ? String(m.message_type ?? m.msg_type) : undefined;
   const rawContent = typeof m.content === 'string' ? m.content : '';
 
   if (kind === 'image') {
     const key = extractImageKey(rawContent);
     if (!key) {
-      return { messageId, chatId: m.chat_id, sender, parent, text: '', messageType: 'image', unsupportedType: 'image' };
+      return { messageId, chatId: m.chat_id, chatType, sender, parent, text: '', messageType: 'image', unsupportedType: 'image', ...mentionMeta };
     }
-    return { messageId, chatId: m.chat_id, sender, parent, text: '', messageType: 'image', images: [key] };
+    return { messageId, chatId: m.chat_id, chatType, sender, parent, text: '', messageType: 'image', images: [key], ...mentionMeta };
   }
 
   if (kind === 'post') {
     const extracted = extractPostContent(rawContent);
     if (!extracted.text && extracted.imageKeys.length === 0 && extracted.hasUnsupportedMedia) {
-      return { messageId, chatId: m.chat_id, sender, parent, text: '', messageType: 'post', unsupportedType: 'media' };
+      return { messageId, chatId: m.chat_id, chatType, sender, parent, text: '', messageType: 'post', unsupportedType: 'media', ...mentionMeta };
     }
     return {
       messageId,
       chatId: m.chat_id,
+      chatType,
       sender,
       parent,
       text: extracted.text,
@@ -394,11 +508,12 @@ export function inboundOf(line: unknown): Inbound | null {
       ...(extracted.imageKeys.length ? { images: extracted.imageKeys } : {}),
       // The words and images still go through; the person is told what did not.
       ...(extracted.hasUnsupportedMedia ? { partialUnsupported: '视频或文件' } : {}),
+      ...mentionMeta,
     };
   }
 
   if (kind !== undefined && kind !== 'text') {
-    return { messageId, chatId: m.chat_id, sender, parent, text: '', messageType: kind, unsupportedType: kind };
+    return { messageId, chatId: m.chat_id, chatType, sender, parent, text: '', messageType: kind, unsupportedType: kind, ...mentionMeta };
   }
 
   let text = rawContent;
@@ -406,7 +521,7 @@ export function inboundOf(line: unknown): Inbound | null {
   if (Object.keys(event).length && kind === 'text' && text.trimStart().startsWith('{')) {
     try { const inner = JSON.parse(text); text = typeof inner.text === 'string' ? inner.text : text; } catch { /* already plain text */ }
   }
-  return { messageId, chatId: m.chat_id, sender, parent, text };
+  return { messageId, chatId: m.chat_id, chatType, sender, parent, text, ...mentionMeta };
 }
 
 export class FeishuChat {
@@ -427,10 +542,12 @@ export class FeishuChat {
   /** Dedup sets for approval/input notifications. */
   private readonly notifiedApprovals = new Set<string>();
   private readonly notifiedInputs = new Set<string>();
-  /** Per-sender serial processing queue guaranteeing inbound order across async downloads and commands. */
+  /** Per-chat-sender serial processing queue guaranteeing inbound order across async downloads and commands. */
   private readonly senderQueues = new Map<string, Promise<unknown>>();
-  /** Snapshot of thread IDs returned by the most recent `/list` command for deterministic `/use <N>` indexing. */
-  private lastListedThreads: string[] = [];
+  /** Snapshot of thread IDs returned by the most recent `/list` command per chat for deterministic `/use <N>` indexing. */
+  private readonly lastListedThreadsByChat = new Map<string, string[]>();
+  /** Most recently seen p2p DM chat_id, used to preserve no-arg `getActiveThreadId()` compatibility. */
+  private dmChatId: string | null = null;
 
   private dropped = 0;
   private realtime: FeishuRealtime = 'off';
@@ -584,7 +701,13 @@ export class FeishuChat {
 
   // --- settings & active thread ---
 
-  getSettings(): FeishuSettings { return { ...defaults, ...this.store.hubSetting<Partial<FeishuSettings>>('feishu', {}) }; }
+  getSettings(): FeishuSettings {
+    const stored = this.store.hubSetting<Partial<FeishuSettings>>('feishu', {});
+    const allowedGroupChats = Array.isArray(stored.allowedGroupChats)
+      ? stored.allowedGroupChats.filter((v): v is string => typeof v === 'string' && FEISHU_CHAT_ID_RE.test(v))
+      : [];
+    return { ...defaults, ...stored, allowedGroupChats };
+  }
   putSettings(input: Record<string, unknown>): FeishuSettings {
     const next = this.getSettings();
     for (const key of ['enabled', 'echoWeb'] as const) {
@@ -599,6 +722,19 @@ export class FeishuChat {
         next[key] = input[key].trim();
       }
     }
+    if (input.allowedGroupChats !== undefined) {
+      if (!Array.isArray(input.allowedGroupChats) || input.allowedGroupChats.length > MAX_ALLOWED_GROUP_CHATS) {
+        throw new HttpError(400, 'allowedGroupChats must be an array of Feishu chat_ids');
+      }
+      const deduped: string[] = [];
+      for (const item of input.allowedGroupChats) {
+        if (typeof item !== 'string') throw new HttpError(400, 'allowedGroupChats must be an array of Feishu chat_ids');
+        const trimmed = item.trim();
+        if (!FEISHU_CHAT_ID_RE.test(trimmed)) throw new HttpError(400, 'invalid group chat_id');
+        if (!deduped.includes(trimmed)) deduped.push(trimmed);
+      }
+      next.allowedGroupChats = deduped;
+    }
     if (next.owner && !/^ou_[\w-]+$/.test(next.owner)) throw new HttpError(400, 'invalid owner');
     if (next.agent && !this.manager.hasAgent(next.agent)) throw new HttpError(400, `unknown agent: ${next.agent}`);
     if (next.cwd && !isAbsolute(next.cwd)) throw new HttpError(400, 'cwd must be an absolute path');
@@ -609,7 +745,80 @@ export class FeishuChat {
     return next;
   }
 
-  getActiveThreadId(): string | null {
+  /**
+   * True when a group/topic `chatId` is explicitly allowlisted in `FeishuSettings.allowedGroupChats`
+   * or bound to an assistant profile (`personal.assistants`) or loop channel (`feishu.loopChannels` / `manager.loopx.bindings`).
+   */
+  isGroupChatAllowed(chatId: string, settings = this.getSettings()): boolean {
+    if (!FEISHU_CHAT_ID_RE.test(chatId)) return false;
+    if (settings.allowedGroupChats.includes(chatId)) return true;
+
+    const assistantState = this.store.hubSetting<{
+      profiles?: Array<{ feishuChatId?: unknown }>;
+      chatActive?: Record<string, unknown>;
+    }>(ASSISTANTS_SETTING_KEY, {});
+    if (assistantState.chatActive && typeof assistantState.chatActive === 'object') {
+      const activeId = assistantState.chatActive[chatId];
+      if (typeof activeId === 'string' && activeId.trim()) return true;
+    }
+    if (Array.isArray(assistantState.profiles) && assistantState.profiles.some(p => p && p.feishuChatId === chatId)) {
+      return true;
+    }
+
+    const loopChannels = this.store.hubSetting<unknown>(LOOP_CHANNELS_SETTING_KEY, null);
+    if (Array.isArray(loopChannels)) {
+      if (loopChannels.some(entry => entry === chatId || object(entry).chatId === chatId || object(entry).feishuChatId === chatId || object(entry).target === chatId)) {
+        return true;
+      }
+    } else if (loopChannels && typeof loopChannels === 'object') {
+      const rec = loopChannels as Record<string, unknown>;
+      if (Object.hasOwn(rec, chatId) && Boolean(rec[chatId])) return true;
+      if (Object.values(rec).some(entry => entry === chatId || object(entry).chatId === chatId || object(entry).feishuChatId === chatId || object(entry).target === chatId)) {
+        return true;
+      }
+    }
+
+    const bindings = (this.manager as { loopx?: { bindings?: { entries?: () => Iterable<[string, Record<string, unknown>]> } } }).loopx?.bindings?.entries?.();
+    if (bindings) {
+      for (const [, binding] of bindings) {
+        const b = object(binding);
+        if (b.feishuChatId === chatId || b.chatId === chatId || b.goalChannelTarget === chatId) return true;
+      }
+    }
+    return false;
+  }
+
+  getActiveThreadId(chatId?: string | null, chatType?: FeishuChatType): string | null {
+    if (chatId) {
+      const byChat = this.store.hubSetting<Record<string, string | null>>(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, {});
+      if (Object.hasOwn(byChat, chatId)) {
+        const savedForChat = byChat[chatId] ?? null;
+        if (!savedForChat) return null;
+        const thread = this.store.getThread(savedForChat);
+        if (!thread || thread.archivedAt) {
+          this.store.saveHubSetting(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, { ...byChat, [chatId]: null });
+          if (chatType === 'p2p' || (chatType === undefined && chatId === this.dmChatId)) {
+            this.store.saveHubSetting(ACTIVE_THREAD_SETTING_KEY, { threadId: null });
+          }
+          return null;
+        }
+        return savedForChat;
+      }
+      // Group and topic chats start isolated and never inherit legacy global DM state.
+      if (chatType === 'group' || chatType === 'topic') return null;
+      const legacy = this.store.hubSetting<{ threadId?: string | null }>(ACTIVE_THREAD_SETTING_KEY, {}).threadId ?? null;
+      if (!legacy) return null;
+      const thread = this.store.getThread(legacy);
+      if (!thread || thread.archivedAt) {
+        this.store.saveHubSetting(ACTIVE_THREAD_SETTING_KEY, { threadId: null });
+        return null;
+      }
+      if (chatType === 'p2p') {
+        this.store.saveHubSetting(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, { ...byChat, [chatId]: legacy });
+      }
+      return legacy;
+    }
+    if (this.dmChatId) return this.getActiveThreadId(this.dmChatId, 'p2p');
     const saved = this.store.hubSetting<{ threadId?: string | null }>(ACTIVE_THREAD_SETTING_KEY, {}).threadId ?? null;
     if (!saved) return null;
     const thread = this.store.getThread(saved);
@@ -620,8 +829,14 @@ export class FeishuChat {
     return saved;
   }
 
-  private setActiveThreadId(threadId: string | null): void {
-    this.store.saveHubSetting(ACTIVE_THREAD_SETTING_KEY, { threadId });
+  private setActiveThreadId(threadId: string | null, chatId?: string | null, chatType?: FeishuChatType): void {
+    if (chatId) {
+      const byChat = this.store.hubSetting<Record<string, string | null>>(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, {});
+      this.store.saveHubSetting(ACTIVE_THREADS_BY_CHAT_SETTING_KEY, { ...byChat, [chatId]: threadId });
+    }
+    if (!chatId || chatType === 'p2p' || (chatType === undefined && chatId === this.dmChatId)) {
+      this.store.saveHubSetting(ACTIVE_THREAD_SETTING_KEY, { threadId });
+    }
   }
 
   // --- lark-cli ---
@@ -855,14 +1070,15 @@ export class FeishuChat {
     }
     const message = inboundOf(value);
     if (message) {
-      const prev = this.senderQueues.get(message.sender) ?? Promise.resolve();
+      const queueKey = `${message.chatId}:${message.sender}`;
+      const prev = this.senderQueues.get(queueKey) ?? Promise.resolve();
       // receive() reports its own failures; this covers a message that never got that far.
       const next = prev.catch(() => undefined).then(() => this.receive(message)).catch(() => {
         this.record(message.messageId, 'in', null, '', 'failed', 'failed');
       });
-      this.senderQueues.set(message.sender, next);
+      this.senderQueues.set(queueKey, next);
       void next.finally(() => {
-        if (this.senderQueues.get(message.sender) === next) this.senderQueues.delete(message.sender);
+        if (this.senderQueues.get(queueKey) === next) this.senderQueues.delete(queueKey);
       });
     }
   }
@@ -955,22 +1171,23 @@ export class FeishuChat {
       await this.refuseGoneQuote(message, true);
       return { handled: true, dropped: 'quoted_thread_gone' };
     }
-    const targetThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+    const targetThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId(message.chatId, message.chatType);
 
     if (cmd === '/help' || cmd === '/帮助') {
-      await this.replyCard(message.messageId, buildHelpCard(), `${message.messageId}:cmd:help`, null, 'LoopX');
+      await this.replyCard(message.messageId, buildHelpCard(), `${message.messageId}:cmd:help`, null, 'LoopX', message.chatId);
       return { handled: true };
     }
 
     if (cmd === '/new' || cmd === '/新对话') {
       if (!rest) {
-        this.setActiveThreadId(null);
+        this.setActiveThreadId(null, message.chatId, message.chatType);
         await this.replyCard(
           message.messageId,
           buildNoticeCard({ title: '已开启新对话模式', body: '已解除当前活跃会话绑定，下一条消息将创建全新对话。', level: 'info', tag: '新对话' }),
           `${message.messageId}:cmd:new`,
           null,
           '新对话',
+          message.chatId,
         );
         return { handled: true };
       }
@@ -985,6 +1202,7 @@ export class FeishuChat {
           `${message.messageId}:cmd:stop`,
           null,
           'LoopX',
+          message.chatId,
         );
         return { handled: true };
       }
@@ -1006,6 +1224,7 @@ export class FeishuChat {
             `${message.messageId}:cmd:stop:confirm`,
             targetThreadId,
             view.title,
+            message.chatId,
           );
         } else {
           await this.replyCard(
@@ -1018,6 +1237,7 @@ export class FeishuChat {
             `${message.messageId}:cmd:stop:unknown`,
             targetThreadId,
             view.title,
+            message.chatId,
           );
         }
         return { handled: true, dropped: 'quote_target_unknown' };
@@ -1029,6 +1249,7 @@ export class FeishuChat {
           `${message.messageId}:cmd:stop`,
           targetThreadId,
           view.title,
+          message.chatId,
         );
         return { handled: true };
       }
@@ -1050,18 +1271,20 @@ export class FeishuChat {
         `${message.messageId}:cmd:stop`,
         targetThreadId,
         view.title,
+        message.chatId,
       );
       return { handled: true };
     }
 
     if (cmd === '/list' || cmd === '/threads' || cmd === '/列表' || cmd === '/对话') {
-      const activeId = this.getActiveThreadId();
+      const activeId = this.getActiveThreadId(message.chatId, message.chatType);
       const threads = this.manager
         .listThreads()
         .slice()
         .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
         .slice(0, 10);
-      this.lastListedThreads = threads.map(t => t.id);
+      this.lastListedThreadsByChat.set(message.chatId, threads.map(t => t.id));
+      trimBoundedMap(this.lastListedThreadsByChat);
       const items: ThreadListItem[] = threads.map((t, i) => ({
         index: i + 1,
         id: t.id,
@@ -1072,7 +1295,7 @@ export class FeishuChat {
         queuedCount: t.queued.length,
         active: t.id === activeId,
       }));
-      await this.replyCard(message.messageId, buildThreadListCard(items), `${message.messageId}:cmd:list`, activeId, '最近会话');
+      await this.replyCard(message.messageId, buildThreadListCard(items), `${message.messageId}:cmd:list`, activeId, '最近会话', message.chatId);
       return { handled: true };
     }
 
@@ -1084,6 +1307,7 @@ export class FeishuChat {
           `${message.messageId}:cmd:use`,
           null,
           'LoopX',
+          message.chatId,
         );
         return { handled: true };
       }
@@ -1094,7 +1318,8 @@ export class FeishuChat {
       let chosen = null;
       if (/^\d+$/.test(rest)) {
         const idx = Number(rest) - 1;
-        const listIds = this.lastListedThreads.length > 0 ? this.lastListedThreads : threads.map(t => t.id);
+        const chatListed = this.lastListedThreadsByChat.get(message.chatId) ?? [];
+        const listIds = chatListed.length > 0 ? chatListed : threads.map(t => t.id);
         const candidateId = idx >= 0 && idx < listIds.length ? listIds[idx] : null;
         if (candidateId) chosen = threads.find(t => t.id === candidateId) ?? null;
       } else {
@@ -1112,6 +1337,7 @@ export class FeishuChat {
               `${message.messageId}:cmd:use`,
               null,
               'LoopX',
+              message.chatId,
             );
             return { handled: true };
           }
@@ -1124,10 +1350,11 @@ export class FeishuChat {
           `${message.messageId}:cmd:use`,
           null,
           'LoopX',
+          message.chatId,
         );
         return { handled: true };
       }
-      this.setActiveThreadId(chosen.id);
+      this.setActiveThreadId(chosen.id, message.chatId, message.chatType);
       this.store.feishuLink(message.messageId, message.chatId, chosen.id, message.sender);
       await this.replyCard(
         message.messageId,
@@ -1141,6 +1368,7 @@ export class FeishuChat {
         `${message.messageId}:cmd:use`,
         chosen.id,
         chosen.title,
+        message.chatId,
       );
       return { handled: true };
     }
@@ -1153,6 +1381,7 @@ export class FeishuChat {
           `${message.messageId}:cmd:status`,
           null,
           'LoopX',
+          message.chatId,
         );
         return { handled: true };
       }
@@ -1178,6 +1407,7 @@ export class FeishuChat {
         `${message.messageId}:cmd:status`,
         view.id,
         view.title,
+        message.chatId,
       );
       return { handled: true };
     }
@@ -1192,6 +1422,7 @@ export class FeishuChat {
         `${message.messageId}:cmd:approve`,
         targetThreadId,
         'LoopX',
+        message.chatId,
       );
       return { handled: true };
     }
@@ -1210,81 +1441,90 @@ export class FeishuChat {
     if (!text) return null;
     this.cards.pruneRecentlyClosed();
 
-    // 1. Direct quote reply to a tracked or recently closed approval/input card.
+    // 1. Direct quote reply to a tracked or recently closed approval/input card (in the same chat).
     if (message.parent) {
-      const closed = this.cards.getRecentlyClosed(message.parent);
-      if (closed) {
-        const kindLabel = closed.kind === 'approval' ? '审批' : '提问';
-        await this.replyCard(
-          message.messageId,
-          buildNoticeCard({ title: `${kindLabel}已处理`, body: `该${kindLabel}${closed.label}，无需重复回复。`, level: 'neutral' }),
-          `${message.messageId}:closed`,
-          closed.threadId,
-          'LoopX',
-        );
-        return { handled: true };
-      }
-
-      const ref = this.cards.cardIndex.get(message.parent);
-      if (ref?.kind === 'approval') {
-        const tracked = this.cards.approvals.get(ref.id);
-        if (!tracked || tracked.closed) {
+      const parentChat = this.store.feishuChatOf(message.parent);
+      const sameChatParent = !parentChat || parentChat === message.chatId;
+      if (sameChatParent) {
+        const closed = this.cards.getRecentlyClosed(message.parent);
+        if (closed) {
+          const kindLabel = closed.kind === 'approval' ? '审批' : '提问';
           await this.replyCard(
             message.messageId,
-            buildNoticeCard({ title: '审批已处理', body: '该审批已在网页端处理或已结束。', level: 'neutral' }),
-            `${message.messageId}:approval:gone`,
-            tracked?.threadId ?? null,
+            buildNoticeCard({ title: `${kindLabel}已处理`, body: `该${kindLabel}${closed.label}，无需重复回复。`, level: 'neutral' }),
+            `${message.messageId}:closed`,
+            closed.threadId,
             'LoopX',
+            message.chatId,
           );
           return { handled: true };
         }
-        const matched = matchApprovalTextReply(text, tracked.options, true);
-        if (!matched) {
-          await this.replyCard(
-            message.messageId,
-            buildNoticeCard({ title: '未识别审批指令', body: '请回复 `/approve`（同意）、`/deny`（拒绝）或选项序号。', level: 'action' }),
-            `${message.messageId}:approval:invalid`,
-            tracked.threadId,
-            tracked.threadTitle,
-          );
-          return { handled: true };
-        }
-        await this.cards.completeApproval(tracked, matched.decision, matched.outcome, matched.label, message.messageId);
-        return { handled: true };
-      }
 
-      if (ref?.kind === 'input') {
-        const tracked = this.cards.inputs.get(ref.id);
-        if (!tracked || tracked.closed) {
-          await this.replyCard(
+        const ref = this.cards.cardIndex.get(message.parent);
+        if (ref?.kind === 'approval') {
+          const tracked = this.cards.approvals.get(ref.id);
+          if (!tracked || tracked.closed) {
+            await this.replyCard(
+              message.messageId,
+              buildNoticeCard({ title: '审批已处理', body: '该审批已在网页端处理或已结束。', level: 'neutral' }),
+              `${message.messageId}:approval:gone`,
+              tracked?.threadId ?? null,
+              'LoopX',
+              message.chatId,
+            );
+            return { handled: true };
+          }
+          const matched = matchApprovalTextReply(text, tracked.options, true);
+          if (!matched) {
+            await this.replyCard(
+              message.messageId,
+              buildNoticeCard({ title: '未识别审批指令', body: '请回复 `/approve`（同意）、`/deny`（拒绝）或选项序号。', level: 'action' }),
+              `${message.messageId}:approval:invalid`,
+              tracked.threadId,
+              tracked.threadTitle,
+              message.chatId,
+            );
+            return { handled: true };
+          }
+          await this.cards.completeApproval(tracked, matched.decision, matched.outcome, matched.label, message.messageId);
+          return { handled: true };
+        }
+
+        if (ref?.kind === 'input') {
+          const tracked = this.cards.inputs.get(ref.id);
+          if (!tracked || tracked.closed) {
+            await this.replyCard(
+              message.messageId,
+              buildNoticeCard({ title: '提问已处理', body: '该提问已在网页端处理或已结束。', level: 'neutral' }),
+              `${message.messageId}:input:gone`,
+              tracked?.threadId ?? null,
+              'LoopX',
+              message.chatId,
+            );
+            return { handled: true };
+          }
+          const parsed = parseInputTextReply(text, tracked.questions, true);
+          if (!parsed) return null;
+          if ('error' in parsed) {
+            await this.replyCard(
+              message.messageId,
+              buildNoticeCard({ title: '回答格式提示', body: parsed.error, level: 'action' }),
+              `${message.messageId}:input:invalid`,
+              tracked.threadId,
+              tracked.threadTitle,
+              message.chatId,
+            );
+            return { handled: true };
+          }
+          await this.cards.completeInput(
+            tracked,
+            'cancelled' in parsed ? { cancelled: true } : { answers: parsed.answers },
+            'cancelled' in parsed ? 'cancelled' : 'answered',
+            'cancelled' in parsed ? undefined : parsed.summary,
             message.messageId,
-            buildNoticeCard({ title: '提问已处理', body: '该提问已在网页端处理或已结束。', level: 'neutral' }),
-            `${message.messageId}:input:gone`,
-            tracked?.threadId ?? null,
-            'LoopX',
           );
           return { handled: true };
         }
-        const parsed = parseInputTextReply(text, tracked.questions, true);
-        if (!parsed) return null;
-        if ('error' in parsed) {
-          await this.replyCard(
-            message.messageId,
-            buildNoticeCard({ title: '回答格式提示', body: parsed.error, level: 'action' }),
-            `${message.messageId}:input:invalid`,
-            tracked.threadId,
-            tracked.threadTitle,
-          );
-          return { handled: true };
-        }
-        await this.cards.completeInput(
-          tracked,
-          'cancelled' in parsed ? { cancelled: true } : { answers: parsed.answers },
-          'cancelled' in parsed ? 'cancelled' : 'answered',
-          'cancelled' in parsed ? undefined : parsed.summary,
-          message.messageId,
-        );
-        return { handled: true };
       }
     }
 
@@ -1295,7 +1535,7 @@ export class FeishuChat {
       await this.holdUnverifiedQuote(message, 'decision');
       return { handled: true, dropped: 'quote_target_unknown' };
     }
-    const scopeThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+    const scopeThreadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId(message.chatId, message.chatType);
     if (!scopeThreadId) return null;
 
     const pendingApproval = [...this.cards.approvals.values()]
@@ -1402,7 +1642,8 @@ export class FeishuChat {
       this.cards.markActionHandled(dedupKey);
       const liveId = this.liveThreadId(value.tid);
       if (liveId) {
-        this.setActiveThreadId(liveId);
+        const targetChatId = action.chatId || this.store.feishuChatOf(action.messageId);
+        this.setActiveThreadId(liveId, targetChatId);
         const thread = this.store.getThread(liveId);
         if (thread) {
           await this.updateCard(
@@ -1427,10 +1668,10 @@ export class FeishuChat {
     return thread && !thread.archivedAt ? thread.id : null;
   }
 
-  private quotedThread(lookup: QuotedLookup): QuoteTarget {
+  private quotedThread(lookup: QuotedLookup, chatId?: string | null, chatType?: FeishuChatType): QuoteTarget {
     if (lookup === 'unknown') return { kind: 'unknown' };
     if (!lookup.quoted) return { kind: 'none' };
-    const linked = this.store.feishuThreadOf(lookup.quoted);
+    const linked = this.store.feishuThreadOf(lookup.quoted, chatId, { allowLegacyNullChat: chatType === 'p2p' });
     if (!linked) return { kind: 'unknown' };
     return this.liveThreadId(linked) ? { kind: 'bound', threadId: linked } : { kind: 'gone' };
   }
@@ -1459,7 +1700,7 @@ export class FeishuChat {
    * waiting approval or question. It changes nothing, and the person is told how to go on.
    */
   private async holdUnverifiedQuote(message: Inbound, waiting: 'approval' | 'input' | 'decision'): Promise<void> {
-    const active = this.getActiveThreadId();
+    const active = this.getActiveThreadId(message.chatId, message.chatType);
     const what = waiting === 'input' ? '提问' : '审批';
     const decision = waiting === 'decision';
     const body = decision
@@ -1471,6 +1712,7 @@ export class FeishuChat {
       `${message.messageId}:quote:unknown`,
       active,
       (active && this.store.getThread(active)?.title) || 'LoopX',
+      message.chatId,
     );
   }
 
@@ -1484,6 +1726,7 @@ export class FeishuChat {
       `${message.messageId}:quote:gone`,
       null,
       'LoopX',
+      message.chatId,
     );
   }
 
@@ -1501,9 +1744,13 @@ export class FeishuChat {
     if (this.stopped) return;
     const settings = this.getSettings();
     if (!this.store.feishuSeen(inbound.messageId)) return;
+    const isGroup = inbound.chatType !== 'p2p';
+    if (!isGroup) this.dmChatId = inbound.chatId;
+
     if (!settings.owner) {
-      this.pendingOwner = inbound.sender;
       this.record(inbound.messageId, 'in', null, '', 'dropped', 'owner_missing');
+      if (isGroup) return;
+      this.pendingOwner = inbound.sender;
       // Say once why nothing happened, so the person knows where to go next.
       if (!this.hinted.has(inbound.sender)) {
         this.hinted.add(inbound.sender);
@@ -1513,6 +1760,7 @@ export class FeishuChat {
           `${inbound.messageId}:hint`,
           null,
           '',
+          inbound.chatId,
         );
       }
       return;
@@ -1520,6 +1768,25 @@ export class FeishuChat {
     if (inbound.sender !== settings.owner) {
       this.record(inbound.messageId, 'in', null, '', 'dropped', 'not_owner');
       return;
+    }
+
+    let preLookup: QuotedLookup | null = null;
+    let preQuoted: QuoteTarget | null = null;
+    if (isGroup) {
+      if (!this.isGroupChatAllowed(inbound.chatId, settings)) {
+        this.record(inbound.messageId, 'in', null, '', 'dropped', 'group_not_allowed');
+        return;
+      }
+      const mentionedBot = hasBotMention(inbound, settings);
+      if (!mentionedBot) {
+        preLookup = inbound.parent ? { quoted: inbound.parent } : await this.quotedMessageOf(inbound.messageId);
+        preQuoted = this.quotedThread(preLookup, inbound.chatId, inbound.chatType);
+        const repliesToBotInChat = preQuoted.kind === 'bound' || preQuoted.kind === 'gone';
+        if (!repliesToBotInChat) {
+          this.record(inbound.messageId, 'in', null, '', 'dropped', 'group_not_mentioned');
+          return;
+        }
+      }
     }
 
     if (inbound.unsupportedType) {
@@ -1534,11 +1801,14 @@ export class FeishuChat {
         `${inbound.messageId}:unsupported`,
         null,
         'LoopX',
+        inbound.chatId,
       );
       return;
     }
 
-    let text = inbound.text;
+    let text = isGroup || inbound.mentions?.length || /@_user_\d+/.test(inbound.text)
+      ? stripFeishuMentions(inbound.text, inbound.mentions, settings.owner)
+      : inbound.text;
     const imageKeys = inbound.images ?? [];
     // The words reach the agent exactly as written, so one too long is refused rather than cut.
     if ((!text.trim() && imageKeys.length === 0) || text.length > MAX_INBOUND) {
@@ -1559,26 +1829,27 @@ export class FeishuChat {
         `${inbound.messageId}:partial`,
         null,
         'LoopX',
+        inbound.chatId,
       );
     }
 
     // lark-cli before 1.0.69 leaves the quoted message out of the event line: ask for it before anything routes on it.
-    const lookup = inbound.parent ? { quoted: inbound.parent } : await this.quotedMessageOf(inbound.messageId);
-    const message = { ...inbound, parent: lookup === 'unknown' ? null : lookup.quoted };
+    const lookup = preLookup ?? (inbound.parent ? { quoted: inbound.parent } : await this.quotedMessageOf(inbound.messageId));
+    const message: Inbound = { ...inbound, text, parent: lookup === 'unknown' ? null : lookup.quoted };
 
     let threadId: string | null = null;
     let title = text.trim().replace(/\s+/g, ' ').slice(0, 40) || '图片消息';
     // Commands and interaction replies run inside the same guard as the turn: a failure in either
     // is recorded and answered, not lost with the queue.
     try {
-      const quoted = this.quotedThread(lookup);
+      const quoted = preQuoted ?? this.quotedThread(lookup, message.chatId, message.chatType);
       let forceNew = false;
       if (imageKeys.length === 0) {
         const slash = parseSlashCommand(text);
         if (slash) {
           const res = await this.handleSlashCommand(slash.cmd, slash.rest, message, settings, quoted);
           if (res.handled) {
-            this.record(message.messageId, 'in', this.getActiveThreadId(), slash.cmd, res.dropped ? 'dropped' : 'received', res.dropped);
+            this.record(message.messageId, 'in', this.getActiveThreadId(message.chatId, message.chatType), slash.cmd, res.dropped ? 'dropped' : 'received', res.dropped);
             return;
           }
           if (res.forceNew) forceNew = true;
@@ -1588,7 +1859,7 @@ export class FeishuChat {
 
         const replied = forceNew ? null : await this.tryResolveInteractionByText(message, quoted);
         if (replied) {
-          this.record(message.messageId, 'in', this.getActiveThreadId(), text.trim().slice(0, 40), replied.dropped ? 'dropped' : 'received', replied.dropped);
+          this.record(message.messageId, 'in', this.getActiveThreadId(message.chatId, message.chatType), text.trim().slice(0, 40), replied.dropped ? 'dropped' : 'received', replied.dropped);
           return;
         }
       }
@@ -1600,8 +1871,8 @@ export class FeishuChat {
           await this.refuseGoneQuote(message, false);
           return;
         }
-        // 2. A direct message continues the active thread.
-        threadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId();
+        // 2. A direct message continues the active thread for this chat.
+        threadId = quoted.kind === 'bound' ? quoted.threadId : this.getActiveThreadId(message.chatId, message.chatType);
       }
 
       void this.react(message.messageId, 'OnIt');
@@ -1615,7 +1886,7 @@ export class FeishuChat {
         title = this.store.getThread(threadId)?.title ?? title;
       }
 
-      this.setActiveThreadId(threadId);
+      this.setActiveThreadId(threadId, message.chatId, message.chatType);
       this.store.feishuLink(message.messageId, message.chatId, threadId, message.sender);
       this.record(message.messageId, 'in', threadId, title, 'received');
 
@@ -1650,6 +1921,7 @@ export class FeishuChat {
         `${message.messageId}:error`,
         threadId,
         title,
+        message.chatId,
       );
     }
   }
@@ -2076,11 +2348,13 @@ export class FeishuChat {
     rendered: RenderedFeishuCard,
     key: string,
     threadId: string | null,
+    chatId?: string | null,
   ): Promise<string | null> {
     const idempotency = createHash('sha1').update(key).digest('hex').slice(0, 40);
+    const resolvedChatId = chatId ?? this.store.feishuChatOf(to);
     try {
       const sent = sentMessageId(await this.reply(to, 'interactive', rendered.cardJson, idempotency));
-      if (sent && threadId) this.store.feishuLink(sent, null, threadId, this.store.feishuRecipientOf(to));
+      if (sent && threadId) this.store.feishuLink(sent, resolvedChatId, threadId, this.store.feishuRecipientOf(to));
       return sent;
     } catch {
       return null;
@@ -2116,15 +2390,17 @@ export class FeishuChat {
     key: string,
     threadId: string | null,
     title: string,
+    chatId?: string | null,
   ): Promise<string | null> {
     const record = this.record(key, 'out', threadId, title, 'failed');
     const idempotency = createHash('sha1').update(key).digest('hex').slice(0, 40);
+    const resolvedChatId = chatId ?? this.store.feishuChatOf(to);
     let lastKind: LarkCliErrorKind = 'cli_failed';
 
     for (let attempt = 0; attempt < 3 && !this.stopped; attempt++) {
       try {
         const sent = sentMessageId(await this.reply(to, 'interactive', rendered.cardJson, idempotency));
-        if (sent && threadId) this.store.feishuLink(sent, null, threadId, this.store.feishuRecipientOf(to));
+        if (sent && threadId) this.store.feishuLink(sent, resolvedChatId, threadId, this.store.feishuRecipientOf(to));
         record.result = 'sent';
         record.reason = null;
         return sent;
@@ -2137,7 +2413,7 @@ export class FeishuChat {
           const safeKey = createHash('sha1').update(`${key}:safe`).digest('hex').slice(0, 40);
           try {
             const sent = sentMessageId(await this.reply(to, 'interactive', safe.cardJson, safeKey));
-            if (sent && threadId) this.store.feishuLink(sent, null, threadId, this.store.feishuRecipientOf(to));
+            if (sent && threadId) this.store.feishuLink(sent, resolvedChatId, threadId, this.store.feishuRecipientOf(to));
             record.result = 'sent';
             record.reason = null;
             return sent;
@@ -2158,7 +2434,7 @@ export class FeishuChat {
       const mdKey = createHash('sha1').update(`${key}:md`).digest('hex').slice(0, 40);
       try {
         const sent = sentMessageId(await this.reply(to, 'post', this.markdownPost(maskFeishuEmails(rendered.fallbackMarkdown)), mdKey));
-        if (sent && threadId) this.store.feishuLink(sent, null, threadId, this.store.feishuRecipientOf(to));
+        if (sent && threadId) this.store.feishuLink(sent, resolvedChatId, threadId, this.store.feishuRecipientOf(to));
         record.result = 'sent';
         record.reason = null;
         return sent;
@@ -2170,14 +2446,15 @@ export class FeishuChat {
   }
 
   /** Plain masked rich-text reply with retry (used for lightweight pre-binding hints). */
-  private async replyMarkdown(to: string, body: string, key: string, threadId: string | null, title: string): Promise<string | null> {
+  private async replyMarkdown(to: string, body: string, key: string, threadId: string | null, title: string, chatId?: string | null): Promise<string | null> {
     const record = this.record(key, 'out', threadId, title, 'failed');
     const idempotency = createHash('sha1').update(key).digest('hex').slice(0, 40);
+    const resolvedChatId = chatId ?? this.store.feishuChatOf(to);
     const content = this.markdownPost(maskFeishuEmails(body));
     for (let attempt = 0; attempt < 3 && !this.stopped; attempt++) {
       try {
         const sent = sentMessageId(await this.reply(to, 'post', content, idempotency));
-        if (sent && threadId) this.store.feishuLink(sent, null, threadId, this.store.feishuRecipientOf(to));
+        if (sent && threadId) this.store.feishuLink(sent, resolvedChatId, threadId, this.store.feishuRecipientOf(to));
         record.result = 'sent'; record.reason = null;
         return sent;
       } catch (e) {
