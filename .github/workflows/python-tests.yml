@@ -174,6 +174,34 @@ jobs:
           path: impact-plan.json
           if-no-files-found: error
           retention-days: 7
+      - name: Check RFC bilingual mirrors and status index
+        if: steps.pr_freshness.outputs.active == 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == pull_request ]]; then
+            python scripts/check_rfc_bilingual.py --base "$BASE_SHA" --head "$HEAD_SHA"
+            run_status_index_check="$(python - <<'PY'
+          import json
+          from pathlib import Path
+          plan = json.loads(Path("impact-plan.json").read_text(encoding="utf-8"))
+          touches_rfcs = any(
+              change["path"].startswith("docs/architecture/rfcs/")
+              for change in plan["changes"]
+          )
+          print("true" if touches_rfcs else "false")
+          PY
+          )"
+            if [[ "$run_status_index_check" == true ]]; then
+              python scripts/generate_rfc_status_index.py --check
+            fi
+          else
+            python scripts/generate_rfc_status_index.py --check
+          fi
       - name: Check public-private boundary
         if: steps.pr_freshness.outputs.active == 'true'
         run: |
