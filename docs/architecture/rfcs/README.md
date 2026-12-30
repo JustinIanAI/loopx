@@ -86,7 +86,10 @@ hand-audited delivery facts and do not cache lifecycle states. Change the Englis
 header and its Chinese mirror, then run
 `python3 scripts/generate_rfc_status_index.py --write`; `--check` rejects stale
 indexes, invalid headers, lineage and dated execution entries in normative sections. Validation
-failure leaves the generated files untouched.
+failure leaves the generated files untouched. GitHub Actions PR CI
+(`.github/workflows/python-tests.yml`, `changes` job) enforces
+`scripts/generate_rfc_status_index.py --check` on any pull request that touches
+`docs/architecture/rfcs/` (and on non-PR runs).
 
 - Use exactly `Accepted`, `Superseded`, `Retired` or `Rejected`, optionally followed
   by punctuation and a note. New merged RFCs use `Accepted`.
@@ -105,10 +108,14 @@ earlier branch commits). Before merge, run
 `python3 scripts/check_rfc_bilingual.py --base origin/main --head HEAD`, using
 the PR's actual target branch and reviewed head. Source-checkout
 `uv run --extra test loopx canary premerge --from-git-diff` includes this direct
-blocking check in every tier. CI waiting and admin bypass do not waive it.
-Only committed changes satisfy the merge check. It compares from the merge base,
-includes paired deletion/renaming, and leaves legacy single-language files alone.
-Paired diffs do not certify translation accuracy.
+blocking check in every tier, and GitHub Actions PR CI
+(`.github/workflows/python-tests.yml`, `changes` job) enforces
+`scripts/check_rfc_bilingual.py --base "$BASE_SHA" --head "$HEAD_SHA"` on every
+active pull request (including docs-only pull requests). CI waiting and admin
+bypass do not waive it. Only committed changes satisfy the merge check. It
+compares from the merge base, includes paired deletion/renaming, and leaves
+legacy single-language files alone. Paired diffs do not certify translation
+accuracy.
 
 ## Overall Product and Delivery Roadmap
 

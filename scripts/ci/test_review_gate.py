@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -436,6 +437,150 @@ for (const unavailable of [false, true]) {
                 outputs["backend_tests"] = "false" if outputs["backend_tests"] == "true" else "true"
                 with self.assertRaisesRegex(ValueError, "contradictory"):
                     verifier(value)
+
+    def test_changes_job_enforces_rfc_bilingual_and_status_index_gates(self):
+        root = Path(__file__).resolve().parents[2]
+        workflow = yaml.load((root / ".github/workflows/python-tests.yml").read_text(), Loader=yaml.BaseLoader)
+        steps = workflow["jobs"]["changes"]["steps"]
+        classify_index = next(
+            idx for idx, step in enumerate(steps)
+            if step.get("name") == "Classify the exact pull-request change"
+        )
+        rfc_index = next(
+            idx for idx, step in enumerate(steps)
+            if step.get("name") == "Check RFC bilingual mirrors and status index"
+        )
+        self.assertGreater(rfc_index, classify_index)
+        step = steps[rfc_index]
+        self.assertEqual(step.get("if"), "steps.pr_freshness.outputs.active == 'true'")
+        self.assertEqual(step.get("env"), {
+            "EVENT_NAME": "${{ github.event_name }}",
+            "BASE_SHA": "${{ github.event.pull_request.base.sha }}",
+            "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        })
+        script = step["run"]
+        self.assertIn('python scripts/check_rfc_bilingual.py --base "$BASE_SHA" --head "$HEAD_SHA"', script)
+        self.assertIn("python scripts/generate_rfc_status_index.py --check", script)
+
+        # Exercise the real workflow step script against real RFC governance scripts
+        # in an isolated temporary git repository.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            scripts_dir = repo / "scripts"
+            rfc_dir = repo / "docs" / "architecture" / "rfcs"
+            scripts_dir.mkdir(parents=True)
+            rfc_dir.mkdir(parents=True)
+            shutil.copy2(root / "scripts" / "check_rfc_bilingual.py", scripts_dir / "check_rfc_bilingual.py")
+            shutil.copy2(root / "scripts" / "generate_rfc_status_index.py", scripts_dir / "generate_rfc_status_index.py")
+
+            bin_dir = Path(tmp) / "bin"
+            bin_dir.mkdir()
+            (bin_dir / "python").symlink_to(sys.executable)
+            base_env = {**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+
+            def git(*args: str) -> str:
+                return subprocess.check_output(
+                    ["git", *args], cwd=repo, text=True,
+                    env={**base_env, "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.com",
+                         "GIT_COMMITTER_NAME": "Test", "GIT_COMMITTER_EMAIL": "test@example.com"},
+                ).strip()
+
+            git("init", "-q", "-b", "main")
+            (rfc_dir / "README.md").write_text(
+                "# Architecture RFCs\n\n- [Sample RFC v0](sample-v0.md)\n",
+                encoding="utf-8",
+            )
+            en_rfc = rfc_dir / "sample-v0.md"
+            zh_rfc = rfc_dir / "sample-v0.zh-CN.md"
+            en_rfc.write_text(
+                "# RFC: Sample RFC v0\n\n- **RFC status:** Accepted\n- **Supersedes / closes:** none\n",
+                encoding="utf-8",
+            )
+            zh_rfc.write_text(
+                "# RFC：示例 RFC v0\n\n- **RFC 状态：** 已接受\n- **替代 / 关闭：** 无\n",
+                encoding="utf-8",
+            )
+            subprocess.run(
+                [sys.executable, str(scripts_dir / "generate_rfc_status_index.py"), "--write"],
+                cwd=repo, check=True, capture_output=True, text=True,
+            )
+            git("add", ".")
+            git("commit", "-q", "-m", "base")
+            base_sha = git("rev-parse", "HEAD")
+
+            def run_step(event_name: str, changes: list[str], *, base: str = "", head: str = ""):
+                (repo / "impact-plan.json").write_text(
+                    json.dumps({"changes": [{"status": "M", "path": path} for path in changes]}),
+                    encoding="utf-8",
+                )
+                return subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-c", script],
+                    cwd=repo, capture_output=True, text=True,
+                    env={**base_env, "EVENT_NAME": event_name, "BASE_SHA": base, "HEAD_SHA": head},
+                )
+
+            # 1. One-sided EN RFC edit on pull_request fails bilingual check.
+            en_rfc.write_text(
+                "# RFC: Sample RFC v0\n\n- **RFC status:** Accepted\n- **Supersedes / closes:** none\n\nUpdated EN.\n",
+                encoding="utf-8",
+            )
+            git("add", "docs/architecture/rfcs/sample-v0.md")
+            git("commit", "-q", "-m", "en-only")
+            en_only_sha = git("rev-parse", "HEAD")
+            res = run_step("pull_request", ["docs/architecture/rfcs/sample-v0.md"], base=base_sha, head=en_only_sha)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("docs/architecture/rfcs/sample-v0.zh-CN.md", res.stderr)
+
+            # 2. Paired EN/ZH RFC edit with fresh status index passes.
+            zh_rfc.write_text(
+                "# RFC：示例 RFC v0\n\n- **RFC 状态：** 已接受\n- **替代 / 关闭：** 无\n\n更新中文。\n",
+                encoding="utf-8",
+            )
+            git("add", "docs/architecture/rfcs/sample-v0.zh-CN.md")
+            git("commit", "-q", "-m", "paired-fresh")
+            paired_sha = git("rev-parse", "HEAD")
+            res = run_step(
+                "pull_request",
+                ["docs/architecture/rfcs/sample-v0.md", "docs/architecture/rfcs/sample-v0.zh-CN.md"],
+                base=base_sha, head=paired_sha,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # 3. Paired status change without regenerating STATUS.md fails when PR touches rfcs.
+            en_rfc.write_text(
+                "# RFC: Sample RFC v0\n\n- **RFC status:** Retired\n- **Supersedes / closes:** none\n",
+                encoding="utf-8",
+            )
+            zh_rfc.write_text(
+                "# RFC：示例 RFC v0\n\n- **RFC 状态：** 已退役\n- **替代 / 关闭：** 无\n",
+                encoding="utf-8",
+            )
+            git("add", "docs/architecture/rfcs/sample-v0.md", "docs/architecture/rfcs/sample-v0.zh-CN.md")
+            git("commit", "-q", "-m", "stale-index")
+            stale_sha = git("rev-parse", "HEAD")
+            res = run_step(
+                "pull_request",
+                ["docs/architecture/rfcs/sample-v0.md", "docs/architecture/rfcs/sample-v0.zh-CN.md"],
+                base=base_sha, head=stale_sha,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("stale RFC status index", res.stderr)
+
+            # 4. Non-RFC pull_request skips status index check even if index is stale.
+            res = run_step("pull_request", ["loopx/cli.py"], base=stale_sha, head=stale_sha)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            # 5. Non-PR event runs status index check without needing BASE_SHA/HEAD_SHA.
+            res = run_step("push", [])
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("stale RFC status index", res.stderr)
+
+            subprocess.run(
+                [sys.executable, str(scripts_dir / "generate_rfc_status_index.py"), "--write"],
+                cwd=repo, check=True, capture_output=True, text=True,
+            )
+            res = run_step("push", [])
+            self.assertEqual(res.returncode, 0, res.stderr)
 
 
 class PythonShardAdmissionTests(unittest.TestCase):
