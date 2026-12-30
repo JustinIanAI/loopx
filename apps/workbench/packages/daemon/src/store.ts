@@ -1073,6 +1073,7 @@ export class Store {
     const columns = this.db.prepare('PRAGMA table_info(feishu_links)').all();
     if (!columns.some(column => column.name === 'recipient')) this.db.exec('ALTER TABLE feishu_links ADD COLUMN recipient TEXT');
     this.db.exec('CREATE INDEX IF NOT EXISTS feishu_links_thread ON feishu_links (thread_id, at)');
+    this.db.exec('CREATE INDEX IF NOT EXISTS feishu_links_thread_chat ON feishu_links (thread_id, chat_id, at)');
     this.db.exec('CREATE TABLE IF NOT EXISTS feishu_seen (message_id TEXT PRIMARY KEY, at INTEGER NOT NULL)');
     this.feishuTablesReady = true;
   }
@@ -1087,18 +1088,35 @@ export class Store {
     this.feishuTables();
     this.db.prepare('INSERT OR REPLACE INTO feishu_links (message_id, chat_id, thread_id, at, recipient) VALUES (?, ?, ?, ?, ?)').run(messageId, chatId, threadId, Date.now(), recipient);
   }
+  feishuChatOf(messageId: string): string | null {
+    this.feishuTables();
+    const row = this.db.prepare('SELECT chat_id FROM feishu_links WHERE message_id = ?').get(messageId) as { chat_id: string | null } | undefined;
+    return typeof row?.chat_id === 'string' && row.chat_id ? row.chat_id : null;
+  }
   feishuRecipientOf(messageId: string): string | null {
     this.feishuTables();
     const row = this.db.prepare('SELECT recipient FROM feishu_links WHERE message_id = ?').get(messageId);
     return typeof row?.recipient === 'string' ? row.recipient : null;
   }
-  feishuThreadOf(messageId: string): string | null {
+  feishuThreadOf(messageId: string, chatId?: string | null, opts?: { allowLegacyNullChat?: boolean }): string | null {
     this.feishuTables();
+    if (chatId) {
+      const sql = opts?.allowLegacyNullChat
+        ? 'SELECT thread_id FROM feishu_links WHERE message_id = ? AND (chat_id = ? OR chat_id IS NULL)'
+        : 'SELECT thread_id FROM feishu_links WHERE message_id = ? AND chat_id = ?';
+      return (this.db.prepare(sql).get(messageId, chatId) as { thread_id: string } | undefined)?.thread_id ?? null;
+    }
     return (this.db.prepare('SELECT thread_id FROM feishu_links WHERE message_id = ?').get(messageId) as { thread_id: string } | undefined)?.thread_id ?? null;
   }
   /** The newest Feishu message of a thread: where an answer to a turn started on the web goes. */
-  feishuLastOf(threadId: string): string | null {
+  feishuLastOf(threadId: string, chatId?: string | null, opts?: { allowLegacyNullChat?: boolean }): string | null {
     this.feishuTables();
+    if (chatId) {
+      const sql = opts?.allowLegacyNullChat
+        ? 'SELECT message_id FROM feishu_links WHERE thread_id = ? AND (chat_id = ? OR chat_id IS NULL) ORDER BY at DESC, rowid DESC LIMIT 1'
+        : 'SELECT message_id FROM feishu_links WHERE thread_id = ? AND chat_id = ? ORDER BY at DESC, rowid DESC LIMIT 1';
+      return (this.db.prepare(sql).get(threadId, chatId) as { message_id: string } | undefined)?.message_id ?? null;
+    }
     return (this.db.prepare('SELECT message_id FROM feishu_links WHERE thread_id = ? ORDER BY at DESC, rowid DESC LIMIT 1').get(threadId) as { message_id: string } | undefined)?.message_id ?? null;
   }
 
