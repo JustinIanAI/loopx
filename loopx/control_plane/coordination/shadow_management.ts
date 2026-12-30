@@ -17,6 +17,7 @@ import {
   SHADOW_OUTBOX_MANIFEST_SCHEMA, SHADOW_EXACT_OUTBOX_MANIFEST_SCHEMA,
 } from "./coordination_state_contract.generated.ts";
 import { ENVELOPED_SHA256_PATTERN } from "../content_digest.ts";
+import { requireJsonObject, requireNonEmptyString, requireStringLiteral } from "../runtime_decode.ts";
 
 export {
   SHADOW_MANAGEMENT_STATE_SCHEMA,
@@ -179,15 +180,20 @@ function decodeState(value: unknown, _root: string, goal: string): ShadowManagem
   if ((value.status === "active" && value.binding === null) || (value.status === "inactive" && value.binding !== null)) return fail();
   return value as ShadowManagementState;
 }
-async function readJson(path: string): Promise<JsonObject | null> {
-  let raw: string;
-  try { raw = await readFile(path, "utf8"); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
+async function readJson(path: string, unavailableOnIoError = false): Promise<JsonObject | null> {
+  let rawBytes: Buffer;
+  try { rawBytes = await readFile(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    if (unavailableOnIoError) throw new ShadowManagementError("shadow_management_state_unavailable");
+    throw error;
+  }
+  const raw = new TextDecoder("utf-8", { fatal: true }).decode(rawBytes);
   return canonicalAuthorityObject(JSON.parse(raw), "management document");
 }
 export async function readShadowManagementState(root: string, goal: string): Promise<ShadowManagementState | null> {
   try {
-    const value = await readJson(shadowManagementStatePath(root, goal));
+    const value = await readJson(shadowManagementStatePath(root, goal), true);
     if (value === null) return null;
     const state = decodeState(value, root, goal);
     if (!validSourceRootDigest(state.source_root_digest, root)) {
@@ -830,4 +836,63 @@ export async function rollbackManagedShadow(value: unknown, dependencies: Shadow
       });
     });
   } catch (error) { return failure(error); }
+}
+
+export async function readShadowCaptureBinding(root: string, goal: string): Promise<JsonObject> {
+  let state: ShadowManagementState | null;
+  try {
+    state = await readShadowManagementState(root, goal);
+  } catch (error) {
+    if (error instanceof ShadowManagementError) {
+      return { status: "hold", reason_code: error.code };
+    }
+    return { status: "hold", reason_code: "shadow_management_state_invalid" };
+  }
+  if (state === null) {
+    return { status: "missing", reason_code: "bootstrap_required" };
+  }
+  if (state.status === "inactive") {
+    return { status: "inactive", reason_code: "bootstrap_required" };
+  }
+  if (state.status !== "active") {
+    return { status: "hold", reason_code: "shadow_management_in_progress" };
+  }
+  return { status: "active", binding: { ...state.binding } };
+}
+
+const SHADOW_MANAGEMENT_GUARD_ACTIONS = [
+  "read_state",
+  "require_primary_write_allowed",
+  "read_bootstrap_source_path",
+  "read_capture_binding",
+] as const;
+
+export async function evaluateShadowManagementGuard(value: unknown): Promise<JsonObject> {
+  const raw = requireJsonObject(value, "shadow management guard request");
+  const action = requireStringLiteral(
+    raw.action,
+    SHADOW_MANAGEMENT_GUARD_ACTIONS,
+    "action",
+    "action is unsupported",
+  );
+  const runtimeRoot = requireNonEmptyString(raw.runtime_root, "runtime_root");
+  const goalId = requireNonEmptyString(raw.goal_id, "goal_id");
+  try {
+    if (action === "read_state") {
+      return { ok: true, state: await readShadowManagementState(runtimeRoot, goalId) };
+    }
+    if (action === "require_primary_write_allowed") {
+      return { ok: true, binding: await requireShadowPrimaryWriteAllowed(runtimeRoot, goalId) };
+    }
+    if (action === "read_bootstrap_source_path") {
+      const binding = requireJsonObject(raw.binding, "binding") as ShadowCaptureBinding;
+      return { ok: true, source_path: await readShadowBootstrapSourcePath(runtimeRoot, goalId, binding) };
+    }
+    return { ok: true, capture: await readShadowCaptureBinding(runtimeRoot, goalId) };
+  } catch (error) {
+    if (error instanceof ShadowManagementError) {
+      return { ok: false, code: error.code, message: error.message };
+    }
+    throw error;
+  }
 }
