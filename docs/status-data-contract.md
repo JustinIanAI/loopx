@@ -293,10 +293,9 @@ or that names a known type without the fields that type requires, is the same
 integrity failure: the reason is `event_invalid`, and the event is never read
 as a zero spend. A readable event that names a known type and spends zero
 slots is a legal zero contribution, not an unreadable one.
-The legacy `from loopx.quota import quota_slot_contribution` export stays an
-identity alias of `loopx.control_plane.quota.ledger_readback.quota_slot_contribution`;
-it reports the contribution of one readable event only, and it is not the
-surface that carries the unreadable count.
+`loopx.control_plane.quota.ledger_readback.quota_slot_contribution` reports
+the contribution of one readable event only, and it is not the surface that
+carries the unreadable count.
 `quota_slot_spent` is status-neutral accounting: it must remain visible in run
 history for quota audit, but status and attention queues should use the latest
 non-accounting run as the current work state.

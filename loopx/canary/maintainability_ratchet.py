@@ -69,14 +69,14 @@ REVIEWED_MAINTAINABILITY_EXCEPTIONS: dict[str, dict[str, Any]] = {
         "The public loopx.quota import surface remains a supported compatibility contract, "
         "including presentation-owned quota event renderers.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 47, "source_module_count": 19},
+        metric_ceilings={"package_reexport_count": 39, "source_module_count": 17},
     ),
     "compatibility_facade:loopx.status": _exception(
         "The public loopx.status import surface remains a supported compatibility contract. "
         "Fifteen existing carriers now import their single owners instead of restating "
         "local values; the import count changes without adding public names.",
         "Keep internal consumers on canonical modules and shrink exports as callers migrate.",
-        metric_ceilings={"package_reexport_count": 100, "source_module_count": 46},
+        metric_ceilings={"package_reexport_count": 77, "source_module_count": 41},
     ),
 }
 

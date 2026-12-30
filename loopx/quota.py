@@ -4,6 +4,7 @@ from collections.abc import Callable, Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, TypeVar, cast
+import warnings
 
 if TYPE_CHECKING:
     from .control_plane.effect_program import SettlementIdentity, SettlementResult
@@ -28,22 +29,18 @@ from .control_plane.quota.ledger_readback import (
     QUOTA_SLOT_SPENT_CLASSIFICATION,
     QUOTA_SLOT_VOIDED_CLASSIFICATION,
     net_quota_slot_spend,
-    quota_slot_contribution,  # noqa: F401
     quota_slot_observation, note_unparseable_quota_stamp as _note_unparseable_quota_stamp,
 )
 from .control_plane.quota.monitor_poll import (
-    build_quota_monitor_poll_event as build_quota_monitor_poll_event,
     record_quota_monitor_poll_for_decision,
     resolve_monitor_poll_target,
 )
 from .control_plane.quota.policy_constants import (
-    AUTONOMOUS_CANDIDATE_CONTEXT_FIELDS,  # noqa: F401
     DEFAULT_COMPUTE_QUOTA,
     DEFAULT_SLOT_MINUTES,
     DEFAULT_WINDOW_HOURS,
     FOCUS_WAIT_LIFECYCLE_MARKERS,
     FOCUS_WAIT_REASON,
-    MONITOR_DUE_ITEM_LIMIT,  # noqa: F401
     SELF_REPAIR_SPEND_ACTIONS,
 )
 from .control_plane.quota.recent_runs import goal_latest_run as _goal_latest_run
@@ -71,14 +68,6 @@ from .control_plane.todos.todo_semantics import (
     todo_projection_sort_key as _todo_projection_sort_key,  # noqa: F401
 )
 from .execution_profile import execution_profile_outcome_floor, outcome_floor_threshold
-from .presentation.renderers.quota_event_markdown import (
-    render_quota_slot_preview_markdown as render_quota_slot_preview_markdown,
-)
-from .presentation.renderers.quota_markdown import (
-    render_quota_markdown as render_quota_markdown,
-    render_quota_scheduler_ack_markdown as render_quota_scheduler_ack_markdown,
-    render_quota_should_run_markdown as render_quota_should_run_markdown,
-)
 
 _PUBLIC_COMPAT_REEXPORTS = {
     "AUTONOMOUS_CANDIDATE_CONTEXT_FIELDS": "loopx.control_plane.quota.policy_constants",
@@ -87,27 +76,27 @@ _PUBLIC_COMPAT_REEXPORTS = {
     "render_quota_markdown": "loopx.presentation.renderers.quota_markdown",
     "render_quota_scheduler_ack_markdown": "loopx.presentation.renderers.quota_markdown",
     "render_quota_should_run_markdown": "loopx.presentation.renderers.quota_markdown",
-    "quota_slot_contribution": "loopx.control_plane.quota.ledger_readback",
     "build_quota_slot_void_event": "loopx.control_plane.quota.slot_accounting",
     "record_quota_slot_void_from_preview": "loopx.control_plane.quota.slot_accounting",
     "render_quota_slot_preview_markdown": "loopx.presentation.renderers.quota_event_markdown",
 }
-_LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset({
-    "build_quota_slot_void_event",
-    "record_quota_slot_void_from_preview",
-})
+_LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset(_PUBLIC_COMPAT_REEXPORTS)
 
 
 def __getattr__(name: str) -> object:
-    # Only legacy exports from execution adapters are lazy. Return their real
-    # objects, not wrappers or a second implementation of quota transactions.
+    # Legacy compatibility re-exports resolve lazily and warn callers toward the
+    # canonical owner without duplicating implementations.
     if name not in _LAZY_PUBLIC_COMPAT_REEXPORTS:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     from importlib import import_module
 
-    value: object = getattr(import_module(_PUBLIC_COMPAT_REEXPORTS[name]), name)
-    globals()[name] = value
-    return value
+    canonical_module = _PUBLIC_COMPAT_REEXPORTS[name]
+    warnings.warn(
+        f"{__name__}.{name} is deprecated; import {name} from {canonical_module} instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return getattr(import_module(canonical_module), name)
 
 
 def __dir__() -> list[str]:
