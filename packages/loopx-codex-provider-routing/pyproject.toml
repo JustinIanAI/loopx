@@ -8,6 +8,7 @@ version = "0.15.16"
 description = "Native Codex account slots and exhausted-account handoff for LoopX"
 readme = "README.md"
 requires-python = ">=3.11"
+license = "Apache-2.0"
 
 [project.scripts]
 loopx-cpa-operator = "loopx_codex_provider_routing.operator:main"

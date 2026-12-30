@@ -330,6 +330,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
       - name: Install provider and schema validator
         run: python -m pip install packages/loopx-codex-provider-routing "jsonschema==4.26.0"
       - name: Validate recovery and existing operator contracts
@@ -340,6 +343,11 @@ jobs:
           python packages/loopx-codex-provider-routing/smoke/codex_provider_routing_smoke.py
           python packages/loopx-codex-provider-routing/smoke/recovery_contracts_smoke.py
           python packages/loopx-codex-provider-routing/smoke/operator_smoke.py
+      - name: Validate native and OpenAI policy contracts
+        run: >-
+          node --test
+          packages/loopx-codex-provider-routing/smoke/native-policy.test.mjs
+          packages/loopx-codex-provider-routing/smoke/openai-policy.test.mjs
       - name: Validate installed entrypoint and example schemas
         run: |
           python - <<'PY'
@@ -414,3 +422,24 @@ jobs:
         run: >-
           python
           packages/loopx-obelisk/smoke/obelisk_provider_smoke.py
+
+  community-discussion:
+    name: loopx-community-discussion
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+
+      - name: Compile package modules
+        run: python -m compileall -q packages/loopx-community-discussion/src
+
+      - name: Run offline contract smoke
+        run: >-
+          python
+          packages/loopx-community-discussion/smoke/community_discussion_smoke.py

@@ -82,10 +82,16 @@ Current co-located distributions, in directory order:
 - [`loopx-meta`](loopx-meta/README.md): split `loopx` metapackage installing
   matching versions of Core, Workspace, and companion distributions staged by
   the Core preparer;
+- [`loopx-node-runtime`](loopx-node-runtime/README.md): optional private
+  Node.js runtime wheel carrying the pinned official Node executable,
+  `LICENSE.node`, and archive/payload hashes;
 - [`loopx-obelisk`](loopx-obelisk/README.md): optional advisory context
   provider for `decision-context`;
 - [`loopx-repo-health`](loopx-repo-health/README.md): public-safe GitHub
   repository health snapshots;
+- [`loopx-supermemory`](loopx-supermemory/README.md): optional default-off
+  recall-only extension implementing LoopX's `turn_memory_provider_v1`
+  protocol;
 - [`loopx-text-stats`](loopx-text-stats/README.md): the Developer Book's
   zero-permission text-statistics companion, with a complete installable
   package and contract tests. It is a teaching distribution, not a default
