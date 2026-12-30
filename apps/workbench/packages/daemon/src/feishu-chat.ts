@@ -10,6 +10,7 @@ import { larkProcess } from './channels/lark.js';
 import { turnAnswer } from './coordination.js';
 import { HttpError } from './errors.js';
 import type { StoredEvent } from './events.js';
+import { classifyFeishuSetupDiagnostic } from './feishu-setup-diagnostics.js';
 import {
   approvalOptionLabel,
   buildAnswerCard,
@@ -785,7 +786,8 @@ export class FeishuChat {
       if (code !== 0) {
         this.setupChild = null;
         this.setupFlight = undefined;
-        this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind };
+        const diagnostic = classifyFeishuSetupDiagnostic(text, 'cli_failed');
+        this.setup = { state: 'failed', url: null, reason: diagnostic.code, kind };
         return;
       }
       void this.identity().then(after => {
