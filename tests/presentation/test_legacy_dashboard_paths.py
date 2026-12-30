@@ -1,17 +1,12 @@
-"""Verify legacy dashboard path resolution across deprecation migration states."""
+"""Verify legacy dashboard layout and script references under deprecated/dashboard."""
 from __future__ import annotations
 
 import json
 import re
 from pathlib import Path
 
-from tests.legacy_dashboard_paths import (
-    LEGACY_DASHBOARD_CANDIDATES,
-    legacy_dashboard_dir,
-    legacy_dashboard_relpath,
-)
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
+LEGACY_DASHBOARD_DIR = REPO_ROOT / "deprecated/dashboard"
 _SMOKE_SOURCE_RE = re.compile(
     r"(?<![A-Za-z0-9_./-])(smoke/[A-Za-z0-9_./-]+\.(?:[mc]?js|tsx?|py|html))"
 )
@@ -20,32 +15,12 @@ _EXAMPLE_SOURCE_RE = re.compile(
 )
 
 
-def test_legacy_dashboard_paths_prefers_deprecated_manifest(tmp_path: Path) -> None:
-    for rel in LEGACY_DASHBOARD_CANDIDATES:
-        pkg = tmp_path / rel / "package.json"
-        pkg.parent.mkdir(parents=True, exist_ok=True)
-        pkg.write_text('{"name":"loopx-dashboard"}\n', encoding="utf-8")
-
-    assert legacy_dashboard_relpath(tmp_path) == "deprecated/dashboard"
-    assert legacy_dashboard_dir(tmp_path) == tmp_path / "deprecated/dashboard"
-
-
-def test_legacy_dashboard_paths_falls_back_to_original_location(tmp_path: Path) -> None:
-    pkg = tmp_path / "apps/presentation/dashboard/package.json"
-    pkg.parent.mkdir(parents=True, exist_ok=True)
-    pkg.write_text('{"name":"loopx-dashboard"}\n', encoding="utf-8")
-
-    assert legacy_dashboard_relpath(tmp_path) == "apps/presentation/dashboard"
-    assert legacy_dashboard_dir(tmp_path) == tmp_path / "apps/presentation/dashboard"
-
-
-def test_legacy_dashboard_paths_resolves_current_checkout() -> None:
-    resolved = legacy_dashboard_dir(REPO_ROOT)
-    assert (resolved / "package.json").is_file()
+def test_legacy_dashboard_manifest_exists_in_deprecated_location() -> None:
+    assert (LEGACY_DASHBOARD_DIR / "package.json").is_file()
 
 
 def test_legacy_dashboard_package_scripts_target_existing_files() -> None:
-    dashboard_dir = legacy_dashboard_dir(REPO_ROOT)
+    dashboard_dir = LEGACY_DASHBOARD_DIR
     package_json = json.loads((dashboard_dir / "package.json").read_text(encoding="utf-8"))
     scripts = package_json.get("scripts", {})
     assert isinstance(scripts, dict) and scripts
@@ -64,7 +39,7 @@ def test_legacy_dashboard_package_scripts_target_existing_files() -> None:
 
 
 def test_legacy_dashboard_doc_referenced_smoke_assets_exist() -> None:
-    dashboard_dir = legacy_dashboard_dir(REPO_ROOT)
+    dashboard_dir = LEGACY_DASHBOARD_DIR
     guide = (REPO_ROOT / "docs/reference/canonical-lease-renew.md").read_text(encoding="utf-8")
     for rel in (
         "smoke/assets/todo-lifecycle/before-deferred.png",
@@ -75,7 +50,7 @@ def test_legacy_dashboard_doc_referenced_smoke_assets_exist() -> None:
 
 
 def test_legacy_dashboard_recovery_commands_retained() -> None:
-    dashboard_dir = legacy_dashboard_dir(REPO_ROOT)
+    dashboard_dir = LEGACY_DASHBOARD_DIR
     scripts = json.loads((dashboard_dir / "package.json").read_text(encoding="utf-8"))["scripts"]
     # Keep the behavior checks reachable even if both a script and its file disappear.
     for name, source in (

@@ -7,13 +7,12 @@ import { existsSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveTestPython } from "../scripts/test-python.mjs";
-import { legacyDashboardDir, legacyDashboardRelpath } from "./legacy-dashboard-paths.mjs";
 import { writePagesSitemap } from "../apps/presentation/site/scripts/seo-build-utils.mjs";
 import { siteUrl } from "../apps/presentation/site/src/page-metadata.ts";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dashboardRelpath = legacyDashboardRelpath(repoRoot);
-const dashboardDir = legacyDashboardDir(repoRoot);
+const dashboardRelpath = "deprecated/dashboard";
+const dashboardDir = resolve(repoRoot, "deprecated/dashboard");
 const homepageDir = resolve(repoRoot, "apps/presentation/site");
 const defaultOutDir = resolve("/tmp", "loopx-frontstage-share-bundle");
 const statusFileName = "status.frontstage-share.json";
@@ -63,7 +62,7 @@ function printHelp() {
 
 --restore-case-pages reapplies catalog pages after MkDocs cleans its output directory.
 
-Builds the public homepage and apps/presentation/dashboard into a public-safe static
+Builds the public homepage and deprecated/dashboard into a public-safe static
 bundle, writes a sanitized goal_channel_projection_v0 status fixture, and creates
 /frontstage/index.html for direct static hosting.
 

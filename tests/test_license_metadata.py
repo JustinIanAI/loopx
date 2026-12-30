@@ -5,7 +5,6 @@ import json
 import tomllib
 from pathlib import Path
 
-from tests.legacy_dashboard_paths import legacy_dashboard_relpath
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,7 +47,7 @@ def test_python_distributions_declare_apache_2() -> None:
 
 def test_npm_workspace_metadata_declares_apache_2() -> None:
     package_dirs = ["apps/presentation/site"]
-    legacy_dashboard = legacy_dashboard_relpath(ROOT)
+    legacy_dashboard = "deprecated/dashboard"
     if (ROOT / legacy_dashboard / "package.json").is_file():
         package_dirs.append(legacy_dashboard)
     for package_dir in package_dirs:

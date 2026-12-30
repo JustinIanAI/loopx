@@ -17,7 +17,6 @@ import tempfile
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from legacy_dashboard_paths import legacy_dashboard_dir
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from loopx.capabilities.explore.result_log import validate_explore_result_event
@@ -61,7 +60,7 @@ def main():
     parser.add_argument("--workspace-directory", action="store_true",
         help="Serve the production directory for scoped Goal navigation tests.")
     args = parser.parse_args()
-    fixtures = legacy_dashboard_dir(Path(__file__).resolve().parents[2]) / "src/data/fixtures"
+    fixtures = Path(__file__).resolve().parents[2] / "deprecated/dashboard" / "src/data/fixtures"
     sources = args.fixture or [fixtures / "edgebench-grid-context-on-20261103-history.json"]
     captures = []
     original = {}

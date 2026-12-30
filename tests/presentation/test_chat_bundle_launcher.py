@@ -237,7 +237,7 @@ def test_npm_entry_uses_the_portable_launcher(tmp_path):
     assert '"scripts", "chat_bundle.py"' in launcher
     assert "build:chat:vite" not in launcher
 
-    for layout in ("apps/presentation/dashboard", "deprecated/dashboard"):
+    for layout in ("deprecated/dashboard",):
         case_dir = tmp_path / layout.replace("/", "_")
         root, pkg_dir = _anchored_checkout(case_dir, layout)
         expected_builder = str((root / "scripts/chat_bundle.py").resolve())

@@ -12,10 +12,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import legacy_dashboard_relpath
 
 TRACKED_PATHS = [
-    legacy_dashboard_relpath(REPO_ROOT),
+    "deprecated/dashboard",
     "examples/status.example.json",
     "examples/render-status-dashboard.py",
 ]

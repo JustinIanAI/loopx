@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 /**
  * Anchor legacy dashboard TypeScript typechecking, Vite builds, and Chat bundle
- * launching strictly to the enclosing LoopX repository root, regardless of
- * whether the dashboard lives at `apps/presentation/dashboard` (depth 3) or
- * `deprecated/dashboard` (depth 2).
+ * launching strictly to the enclosing LoopX repository root from `deprecated/dashboard`.
  */
 
 import { spawnSync } from "node:child_process";

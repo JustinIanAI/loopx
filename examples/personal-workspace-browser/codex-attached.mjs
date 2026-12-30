@@ -7,7 +7,6 @@ import {readFile} from 'node:fs/promises';
 import {repoRoot, outputDir} from './fixture.mjs';
 import {openWorkspacePage} from './scenario-context.mjs';
 import {testPythonCommand} from '../../scripts/test-python.mjs';
-import { legacyDashboardRelpath } from "../legacy-dashboard-paths.mjs";
 
 export async function runCodexAttached(browser) {
   if (process.platform === "win32") return; // Windows has no qualified Desktop follower transport.
@@ -673,7 +672,7 @@ async function runConversation(browser, uncertain) {
     // reader, HTTP detail pages and rendered tool record. Host execution is a
     // disposable protocol peer, not the original benchmark/model conversation.
     const benchmarkReference = JSON.parse(await readFile(resolve(repoRoot,
-      `${legacyDashboardRelpath(repoRoot)}/src/data/fixtures/edgebench-grid-context-on-20261103-history.json`), 'utf8'));
+      `${"deprecated/dashboard"}/src/data/fixtures/edgebench-grid-context-on-20261103-history.json`), 'utf8'));
     await page.request.post(new URL('/fixture/work-records',url).href);
     await direct.getByText('工作结果已返回。',{exact:true}).waitFor();
     const toolResult = direct.locator('article[data-role="tool"]').filter({hasText:'工具结果'});

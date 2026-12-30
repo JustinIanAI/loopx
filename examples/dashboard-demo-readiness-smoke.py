@@ -13,12 +13,11 @@ from pathlib import Path
 _EXAMPLES_DIR = str(Path(__file__).resolve().parent)
 if _EXAMPLES_DIR not in sys.path:
     sys.path.insert(0, _EXAMPLES_DIR)
-from legacy_dashboard_paths import legacy_dashboard_dir, legacy_dashboard_relpath
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DASHBOARD_RELPATH = legacy_dashboard_relpath(REPO_ROOT)
-DASHBOARD_DIR = legacy_dashboard_dir(REPO_ROOT)
+DASHBOARD_RELPATH = "deprecated/dashboard"
+DASHBOARD_DIR = REPO_ROOT / "deprecated/dashboard"
 
 BASE_COMMANDS = [
     ("launchagent status output", [sys.executable, "examples/macos-dashboard-launchagent-status-smoke.py"], REPO_ROOT),

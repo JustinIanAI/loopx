@@ -6,10 +6,9 @@ import { writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cleanupBrowserSmoke, launchBrowser, loadPlaywright } from "./dashboard-browser-smoke-support.mjs";
-import { legacyDashboardDir } from "./legacy-dashboard-paths.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const dashboardDir = legacyDashboardDir(repoRoot);
+const dashboardDir = resolve(repoRoot, "deprecated/dashboard");
 const fixtureName = "status.quota-default.browser-smoke.json";
 const fixturePath = resolve(dashboardDir, "public", fixtureName);
 const port = Number(process.env.LOOPX_DASHBOARD_QUOTA_DEFAULT_SMOKE_PORT ?? "5193");

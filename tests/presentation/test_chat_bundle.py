@@ -33,8 +33,8 @@ spec.loader.exec_module(builder)
 
 @pytest.fixture
 def source(tmp_path, monkeypatch):
-    (tmp_path / "apps/presentation/dashboard").mkdir(parents=True)
-    (tmp_path / "apps/presentation/dashboard/package.json").write_text("{}")
+    (tmp_path / "deprecated/dashboard").mkdir(parents=True)
+    (tmp_path / "deprecated/dashboard/package.json").write_text("{}")
     monkeypatch.setattr(builder, "ROOT", tmp_path)
     monkeypatch.setattr(builder, "OUTPUT", tmp_path / "loopx/web/chat")
     resolve_executable = builder.shutil.which
@@ -91,7 +91,7 @@ def test_only_previous_actual_delivery_survives_second_upgrade(source, tmp_path)
 
 def test_source_update_and_asset_corruption_are_rejected(source, tmp_path):
     builder.build(None)
-    (tmp_path / "apps/presentation/dashboard/package.json").write_text(
+    (tmp_path / "deprecated/dashboard/package.json").write_text(
         '{"changed": true}'
     )
     with pytest.raises(RuntimeError, match="source changed"):
@@ -106,7 +106,7 @@ def test_explicit_source_verification_requires_dashboard_sources(source, tmp_pat
     builder.build(None)
     monkeypatch.setattr(sys, "argv", ["chat_bundle.py", "verify", "--source"])
     builder.main()
-    (tmp_path / "apps/presentation/dashboard/package.json").unlink()
+    (tmp_path / "deprecated/dashboard/package.json").unlink()
     with pytest.raises(RuntimeError, match="requires dashboard sources"):
         builder.main()
 
@@ -122,7 +122,7 @@ def test_prebuilt_install_validates_archive_without_build_or_dashboard(source, t
     shutil.copytree(builder.OUTPUT, previous)
     source["name"] = "two"
     builder.build(None)
-    (tmp_path / "apps/presentation/dashboard/package.json").unlink()
+    (tmp_path / "deprecated/dashboard/package.json").unlink()
     monkeypatch.setattr(builder, "_build", lambda *a, **kw: pytest.fail("prebuilt install rebuilt Chat"))
     with pytest.raises(RuntimeError, match="requires a source revision"):
         builder.ensure(prebuilt=True)
@@ -190,8 +190,8 @@ def test_failed_build_preserves_existing_delivery(source):
 
 def test_concurrent_cold_ensure_serializes_shared_build_and_reuses_delivery(tmp_path):
     """Separate installers share npm state; only one may build a cold checkout."""
-    (tmp_path / "apps/presentation/dashboard").mkdir(parents=True)
-    (tmp_path / "apps/presentation/dashboard/package.json").write_text("{}")
+    (tmp_path / "deprecated/dashboard").mkdir(parents=True)
+    (tmp_path / "deprecated/dashboard/package.json").write_text("{}")
     backend = tmp_path / "backend.py"
     backend.write_text(
         """import os, pathlib, sys, time
@@ -515,7 +515,7 @@ def test_source_fingerprints_normalize_windows_text_but_not_binary(tmp_path):
 
 
 def test_frontend_source_inputs_ignore_placeholder_checkout_line_endings(tmp_path):
-    public = tmp_path / "apps/presentation/dashboard/public"
+    public = tmp_path / "deprecated/dashboard/public"
     public.mkdir(parents=True)
     placeholder = public / ".gitkeep"
     asset = public / "icon.svg"
@@ -525,7 +525,7 @@ def test_frontend_source_inputs_ignore_placeholder_checkout_line_endings(tmp_pat
 
     placeholder.write_bytes(b"\r\n")
     assert builder.contract.source_inputs(tmp_path) == original
-    assert "apps/presentation/dashboard/public/.gitkeep" not in original
+    assert "deprecated/dashboard/public/.gitkeep" not in original
 
     asset.write_bytes(b"<svg><path/></svg>\n")
     assert builder.contract.source_inputs(tmp_path) != original
@@ -813,7 +813,7 @@ def test_repo_root_anchor_runs_npm_dev_and_css_scripts_across_layouts(tmp_path):
         if key != "LOOPX_REPO_ROOT"
     }
 
-    for layout in ("apps/presentation/dashboard", "deprecated/dashboard"):
+    for layout in ("deprecated/dashboard",):
         case_root = tmp_path / f"case_{layout.replace('/', '_')}" / "checkout"
         (case_root / "loopx/control_plane").mkdir(parents=True)
         (case_root / "pyproject.toml").write_text("[project]\nname='loopx'\n", encoding="utf-8")

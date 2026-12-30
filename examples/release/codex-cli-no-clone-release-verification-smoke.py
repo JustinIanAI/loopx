@@ -17,7 +17,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import legacy_dashboard_relpath  # noqa: E402
 
 DOC = REPO_ROOT / "docs" / "product" / "runtimes" / "codex-cli" / "codex-cli-no-clone-release-verification.md"
 FIRST_RUN_DOC = REPO_ROOT / "docs" / "product" / "runtimes" / "codex-cli" / "codex-cli-first-run-rehearsal.md"
@@ -225,7 +224,7 @@ def main() -> None:
                 "skills",
                 "docs",
                 "examples",
-                legacy_dashboard_relpath(REPO_ROOT),
+                "deprecated/dashboard",
                 "package.json",
                 "package-lock.json",
                 "README.md",

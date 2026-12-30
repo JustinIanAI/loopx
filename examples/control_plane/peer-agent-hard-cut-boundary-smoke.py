@@ -11,14 +11,13 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import legacy_dashboard_dir  # noqa: E402
 
 
 def legacy_dashboard_scan_targets(
     repo_root: Path = REPO_ROOT,
 ) -> tuple[tuple[Path, ...], tuple[Path, ...]]:
     """Return legacy dashboard scan roots and files while the retired tree exists."""
-    dashboard_dir = legacy_dashboard_dir(repo_root)
+    dashboard_dir = repo_root / "deprecated/dashboard"
     if not dashboard_dir.is_dir():
         return (), ()
     return (

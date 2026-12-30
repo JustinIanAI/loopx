@@ -12,7 +12,6 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
-from examples.legacy_dashboard_paths import legacy_dashboard_dir  # noqa: E402
 
 CANARY_PATH = REPO_ROOT / "examples" / "canary" / "canary-promotion-readiness-smoke.py"
 DASHBOARD_PATH = REPO_ROOT / "examples" / "dashboard-demo-readiness-smoke.py"
@@ -47,14 +46,14 @@ def main() -> int:
     assert dashboard.missing_dependency_exit_code(require_dependencies=True) == 1
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
-        release_dashboard = root / "release" / "apps" / "presentation" / "dashboard"
-        source_dashboard = root / "source" / "apps" / "presentation" / "dashboard"
+        release_dashboard = root / "release" / "deprecated" / "dashboard"
+        source_dashboard = root / "source" / "deprecated" / "dashboard"
         source_dashboard.mkdir(parents=True)
         (source_dashboard / "package.json").write_text("{}\n", encoding="utf-8")
 
         auto_release = canary.dashboard_readiness_plan(dashboard_dir=release_dashboard)
         assert auto_release["status"] == "skip", auto_release
-        assert "apps/presentation/dashboard is not present" in auto_release["reason"], auto_release
+        assert "deprecated/dashboard is not present" in auto_release["reason"], auto_release
 
         required_release = canary.dashboard_readiness_plan(
             dashboard_dir=release_dashboard,
@@ -89,23 +88,9 @@ def main() -> int:
         assert "--require-dependencies" in source_browser_plan["command"], source_browser_plan
         assert "--skip-browser" not in source_browser_plan["command"], source_browser_plan
 
-        relocated_missing = root / "release" / "deprecated" / "dashboard"
-        relocated_auto_skip = canary.dashboard_readiness_plan(dashboard_dir=relocated_missing)
-        assert relocated_auto_skip["status"] == "skip", relocated_auto_skip
-        assert "deprecated/dashboard is not present" in relocated_auto_skip["reason"], relocated_auto_skip
-        relocated_req_fail = canary.dashboard_readiness_plan(
-            dashboard_dir=relocated_missing,
-            dashboard_mode="require",
-        )
-        assert relocated_req_fail["status"] == "fail", relocated_req_fail
-
-        relocated_source = root / "source" / "deprecated" / "dashboard"
-        relocated_source.mkdir(parents=True)
-        (relocated_source / "package.json").write_text("{}\n", encoding="utf-8")
-        assert canary.dashboard_readiness_plan(dashboard_dir=relocated_source)["status"] == "run"
         assert (
             canary.dashboard_readiness_plan(
-                dashboard_dir=relocated_source,
+                dashboard_dir=source_dashboard,
                 dashboard_mode="require",
             )["status"]
             == "run"
@@ -113,7 +98,7 @@ def main() -> int:
 
         # Match the actual layout of REPO_ROOT: source checkouts ship the relocated
         # dashboard, while installed release snapshots intentionally omit it.
-        expected_dashboard = legacy_dashboard_dir(REPO_ROOT)
+        expected_dashboard = REPO_ROOT / "deprecated/dashboard"
         assert canary.DASHBOARD_DIR == expected_dashboard, canary.DASHBOARD_DIR
         has_repo_dashboard = (expected_dashboard / "package.json").is_file()
         auto_repo_plan = canary.dashboard_readiness_plan()

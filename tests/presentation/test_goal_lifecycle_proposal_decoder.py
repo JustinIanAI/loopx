@@ -12,11 +12,10 @@ from loopx.control_plane.collaboration.action_store import ChatActionStore
 from loopx.chat.actions import ChatActionService
 from loopx.control_plane.goals.activation_service import set_goal_activation_state
 from loopx.global_registry import sync_project_registry_to_global
-from tests.legacy_dashboard_paths import legacy_dashboard_dir
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DASHBOARD = legacy_dashboard_dir(ROOT)
+DASHBOARD = ROOT / "deprecated/dashboard"
 
 
 def test_real_lifecycle_previews_and_readback_decode(tmp_path):
@@ -77,8 +76,7 @@ def test_real_lifecycle_previews_and_readback_decode(tmp_path):
     with TemporaryDirectory(prefix="goal-lifecycle-", dir=cache) as directory:
         bundle = Path(directory)
         # Re-anchor depth-dependent `../../../.../(loopx|examples)/...` imports from
-        # inside the dashboard tree so Vite SSR resolves the enclosing repo root
-        # identically under both `apps/presentation/dashboard` and `deprecated/dashboard`.
+        # inside `deprecated/dashboard` so Vite SSR resolves the enclosing repo root.
         ssr_config = bundle / "vite.ssr.config.mjs"
         ssr_config.write_text(
             "import fs from 'node:fs';\n"
