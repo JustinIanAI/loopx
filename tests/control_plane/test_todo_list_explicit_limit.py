@@ -3,11 +3,11 @@ from __future__ import annotations
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 from loopx.control_plane.testing.canary_harness import import_fixture_authority
 from loopx.todos import list_goal_todos
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 GOAL_ID = "todo-list-explicit-limit-goal"
 AGENT_ID = "codex-explicit-limit"
@@ -270,24 +270,10 @@ def test_explicit_limit_rejects_non_positive_values(tmp_path: Path) -> None:
 
 
 def _run_cli(registry_path: Path, *extra: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "loopx.cli",
-            "--format",
-            "json",
-            "todo",
-            "list",
-            "--goal-id",
-            GOAL_ID,
-            *extra,
-        ],
+    return run_cli_subprocess(
+        ["--format", "json", "todo", "list", "--goal-id", GOAL_ID, *extra],
         cwd=REPO_ROOT,
         env={**os.environ, "LOOPX_REGISTRY": str(registry_path)},
-        check=False,
-        capture_output=True,
-        text=True,
     )
 
 

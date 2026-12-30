@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.cli_subprocess_fixture import isolated_cli_env, run_cli_subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -19,17 +18,11 @@ def _run_cli(
     cwd: Path,
     home: Path,
 ) -> subprocess.CompletedProcess[str]:
-    env = {
-        **os.environ,
-        "HOME": str(home),
-        "PYTHONPATH": str(REPO_ROOT),
-    }
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.entrypoint", *args],
+    return run_cli_subprocess(
+        args,
         cwd=cwd,
-        env=env,
-        capture_output=True,
-        text=True,
+        env=isolated_cli_env(home, set_pythonpath=True),
+        module="loopx.entrypoint",
         timeout=15,
     )
 

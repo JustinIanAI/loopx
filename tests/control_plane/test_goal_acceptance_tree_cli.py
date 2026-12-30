@@ -6,21 +6,15 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 
 
 def _run_cli(repo_root: Path, home_dir: Path, *args: str) -> tuple[int, dict[str, object]]:
-    env = {**os.environ, "HOME": str(home_dir)}
-    proc = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--format", "json", *args],
+    return run_json_cli_subprocess(
+        ["--format", "json", *args],
         cwd=repo_root,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
+        env={**os.environ, "HOME": str(home_dir)},
     )
-    assert proc.stdout.strip(), f"CLI emitted empty stdout (rc={proc.returncode}): {proc.stderr}"
-    payload = json.loads(proc.stdout)
-    return proc.returncode, payload
 
 
 def _build_signed_attestation(

@@ -15,6 +15,7 @@ from loopx.control_plane.goals.activation import build_goal_activation
 from loopx.global_registry import sync_project_registry_to_global
 from loopx.history import load_registry
 from loopx.registry import registry_goals
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -143,21 +144,9 @@ def _write_orphaned_global_registry(
 
 
 def _run_cli(registry_path: Path, *args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "loopx.cli",
-            "--registry",
-            str(registry_path),
-            "--format",
-            "json",
-            *args,
-        ],
+    return run_cli_subprocess(
+        ["--registry", str(registry_path), "--format", "json", *args],
         cwd=REPO_ROOT,
-        text=True,
-        capture_output=True,
-        check=False,
     )
 
 

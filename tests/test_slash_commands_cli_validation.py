@@ -4,29 +4,29 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
+from tests.cli_subprocess_fixture import isolated_cli_env, run_cli_subprocess
 
-def _isolated_env(tmp_path: Path) -> dict[str, str]:
-    env = os.environ.copy()
+
+def _slash_isolated_env(tmp_path: Path) -> dict[str, str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env["HOME"] = str(home)
-    env["USERPROFILE"] = str(home)
-    env.pop("HOMEDRIVE", None)
-    env.pop("HOMEPATH", None)
-    env["CODEX_HOME"] = str(home / "codex-fallback")
-    env["CLAUDE_HOME"] = str(home / "claude-fallback")
-    env["OPENCODE_CONFIG_DIR"] = str(home / "opencode-fallback")
-    env["GEMINI_HOME"] = str(home / "gemini-fallback")
-    env["CURSOR_HOME"] = str(home / "cursor-fallback")
-    env["ZCODE_HOME"] = str(home / "zcode-fallback")
-    env["AGY_HOME"] = str(home / "agy-fallback")
-    env["PI_CODING_AGENT_DIR"] = str(home / "pi-agent")
-    env.pop("LOOPX_REGISTRY", None)
-    return env
+    return isolated_cli_env(
+        home,
+        unset=("LOOPX_REGISTRY",),
+        extra={
+            "CODEX_HOME": str(home / "codex-fallback"),
+            "CLAUDE_HOME": str(home / "claude-fallback"),
+            "OPENCODE_CONFIG_DIR": str(home / "opencode-fallback"),
+            "GEMINI_HOME": str(home / "gemini-fallback"),
+            "CURSOR_HOME": str(home / "cursor-fallback"),
+            "ZCODE_HOME": str(home / "zcode-fallback"),
+            "AGY_HOME": str(home / "agy-fallback"),
+            "PI_CODING_AGENT_DIR": str(home / "pi-agent"),
+        },
+    )
 
 
 def _run_cli(
@@ -37,14 +37,7 @@ def _run_cli(
 ) -> subprocess.CompletedProcess[str]:
     run_cwd = cwd or (tmp_path / "cwd")
     run_cwd.mkdir(parents=True, exist_ok=True)
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
-        cwd=run_cwd,
-        env=_isolated_env(tmp_path),
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_cli_subprocess(args, cwd=run_cwd, env=_slash_isolated_env(tmp_path))
 
 
 @pytest.mark.parametrize(

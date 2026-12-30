@@ -1,15 +1,11 @@
 """Recovery counts track the original debt and never consume quota."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import redirect_stdout
-import io
 import json
-import os
 from pathlib import Path
 import shlex
 import sys
 from threading import Barrier
-from typing import Any
 
 import pytest
 
@@ -21,67 +17,17 @@ from loopx.rollout_event_log import (
     rollout_event_log_path,
 )
 from scripts import external_scheduler_worker as worker
-from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID,
     GOAL_ID,
     TODO_ID,
+    _run_cli,
     _run_cli as _run_cli_subprocess,
     _spend_run_count,
     _write_fixture,
 )
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    """Share one disposable SQLite/Effect runtime across this module and tear it down cleanly."""
-    runtime_tmp = tmp_path_factory.mktemp("unsettled-recovery-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(runtime_tmp, mp)
-    try:
-        yield
-    finally:
-        captured = capture_disposable_effect_runtimes(runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(runtime_tmp, captured)
-
-
-def _run_cli(
-    registry_path: Path,
-    runtime: Path,
-    *args: str,
-    cwd: Path | None = None,
-    raw_guard: bool = True,
-) -> tuple[int, dict[str, Any]]:
-    from loopx.cli import main as cli_main
-
-    if raw_guard and args[:2] == ("quota", "should-run") and "--context-delivery" not in args:
-        args = (*args, "--context-delivery", "off")
-    argv = [
-        "--registry",
-        str(registry_path),
-        "--runtime-root",
-        str(runtime),
-        "--format",
-        "json",
-        *args,
-    ]
-    buffer = io.StringIO()
-    target_cwd = _REPO_ROOT if cwd is None else cwd
-    previous_cwd = Path.cwd()
-    os.chdir(target_cwd)
-    try:
-        with redirect_stdout(buffer):
-            rc = cli_main(argv)
-    finally:
-        os.chdir(previous_cwd)
-    return rc, json.loads(buffer.getvalue())
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])

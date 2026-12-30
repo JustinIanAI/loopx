@@ -17,18 +17,19 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import pytest
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/workbench"
 
 
 def cli(state, *args, env=None):
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "workbench", *args, "--state-dir", str(state), "--format", "json"],
-        cwd=ROOT, env={**os.environ, "LOOPX_USAGE_PING": "0", **(env or {})},
-        text=True, encoding="utf-8", capture_output=True, timeout=70,
+    return run_json_cli_subprocess(
+        ["workbench", *args, "--state-dir", str(state), "--format", "json"],
+        cwd=ROOT,
+        env={**os.environ, "LOOPX_USAGE_PING": "0", **(env or {})},
+        timeout=70,
     )
-    return result.returncode, json.loads(result.stdout)
 
 
 @pytest.mark.parametrize("action", ["status", "stop"])

@@ -9,8 +9,6 @@ Todo projection and the ``pr-lifecycle.jsonl`` ledger directly.
 
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
-import io
 import json
 import os
 import subprocess
@@ -26,6 +24,9 @@ from loopx.domain_packs.issue_fix import (
     read_issue_fix_pr_lifecycle_ledger_row,
 )
 from loopx.todos import complete_goal_todo, list_goal_todos
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_completed_process as _invoke_loopx_entrypoint,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 GOAL_ID = "issue-fix-correction-admission"
@@ -126,38 +127,6 @@ def _correction_v0(**overrides: object) -> dict[str, object]:
     }
     payload.update(overrides)
     return payload
-
-
-def _invoke_loopx_entrypoint(
-    argv: list[str], *, cwd: Path
-) -> subprocess.CompletedProcess[str]:
-    from loopx.entrypoint import main as entrypoint_main
-
-    stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
-    previous_cwd = Path.cwd()
-    os.chdir(cwd)
-    try:
-        with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
-            try:
-                raw_code: object = entrypoint_main(argv)
-            except SystemExit as exc:
-                raw_code = exc.code
-    finally:
-        os.chdir(previous_cwd)
-    if raw_code is None:
-        returncode = 0
-    elif isinstance(raw_code, int):
-        returncode = raw_code
-    else:
-        if raw_code:
-            stderr_buffer.write(f"{raw_code}\n")
-        returncode = 1
-    return subprocess.CompletedProcess(
-        [sys.executable, "-m", "loopx.cli", *argv],
-        returncode,
-        stdout_buffer.getvalue(),
-        stderr_buffer.getvalue(),
-    )
 
 
 class Harness:

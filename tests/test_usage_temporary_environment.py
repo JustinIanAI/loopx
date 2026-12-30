@@ -15,6 +15,7 @@ import time
 import pytest
 
 from loopx import usage_ping
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -53,8 +54,13 @@ def rebuilt_environment(home: Path, endpoint: str) -> dict[str, str]:
 
 
 def cli(env: dict[str, str], *args: str) -> dict:
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", "--format", "json", *args],
-                            cwd=ROOT, env=env, capture_output=True, text=True, timeout=20, check=True)
+    result = run_cli_subprocess(
+        ["--format", "json", *args],
+        cwd=ROOT,
+        env=env,
+        timeout=20,
+        check=True,
+    )
     return json.loads(result.stdout)
 
 

@@ -9,6 +9,7 @@ import subprocess
 import sys
 
 from canonical_authority_fixture import initialize_canonical_authority
+from tests.cli_subprocess_fixture import run_cli_subprocess
 from loopx.control_plane.coordination.runtime_shadow import (
     build_todo_runtime_shadow_projection,
 )
@@ -45,29 +46,28 @@ def _cli(
     *args: str,
     fault: str | None = None,
 ) -> tuple[int, dict | None]:
-    launcher = (
-        [sys.executable, "-c", _QUOTA_COMMIT_FAULT_WRAPPER]
-        if fault == "quota_commit"
-        else [sys.executable, "-m", "loopx.cli"]
-    )
-    result = subprocess.run(
-        [
-            *launcher,
-            "--registry",
-            str(registry),
-            "--format",
-            "json",
-            "--runtime-root",
-            str(runtime),
-            *args,
-        ],
-        cwd=REPO,
-        env={**os.environ, "LOOPX_USAGE_PING": "0"},
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=60,
-    )
+    argv = [
+        "--registry",
+        str(registry),
+        "--format",
+        "json",
+        "--runtime-root",
+        str(runtime),
+        *args,
+    ]
+    env = {**os.environ, "LOOPX_USAGE_PING": "0"}
+    if fault == "quota_commit":
+        result = subprocess.run(
+            [sys.executable, "-c", _QUOTA_COMMIT_FAULT_WRAPPER, *argv],
+            cwd=REPO,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=60,
+        )
+    else:
+        result = run_cli_subprocess(argv, cwd=REPO, env=env, timeout=60)
     return (
         result.returncode,
         json.loads(result.stdout) if result.stdout.strip() else None,

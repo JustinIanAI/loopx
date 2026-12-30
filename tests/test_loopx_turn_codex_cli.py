@@ -33,17 +33,13 @@ from loopx.control_plane.turn_driver.executor import BuiltInHostError
 from loopx.control_plane.turn_driver.subagent_execution_topology import (
     OPAQUE_REF_PATTERN,
 )
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from tests.control_plane.host_process_fixture import (
     COUNTER_PROCESS_SOURCE,
     write_python_host_fixture,
 )
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="turn-codex-cli-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 FAILURE_ENVELOPE_FIXTURES = (

@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -12,6 +10,7 @@ from canonical_authority_fixture import assert_todo_read_unchanged, initialize_c
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.todos.active_state_todo_parser import parse_todo_source
 from tests.control_plane.test_cli_output_budget import AGENT_IDS, GOAL_ID, SCENARIOS, _write_fixture
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 BODY = "Preserve all original constraints. " * 80 + "TAIL: do not publish or change the acceptance scope."
@@ -20,11 +19,13 @@ TODO = "todo_fixture_000"
 
 
 def cli(registry, runtime, *flags, output_format="json"):
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--registry", str(registry),
-         "--runtime-root", str(runtime), "--format", output_format, "todo", "list",
-         "--goal-id", GOAL_ID, *flags],
-        cwd=REPO, capture_output=True, text=True, timeout=60,
+    result = run_cli_subprocess(
+        [
+            "--registry", str(registry), "--runtime-root", str(runtime),
+            "--format", output_format, "todo", "list", "--goal-id", GOAL_ID, *flags,
+        ],
+        cwd=REPO,
+        timeout=60,
     )
     return result.returncode, json.loads(result.stdout) if output_format == "json" else result.stdout
 

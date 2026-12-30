@@ -12,15 +12,11 @@ from subprocess import TimeoutExpired
 from loopx.heartbeat_prequota import run_heartbeat_pre_quota
 from loopx.todos import add_goal_todo, list_goal_todos
 from tests.control_plane.canonical_authority_fixture import (
-    managed_module_sqlite_runtime,
     promoted_create_fixture,
 )
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="pr-wait-observation-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _observation(result):

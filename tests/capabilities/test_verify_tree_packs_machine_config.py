@@ -24,7 +24,6 @@ from loopx.capabilities.machine_configuration.verify_tree_packs import (
     project_verify_tree_packs_public,
     resolve_verify_tree_pack_statuses,
 )
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID,
     GOAL_ID,
@@ -35,10 +34,7 @@ from tests.control_plane.test_quota_settlement_cli import (
 )
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "verify-tree-packs-machine-config"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _git(repo: Path, *args: str) -> str:

@@ -1,14 +1,11 @@
 """Recover the display through the public CLI without repairing authority."""
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
-import io
 import json
 import hashlib
 import os
 import stat
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -16,8 +13,10 @@ import pytest
 from loopx.chat.manager_details import read_manager_goal_details
 from canonical_authority_fixture import (
     initialize_canonical_authority,
+    invoke_loopx_entrypoint_inprocess,
     promoted_create_fixture,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 from loopx.control_plane.coordination.local_authority import read_canonical_todos_if_promoted
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.coordination.coordination_state_contract import (
@@ -80,36 +79,13 @@ def _read(runtime):
     return read_canonical_todos_if_promoted(runtime_root=runtime, goal_id="goal-a")
 
 
-def _invoke_loopx_entrypoint(argv: list[str]) -> tuple[int, str, str]:
-    from loopx.entrypoint import main as entrypoint_main
-
-    stdout_buffer, stderr_buffer = io.StringIO(), io.StringIO()
-    with redirect_stdout(stdout_buffer), redirect_stderr(stderr_buffer):
-        try:
-            raw_code: object = entrypoint_main(argv)
-        except SystemExit as exc:
-            raw_code = exc.code
-    if raw_code is None:
-        returncode = 0
-    elif isinstance(raw_code, int):
-        returncode = raw_code
-    else:
-        if raw_code:
-            stderr_buffer.write(f"{raw_code}\n")
-        returncode = 1
-    return returncode, stdout_buffer.getvalue(), stderr_buffer.getvalue()
-
-
 def _cli(registry: Path, *options: str, via_subprocess: bool = False):
     argv = ["--registry", str(registry), "--format", "json", "todo", *options]
     if via_subprocess:
-        result = subprocess.run(
-            [sys.executable, "-m", "loopx.cli", *argv],
-            capture_output=True, text=True, timeout=60, check=False,
-        )
+        result = run_cli_subprocess(argv, timeout=60)
         returncode, stdout, stderr = result.returncode, result.stdout, result.stderr
     else:
-        returncode, stdout, stderr = _invoke_loopx_entrypoint(argv)
+        returncode, stdout, stderr = invoke_loopx_entrypoint_inprocess(argv)
     return returncode, json.loads(stdout) if stdout else stderr
 
 

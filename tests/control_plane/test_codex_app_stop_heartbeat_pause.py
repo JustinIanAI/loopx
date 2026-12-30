@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-from contextlib import redirect_stdout
-import io
 import json
-import os
 from pathlib import Path
 import sqlite3
 from typing import Any
@@ -13,67 +10,22 @@ from typing import Any
 import pytest
 
 from loopx.rollout_event_log import load_rollout_events, rollout_event_log_path
-from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID,
     GOAL_ID,
     TODO_ID,
+    _run_cli,
     _spend_run_count,
     _write_fixture,
 )
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
-_REPO_ROOT = Path(__file__).resolve().parents[2]
 _T0 = "2026-12-17T09:35:16.000Z"
 _T1 = "2026-12-17T10:15:36.000Z"
 _T2 = "2026-12-17T10:15:47.000Z"
 _T3 = "2026-12-17T10:20:00.000Z"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    runtime_tmp = tmp_path_factory.mktemp("codex-stop-pause-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(runtime_tmp, mp)
-    try:
-        yield
-    finally:
-        captured = capture_disposable_effect_runtimes(runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(runtime_tmp, captured)
-
-
-def _run_cli(
-    registry_path: Path,
-    runtime: Path,
-    *args: str,
-    raw_guard: bool = True,
-) -> tuple[int, dict[str, Any]]:
-    from loopx.cli import main as cli_main
-
-    if raw_guard and args[:2] == ("quota", "should-run") and "--context-delivery" not in args:
-        args = (*args, "--context-delivery", "off")
-    argv = [
-        "--registry",
-        str(registry_path),
-        "--runtime-root",
-        str(runtime),
-        "--format",
-        "json",
-        *args,
-    ]
-    buffer = io.StringIO()
-    previous_cwd = Path.cwd()
-    os.chdir(_REPO_ROOT)
-    try:
-        with redirect_stdout(buffer):
-            rc = cli_main(argv)
-    finally:
-        os.chdir(previous_cwd)
-    return rc, json.loads(buffer.getvalue())
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _write_codex_rollout(

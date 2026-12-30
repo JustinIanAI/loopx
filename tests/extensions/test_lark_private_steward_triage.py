@@ -23,13 +23,9 @@ from loopx.extensions.lark.conversation_identity import identity_ref
 from loopx.extensions.lark.goal_topic_runtime import stream_lark_goal_topic_profile
 from loopx.extensions.lark.goal_topic_runtime_service import LarkGoalTopicRuntimeService
 from loopx.file_lock import try_exclusive_file_lock
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="lark-steward-triage-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def fixture_card_provider(provider, transport, monkeypatch, *, opaque_callback_values=False):

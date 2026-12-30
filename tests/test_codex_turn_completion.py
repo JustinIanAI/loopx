@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import sys
 from pathlib import Path
@@ -12,14 +10,16 @@ from types import SimpleNamespace
 import pytest
 
 from loopx.capabilities.native_chat.steward_turn import StewardTurnHost
-from loopx.cli import build_parser, main
+from loopx.cli import build_parser
 from loopx.cli_commands import turn_run_once
 from loopx.cli_commands.turn import handle_turn_command
 from loopx.control_plane.quota.heartbeat_receipt import find_heartbeat_receipt
 from loopx.control_plane.todos.mutation_api import add_goal_todo
 from loopx.control_plane.turn_driver import codex_operation_host
 from loopx.control_plane.turn_driver.codex_cli import codex_cli_result_schema
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from tests.test_loopx_turn_codex_cli import _fake_codex
 from tests.test_loopx_turn_driver import (
     _completion_host_and_validation_scripts,
@@ -29,26 +29,22 @@ from tests.test_loopx_turn_driver import (
 
 
 def _cli(registry: Path, runtime: Path, *args: str) -> tuple[int, dict]:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        code = main(
-            [
-                "--registry",
-                str(registry),
-                "--runtime-root",
-                str(runtime),
-                "--format",
-                "json",
-                *args,
-            ]
-        )
-    return code, json.loads(output.getvalue())
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        [
+            "--registry",
+            str(registry),
+            "--runtime-root",
+            str(runtime),
+            "--format",
+            "json",
+            *args,
+        ],
+        module="cli",
+    )
+    return code, json.loads(stdout)
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="codex-turn-completion-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize(

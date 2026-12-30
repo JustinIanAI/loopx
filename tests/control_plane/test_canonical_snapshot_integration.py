@@ -25,6 +25,7 @@ from loopx.control_plane.effect_runtime import (
     effect_runtime_result,
 )
 from loopx.control_plane.todos import provider_projection
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -159,20 +160,9 @@ def test_historical_source_uses_private_snapshot_above_inline_budget(wide_goal):
 
 
 def cli(registry, *args):
-    process = subprocess.run(
-        [
-            sys.executable,
-            "-m",
-            "loopx.cli",
-            "--registry",
-            str(registry),
-            "--format",
-            "json",
-            *args,
-        ],
+    process = run_cli_subprocess(
+        ["--registry", str(registry), "--format", "json", *args],
         cwd=REPO,
-        text=True,
-        capture_output=True,
         timeout=60,
         check=True,
     )

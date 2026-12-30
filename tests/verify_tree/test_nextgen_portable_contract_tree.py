@@ -10,51 +10,23 @@ assertions so the exact suite can run unchanged against a next-gen rewrite
 """
 from __future__ import annotations
 
+from functools import partial
 import json
-import os
-import shlex
 import subprocess
-import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.cli_subprocess_fixture import run_verify_tree_cli
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.cli"]
-
-
-def _isolated_env(home_dir: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    # A checkout above the fixture must not turn a plain project into a Git workspace.
-    env["GIT_CEILING_DIRECTORIES"] = str(home_dir.parent.resolve())
-    env.pop("LOOPX_REGISTRY", None)
-    env.pop("LOOPX_RUNTIME_ROOT", None)
-    return env
-
-
-def _run_cli(
-    *args: str,
-    cwd: Path,
-    home_dir: Path,
-    timeout: int = 30,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*_cli_executable(), *args],
-        cwd=cwd,
-        env=_isolated_env(home_dir),
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+_run_cli = partial(
+    run_verify_tree_cli,
+    set_git_ceiling=True,
+    default_module="loopx.cli",
+    timeout=30,
+)
 
 
 def _run_json(

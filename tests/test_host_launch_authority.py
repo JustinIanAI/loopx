@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
-import io
 import json
 import os
 import signal
@@ -15,9 +14,11 @@ from pathlib import Path
 
 import pytest
 
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 
-from loopx.cli import main as cli_main
 from loopx.cli_commands import lark_inbox, turn_decision
 from loopx.configure_goal import configure_goal
 from loopx.control_plane.goals import activation_service
@@ -29,7 +30,6 @@ from loopx.control_plane.quota.turn_envelope import turn_host_lineage
 from loopx.control_plane.turn_driver import codex_cli, codex_operation_host
 from loopx.control_plane.goals.first_party_host_admission import FirstPartyHostGoalAdmission
 from loopx.control_plane.turn_driver import host_process_transport
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from tests.control_plane.test_effect_turn_live_quota_decision import (
     _material_review_urgency,
     _turn_start_dispatch,
@@ -43,10 +43,7 @@ GOAL = "loopx-turn-fixture"
 AGENT = "codex-fixture"
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="host-launch-authority-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.skipif(os.name == "nt", reason="Controlled POSIX bridge suspension")
@@ -169,13 +166,14 @@ def test_plain_host_bridge_does_not_certify_unconfirmed_cleanup(tmp_path):
 
 
 def _cli(registry: Path, runtime: Path, *arguments: str):
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        code = cli_main([
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        [
             "--registry", str(registry), "--runtime-root", str(runtime),
             "--format", "json", *arguments,
-        ])
-    return code, read_cli_policy_payload(output.getvalue(), returncode=code)
+        ],
+        module="cli",
+    )
+    return code, read_cli_policy_payload(stdout, returncode=code)
 
 
 def _mirror(source: Path, runtime: Path) -> Path:

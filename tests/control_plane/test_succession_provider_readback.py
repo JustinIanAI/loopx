@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from loopx.control_plane.todos.goal_todo_projection import (
 from loopx.control_plane.todos.machine_section_projection import render_canonical_todo_sections
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.todos import list_goal_todos
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
@@ -34,8 +34,11 @@ process.stdout.write(JSON.stringify({...productionScaleSuccessionFixture('goal-a
 
 
 def cli(registry: Path, *args: str):
-    child = subprocess.run([sys.executable, '-m', 'loopx.cli', '--registry', str(registry), '--format', 'json',
-        'todo', 'list', '--goal-id', 'goal-a', *args], capture_output=True, text=True, timeout=60)
+    child = run_cli_subprocess(
+        ["--registry", str(registry), "--format", "json", "todo", "list", "--goal-id", "goal-a", *args],
+        cwd=Path.cwd(),
+        timeout=60,
+    )
     assert child.returncode == 0, child.stdout or child.stderr
     return json.loads(child.stdout)
 

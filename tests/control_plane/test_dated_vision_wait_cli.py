@@ -7,8 +7,6 @@ from math import ceil
 import os
 import shlex
 from pathlib import Path
-import subprocess
-import sys
 import tempfile
 from time import monotonic
 
@@ -17,6 +15,7 @@ from canonical_authority_fixture import initialize_canonical_source_fixture
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 
 from loopx.control_plane.effect_runtime import restart_effect_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO = Path(__file__).resolve().parents[2]
 GOAL = "scheduled-vision-fixture"
@@ -80,11 +79,12 @@ def fixture(root: Path, resume: str = FUTURE, *, with_vision: bool = True) -> tu
 
 
 def cli(registry: Path, runtime: Path, *args: str) -> tuple[int, dict]:
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.entrypoint", "--registry", str(registry),
-         "--runtime-root", str(runtime), "--format", "json", *args],
-        cwd=REPO, env={**os.environ, "PYTHONPATH": str(REPO), "LOOPX_USAGE_PING": "0"},
-        capture_output=True, text=True, check=False, timeout=90,
+    result = run_cli_subprocess(
+        ["--registry", str(registry), "--runtime-root", str(runtime), "--format", "json", *args],
+        cwd=REPO,
+        env={**os.environ, "PYTHONPATH": str(REPO), "LOOPX_USAGE_PING": "0"},
+        module="loopx.entrypoint",
+        timeout=90,
     )
     return result.returncode, read_cli_policy_payload(result.stdout, returncode=result.returncode)
 

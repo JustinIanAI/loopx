@@ -5,6 +5,8 @@ import subprocess
 import sys
 
 import pytest
+from pathlib import Path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 @pytest.mark.parametrize("legacy_host", [False, True])
@@ -51,9 +53,14 @@ def test_published_bootstrap_preserves_explicit_inputs_and_rejects_customization
 
 
 def cli(registry, *arguments):
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", "--format", "json",
-        "--registry", str(registry), "heartbeat-prompt", "--goal-id", "fixture-goal",
-        "--agent-id", "worker-a", *arguments], capture_output=True, text=True, timeout=60)
+    result = run_cli_subprocess(
+        [
+            "--format", "json", "--registry", str(registry), "heartbeat-prompt",
+            "--goal-id", "fixture-goal", "--agent-id", "worker-a", *arguments,
+        ],
+        cwd=Path.cwd(),
+        timeout=60,
+    )
     return json.loads(result.stdout)
 
 

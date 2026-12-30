@@ -33,16 +33,12 @@ from loopx.control_plane.projects.identity import (
     derive_goal_display_name,
     legacy_derive_goal_display_name,
 )
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from tests.test_core_distribution import HOST_SOURCE, VALIDATOR_SOURCE
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "start-goal-title-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 OBJECTIVE = (
     "Produce and independently check the first quarterly report. "
     "Then archive the intermediate artifacts under the shared review folder."

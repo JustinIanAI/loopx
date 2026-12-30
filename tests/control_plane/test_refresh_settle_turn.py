@@ -1,8 +1,6 @@
 """The combined CLI retains exact-Turn authority, recovery and task freedom."""
 from __future__ import annotations
 
-from contextlib import redirect_stderr, redirect_stdout
-import io
 import json
 import copy
 import os
@@ -14,66 +12,13 @@ import sys
 
 import pytest
 
-from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from test_quota_settlement_cli import (
     AGENT_ID, GOAL_ID, REPO_ROOT, TODO_ID, TURN_ID, _heartbeat_receipt_count, _initialize_fixture_authority,
-    _run_cli as _run_cli_subprocess, _run_generated_cli as _run_generated_cli_subprocess,
+    _run_cli, _run_generated_cli,
     _spend_run_count, _write_fixture,
 )
 
 pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
-
-
-def _invoke_loopx_entrypoint(argv: list[str], *, cwd: Path) -> tuple[int, str]:
-    from loopx.entrypoint import main as loopx_entrypoint_main
-
-    stdout = io.StringIO()
-    stderr = io.StringIO()
-    previous = Path.cwd()
-    os.chdir(cwd)
-    try:
-        with redirect_stdout(stdout), redirect_stderr(stderr):
-            try:
-                rc = loopx_entrypoint_main(argv)
-            except SystemExit as exc:
-                rc = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    finally:
-        os.chdir(previous)
-    return rc, stdout.getvalue()
-
-
-def _run_cli(
-    registry_path: Path,
-    runtime: Path,
-    *args: str,
-    cwd: Path = REPO_ROOT,
-    raw_guard: bool = True,
-    via_subprocess: bool = False,
-) -> tuple[int, dict]:
-    if via_subprocess:
-        return _run_cli_subprocess(registry_path, runtime, *args, cwd=cwd, raw_guard=raw_guard)
-    if raw_guard and args[:2] == ("quota", "should-run") and "--context-delivery" not in args:
-        args = (*args, "--context-delivery", "off")
-    argv = ["--registry", str(registry_path), "--runtime-root", str(runtime), "--format", "json", *args]
-    rc, stdout = _invoke_loopx_entrypoint(argv, cwd=cwd)
-    return rc, json.loads(stdout)
-
-
-def _run_generated_cli(
-    command: str,
-    *,
-    registry_path: Path,
-    cwd: Path = REPO_ROOT,
-    via_subprocess: bool = False,
-) -> tuple[int, dict]:
-    if via_subprocess:
-        return _run_generated_cli_subprocess(command, registry_path=registry_path, cwd=cwd)
-    argv = shlex.split(command)
-    assert argv[0] in {"loopx", str(Path(sys.executable).parent / "loopx")}
-    if "--registry" not in argv:
-        argv[1:1] = ["--registry", str(registry_path)]
-    rc, stdout = _invoke_loopx_entrypoint(argv[1:], cwd=cwd)
-    return rc, read_cli_policy_payload(stdout, returncode=rc)
 
 
 def _ready_settlement_guard(tmp_path, monkeypatch, project, runtime, registry, progressive, *, claim_after_guard,

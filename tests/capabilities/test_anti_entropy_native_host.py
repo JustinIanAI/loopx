@@ -12,11 +12,11 @@ from __future__ import annotations
 import importlib.util
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,11 +32,8 @@ def _load_canonical_fixture():
 
 
 def _run_cli(registry: Path, runtime: Path, *args: str, timeout: int = 240):
-    return subprocess.run(
+    return run_cli_subprocess(
         [
-            sys.executable,
-            "-m",
-            "loopx.cli",
             "--registry",
             str(registry),
             "--runtime-root",
@@ -44,8 +41,6 @@ def _run_cli(registry: Path, runtime: Path, *args: str, timeout: int = 240):
             *args,
         ],
         cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
         timeout=timeout,
     )
 

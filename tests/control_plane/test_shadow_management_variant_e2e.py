@@ -11,7 +11,6 @@ import json
 from pathlib import Path
 import select
 import subprocess
-import sys
 
 import pytest
 
@@ -23,6 +22,7 @@ from loopx.control_plane.coordination.coordination_state_contract_generated impo
 from loopx.control_plane.coordination.runtime_shadow import build_runtime_shadow_source_snapshot
 from loopx.control_plane.coordination.shadow_management import read_shadow_management_state
 from loopx.control_plane.effect_runtime import effect_runtime_result
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 pytestmark = pytest.mark.stage2c_e2e
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -67,11 +67,8 @@ def _cli(
     *args: str,
     success: bool = True,
 ) -> dict:
-    result = subprocess.run(
+    result = run_cli_subprocess(
         [
-            sys.executable,
-            "-m",
-            "loopx.cli",
             "--registry",
             str(registry),
             "--runtime-root",
@@ -81,8 +78,6 @@ def _cli(
             *args,
         ],
         cwd=REPO_ROOT,
-        capture_output=True,
-        text=True,
         timeout=30,
     )
     if success:

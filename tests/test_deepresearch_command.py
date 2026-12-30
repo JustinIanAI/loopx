@@ -9,10 +9,7 @@ stop decision belongs to the packet, not the model's mood.
 
 from __future__ import annotations
 
-import contextlib
-import io
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -20,8 +17,11 @@ from pathlib import Path
 import pytest
 
 from loopx.capabilities.deep_research.runtime import add_source, load_state, start_research
-from loopx.cli import main as cli_main
 from loopx.control_plane.effect_runtime import restart_effect_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_completed_process,
+)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -35,32 +35,10 @@ def _run_cli(
     cwd: Path,
     via_subprocess: bool = False,
 ) -> subprocess.CompletedProcess[str]:
-    if via_subprocess:
-        return subprocess.run(
-            [sys.executable, "-m", "loopx.cli", "--format", "json", *args],
-            cwd=cwd,
-            check=False,
-            text=True,
-            capture_output=True,
-        )
     argv = ["--format", "json", *args]
-    out, err = io.StringIO(), io.StringIO()
-    prev_cwd = os.getcwd()
-    try:
-        os.chdir(cwd)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                rc = cli_main(argv)
-            except SystemExit as exc:
-                rc = exc.code if isinstance(exc.code, int) else 1
-    finally:
-        os.chdir(prev_cwd)
-    return subprocess.CompletedProcess(
-        args=[sys.executable, "-m", "loopx.cli", *argv],
-        returncode=rc,
-        stdout=out.getvalue(),
-        stderr=err.getvalue(),
-    )
+    if via_subprocess:
+        return run_cli_subprocess(argv, cwd=cwd)
+    return invoke_loopx_entrypoint_completed_process(argv, cwd=cwd, module="cli")
 
 
 def _payload(result: subprocess.CompletedProcess[str]) -> dict:

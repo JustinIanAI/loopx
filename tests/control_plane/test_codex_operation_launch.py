@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import contextlib
-import io
 import json
 import subprocess
 import sys
@@ -14,8 +13,10 @@ from pathlib import Path
 import pytest
 
 from loopx.chat.agent import CodexChatAgentSession
-from loopx.cli import main as cli_main
 from loopx.control_plane.effect_runtime import EffectRuntimeStartupError
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from loopx.control_plane.goals import activation_service, first_party_host_admission
 from loopx.control_plane.goals.first_party_host_admission import FirstPartyHostGoalAdmission
 from loopx.control_plane.projects.registry_codec import project_registry_transaction
@@ -54,10 +55,8 @@ def _fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: str):
 
 
 def _cli(arguments: list[str]) -> tuple[int, dict]:
-    output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        code = cli_main(arguments)
-    return code, json.loads(output.getvalue())
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(arguments, module="cli")
+    return code, json.loads(stdout)
 
 
 def _configure_fixture_goal(registry: Path, runtime: Path, *settings: str) -> dict:

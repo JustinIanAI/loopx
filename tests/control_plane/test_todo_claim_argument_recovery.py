@@ -15,7 +15,7 @@ from typing import Any
 
 import pytest
 
-from canonical_authority_fixture import initialize_canonical_authority, managed_module_sqlite_runtime
+from canonical_authority_fixture import initialize_canonical_authority
 from loopx.cli import main as loopx_cli_main
 from loopx.cli_commands import todo as todo_command
 from loopx.control_plane.coordination.local_authority import (
@@ -85,13 +85,7 @@ def _teardown_sqlite_runtime() -> None:
     close_stale_cleanup_sweeps()
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="todo-claim-recovery-"):
-        try:
-            yield
-        finally:
-            _teardown_sqlite_runtime()
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime", "isolated_module_effect_runtime")
 
 
 @pytest.fixture(params=["file", "sqlite"])

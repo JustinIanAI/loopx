@@ -12,10 +12,11 @@ import pytest
 
 from scripts import external_scheduler_worker as worker
 from tests.control_plane.canonical_authority_fixture import run_json_cli_inprocess
-from tests.control_plane.test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
 from tests.control_plane.test_quota_settlement_cli import (
     AGENT_ID, GOAL_ID, TODO_ID, _heartbeat_receipt_count, _spend_run_count, _write_fixture,
 )
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])

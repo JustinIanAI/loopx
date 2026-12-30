@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
@@ -28,6 +27,7 @@ from loopx.capabilities.benchmark_toolkit import (
     simulate_benchmark_upload,
 )
 from loopx.capabilities.benchmark_toolkit import study_effort
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 def _git(repository: Path, *args: str) -> str:
@@ -59,12 +59,7 @@ def _init_repo(
 
 
 def _run_cli(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
-        check=False,
-        capture_output=True,
-        text=True,
-    )
+    return run_cli_subprocess(args, cwd=Path.cwd())
 
 
 def test_single_repo_fence_preserves_exact_backward_compatible_receipt(

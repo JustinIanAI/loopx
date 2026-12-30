@@ -35,41 +35,18 @@ exact suite can run unchanged against a next-gen rewrite (TypeScript, Rust, or G
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 import hashlib
 import json
-import os
-import shlex
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
+from tests.cli_subprocess_fixture import run_verify_tree_cli
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.entrypoint"]
-
-
-def _isolated_env(
-    home_dir: Path,
-    *,
-    extra: dict[str, str] | None = None,
-) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    env["USERPROFILE"] = str(home_dir)
-    env["LOOPX_USAGE_PING"] = "0"
-    for key in (
-        "LOOPX_REGISTRY",
-        "LOOPX_RUNTIME_ROOT",
-        "CODEX_THREAD_ID",
-        "CODEX_ROLLOUT_TRACE_ROOT",
-        "ANTIGRAVITY_CONVERSATION_ID",
-        "TRAECLI_THREAD_ID",
+_run_cli = partial(
+    run_verify_tree_cli,
+    unset=(
         "SSH_CONNECTION",
         "SSH_CLIENT",
         "SSH_TTY",
@@ -77,29 +54,9 @@ def _isolated_env(
         "GITHUB_TOKEN",
         "GH_ENTERPRISE_TOKEN",
         "GITHUB_ENTERPRISE_TOKEN",
-    ):
-        env.pop(key, None)
-    if extra:
-        env.update(extra)
-    return env
-
-
-def _run_cli(
-    *args: str,
-    cwd: Path,
-    home_dir: Path,
-    extra_env: dict[str, str] | None = None,
-    timeout: int = 30,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*_cli_executable(), *args],
-        cwd=cwd,
-        env=_isolated_env(home_dir, extra=extra_env),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-    )
+    ),
+    timeout=30,
+)
 
 
 def _run_json(

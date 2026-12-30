@@ -6,16 +6,23 @@ import sys
 import time
 
 from test_local_delegation import brief, demo, service as delegation_service
+from pathlib import Path
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 service = delegation_service
 
 
 def cli(runner, action, *args, actor=None):
-    command = [sys.executable, "-m", "loopx.cli", "--registry", str(runner.registry),
-               "--runtime-root", str(runner.root), "--format", "json", "delegation", action,
-               "--goal-id", runner.goal_id, "--agent-id", actor or runner.agent_id,
-               "--execution-config", str(runner.config), *args]
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=40)
+    completed = run_cli_subprocess(
+        [
+            "--registry", str(runner.registry),
+            "--runtime-root", str(runner.root), "--format", "json", "delegation", action,
+            "--goal-id", runner.goal_id, "--agent-id", actor or runner.agent_id,
+            "--execution-config", str(runner.config), *args,
+        ],
+        cwd=Path.cwd(),
+        timeout=40,
+    )
     return completed.returncode, json.loads(completed.stdout)
 
 

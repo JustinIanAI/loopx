@@ -20,16 +20,11 @@ from loopx.control_plane.todos.list_readback import list_goal_todos
 from test_native_steward_managed_mode import original, storage
 from test_native_steward_monitor import edit_local_watch, local_watch_row
 from test_native_steward_private import finish, steward as steward_fixture
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 
 steward = steward_fixture
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "steward-generic-monitor-todo-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _register_peer_goal(runtime, workspace: Path, goal_id: str = "peer-project", agent_id: str = "peer-builder") -> None:

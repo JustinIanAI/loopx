@@ -3,8 +3,6 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
-import subprocess
-import sys
 
 import pytest
 
@@ -21,6 +19,7 @@ from loopx.capabilities.issue_fix.explore_projection import (
 from loopx.control_plane.coordination.runtime_shadow import (
     build_todo_runtime_shadow_projection,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -60,14 +59,7 @@ def _run_cli(*args: str, cwd: Path) -> dict:
     env["PYTHONPATH"] = os.pathsep.join(
         value for value in (str(REPO_ROOT), env.get("PYTHONPATH", "")) if value
     )
-    result = subprocess.run(
-        [sys.executable, "-m", "loopx.cli", *args],
-        cwd=cwd,
-        env=env,
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+    result = run_cli_subprocess(args, cwd=cwd, env=env, check=True)
     return json.loads(result.stdout)
 
 

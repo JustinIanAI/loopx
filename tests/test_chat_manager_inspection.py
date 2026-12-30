@@ -21,16 +21,12 @@ from loopx.chat.agent import CodexChatAgentSession, CodexChatAgentError
 from loopx.chat.manager_history import read_manager_delivery_history
 import loopx.chat.manager_details as details
 from tests.control_plane.canonical_authority_fixture import (
-    managed_module_sqlite_runtime,
     promoted_create_fixture,
 )
 from tests.control_plane.host_process_fixture import write_python_host_fixture
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="chat-manager-inspection-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def inspector(tmp_path, scope=lambda: True):

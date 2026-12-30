@@ -34,14 +34,10 @@ from loopx.control_plane.turn_driver.epoch_prefetch import resolve_or_execute_ep
 from loopx.control_plane.turn_driver.journal_store import turn_journal_path
 from benchmark.runtime.session_observation import collect_context_policy_telemetry
 from loopx.todos import add_goal_todo, complete_goal_todo
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from tests.test_loopx_turn_driver import _write_live_fixture
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "stage-swap-quiet-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _invoke_cli(route: list[str], args: list[str]) -> tuple[int, dict]:

@@ -225,3 +225,56 @@ def test_share_module_sqlite_runtime_reuses_and_retires_tcp_on_module_teardown(
         assert not _pid_is_alive(pid_a)
     finally:
         restart_effect_runtime()
+
+
+def test_invoke_loopx_entrypoint_inprocess_restores_cwd_and_env(tmp_path):
+    from canonical_authority_fixture import invoke_loopx_entrypoint_inprocess
+
+    before_cwd = Path.cwd()
+    marker = "LOOPX_TEST_INPROCESS_HELPER_MARKER"
+    assert marker not in os.environ
+    rc, stdout, _stderr = invoke_loopx_entrypoint_inprocess(
+        ["--help"],
+        cwd=tmp_path,
+        env_overrides={marker: "1"},
+        module="cli",
+    )
+    assert rc == 0
+    assert "loopx" in stdout.lower()
+    assert Path.cwd() == before_cwd
+    assert marker not in os.environ
+
+
+def test_cli_subprocess_fixture_executable_and_isolated_env(tmp_path, monkeypatch):
+    from tests.cli_subprocess_fixture import cli_executable, isolated_cli_env, run_cli_subprocess
+
+    monkeypatch.delenv("LOOPX_VERIFY_BIN", raising=False)
+    assert cli_executable() == [sys.executable, "-m", "loopx.entrypoint"]
+    assert cli_executable(default_module="loopx.cli") == [sys.executable, "-m", "loopx.cli"]
+
+    monkeypatch.setenv("LOOPX_VERIFY_BIN", "custom-loopx --flag")
+    assert cli_executable() == ["custom-loopx", "--flag"]
+    assert cli_executable(honor_verify_bin=False) == [sys.executable, "-m", "loopx.entrypoint"]
+
+    monkeypatch.setenv("LOOPX_REGISTRY", "/tmp/should-be-cleared")
+    monkeypatch.setenv("CUSTOM_UNSET_VAR", "1")
+    home = tmp_path / "home"
+    home.mkdir()
+    env = isolated_cli_env(
+        home,
+        extra={"EXTRA_FLAG": "yes"},
+        unset=("CUSTOM_UNSET_VAR",),
+        set_git_ceiling=True,
+        clear_verify_tree_vars=True,
+    )
+    assert env["HOME"] == str(home)
+    assert env["USERPROFILE"] == str(home)
+    assert env["LOOPX_USAGE_PING"] == "0"
+    assert env["GIT_CEILING_DIRECTORIES"] == str(tmp_path.resolve())
+    assert env["EXTRA_FLAG"] == "yes"
+    assert "LOOPX_REGISTRY" not in env
+    assert "CUSTOM_UNSET_VAR" not in env
+
+    proc = run_cli_subprocess(["--help"], env=env, honor_verify_bin=False)
+    assert proc.returncode == 0
+    assert "loopx" in proc.stdout.lower()

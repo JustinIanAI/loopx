@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
@@ -12,6 +11,7 @@ from loopx.cli_commands.project import handle_project_command
 from loopx.control_plane.coordination.local_authority import (
     LocalCoordinationAuthorityUnavailable,
 )
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 def _run_cli(
@@ -20,14 +20,7 @@ def _run_cli(
     cwd: Path,
     env: dict[str, str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.cli", "--format", "json", *args],
-        cwd=str(cwd),
-        env=env,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    return run_cli_subprocess(["--format", "json", *args], cwd=cwd, env=env)
 
 
 @pytest.mark.parametrize("blank_runtime_root", ["", "   ", "\t"])

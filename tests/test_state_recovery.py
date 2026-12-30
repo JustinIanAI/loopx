@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import subprocess
 import sqlite3
-import sys
 import tarfile
 import threading
 
@@ -20,15 +19,19 @@ from loopx.control_plane.collaboration.operation_delivery_journal import Operati
 from loopx.paths import OPERATION_DELIVERY_JOURNAL_DIR_ENV, operation_delivery_journal_root, operation_delivery_route_directory
 from loopx.control_plane.state_recovery_io import StateRecoveryError, read_state_recovery_audit, render_state_recovery_markdown, verify_state_backup
 from tests.control_plane.canonical_authority_fixture import promoted_create_fixture
+from tests.cli_subprocess_fixture import run_json_cli_subprocess
 
 
 pytestmark = pytest.mark.usefixtures("isolated_effect_runtime")
 
 
 def _cli(*args: object) -> tuple[int, dict]:
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", "--format", "json", *map(str, args)],
-        capture_output=True, text=True, env={**os.environ, "LOOPX_USAGE_PING": "0"}, timeout=90)
-    return result.returncode, json.loads(result.stdout)
+    return run_json_cli_subprocess(
+        ["--format", "json", *map(str, args)],
+        cwd=Path.cwd(),
+        env={**os.environ, "LOOPX_USAGE_PING": "0"},
+        timeout=90,
+    )
 
 
 def _backup(root: Path, provider: str | None = None) -> tuple[Path, Path]:

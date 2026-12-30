@@ -16,15 +16,7 @@ from loopx.capabilities.agent_turn_recall.runtime import (
     AGENT_TURN_RECALL_RECEIPT_SCHEMA_VERSION,
     load_agent_turn_recall_receipt,
 )
-
-
-def _isolated_env(home: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home)
-    env["USERPROFILE"] = str(home)
-    env.pop("HOMEDRIVE", None)
-    env.pop("HOMEPATH", None)
-    return env
+from tests.cli_subprocess_fixture import isolated_cli_env as _isolated_env, run_cli_subprocess
 
 
 def _write_registry(
@@ -60,13 +52,12 @@ def _run_cli(
     env: dict[str, str] | None = None,
     stdin_text: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "-m", "loopx.entrypoint", *args],
+    return run_cli_subprocess(
+        args,
         cwd=cwd,
         env=env,
-        input=stdin_text,
-        capture_output=True,
-        text=True,
+        module="loopx.entrypoint",
+        input_text=stdin_text,
         timeout=30,
     )
 

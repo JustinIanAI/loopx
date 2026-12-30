@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from canonical_authority_fixture import managed_module_sqlite_runtime, promoted_create_fixture
+from canonical_authority_fixture import promoted_create_fixture
 from tests.control_plane.test_explore_result_writeback import fixture, payload
 from loopx.entrypoint import main as loopx_cli_main
 from loopx.capabilities.explore.result_log import (
@@ -105,13 +105,7 @@ def _teardown_sqlite_runtime() -> None:
     close_stale_cleanup_sweeps()
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="explore-measurements-"):
-        try:
-            yield
-        finally:
-            _teardown_sqlite_runtime()
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime", "isolated_module_effect_runtime")
 
 
 def measurement(candidate, value, **changes):

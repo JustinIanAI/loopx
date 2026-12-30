@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from functools import partial
 import json
 import os
 import subprocess
@@ -9,18 +10,10 @@ from pathlib import Path
 import pytest
 
 from loopx.capabilities.decision_context import private_state, profile as dc_profile
+from tests.cli_subprocess_fixture import isolated_cli_env
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-
-
-def _isolated_env(home: Path) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home)
-    env["USERPROFILE"] = str(home)
-    env.pop("HOMEDRIVE", None)
-    env.pop("HOMEPATH", None)
-    env["PYTHONPATH"] = str(REPO_ROOT)
-    return env
+_isolated_env = partial(isolated_cli_env, set_pythonpath=True)
 
 
 def _run_module(

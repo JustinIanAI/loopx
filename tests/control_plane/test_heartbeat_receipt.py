@@ -33,14 +33,7 @@ TODO_ID = "todo_heartbeat_receipt"
 EFFECT_ID = f"{GOAL_ID}:{AGENT_ID}:{TODO_ID}:{TURN_ID}"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
-
-    with managed_module_sqlite_runtime(
-        tmp_path_factory, "heartbeat-receipt-sqlite-runtime",
-    ) as runtime_tmp:
-        yield runtime_tmp
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("same_todo", [True, False])

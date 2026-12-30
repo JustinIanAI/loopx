@@ -5,11 +5,11 @@ import json
 import os
 from pathlib import Path
 import subprocess
-import sys
 
 import pytest
 
 from loopx.capabilities.reliability_diagnostics import ledger_path, run_dsh_fixture
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 GOALS = ("goal:a", "goal_a", "Goal-A", "goal-a")
@@ -39,15 +39,19 @@ def records(goal):
 
 
 def cli(runtime, goal, command="receipt", *, rows=None, check=True):
-    args = [sys.executable, "-m", "loopx.cli", "--registry", str(runtime / "registry.json"),
-            "--runtime-root", str(runtime), "--format", "json", "reliability-diagnostics",
-            command, "--goal-id", goal]
+    args = [
+        "--registry", str(runtime / "registry.json"),
+        "--runtime-root", str(runtime), "--format", "json", "reliability-diagnostics",
+        command, "--goal-id", goal,
+    ]
     if rows is not None:
         args.extend(["--input", "-"])
-    result = subprocess.run(
-        args, input="\n".join(json.dumps(row) for row in rows) if rows is not None else None,
-        cwd=ROOT, env={**os.environ, "LOOPX_USAGE_PING": "0"}, capture_output=True,
-        text=True, encoding="utf-8", timeout=30,
+    result = run_cli_subprocess(
+        args,
+        input_text="\n".join(json.dumps(row) for row in rows) if rows is not None else None,
+        cwd=ROOT,
+        env={**os.environ, "LOOPX_USAGE_PING": "0"},
+        timeout=30,
     )
     if not check:
         return result

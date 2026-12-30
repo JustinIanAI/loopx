@@ -6,10 +6,11 @@ from pathlib import Path
 
 import pytest
 import test_quota_settlement_cli as cli
-from test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
 from test_quota_authority_settlement_journey import _execute, _guard, _refresh, _source
 
 from loopx.cli_commands import refresh_settlement
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])

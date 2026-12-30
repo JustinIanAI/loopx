@@ -314,6 +314,18 @@ def shared_module_sqlite_runtime(tmp_path_factory, request):
         yield runtime_tmp
 
 
+@pytest.fixture(scope="module")
+def isolated_module_effect_runtime():
+    """Restart the shared Effect runtime before and after a test module."""
+    from loopx.control_plane.effect_runtime import restart_effect_runtime
+
+    restart_effect_runtime(wait_for_exit=True)
+    try:
+        yield
+    finally:
+        restart_effect_runtime(wait_for_exit=True)
+
+
 @pytest.fixture
 def isolated_effect_runtime(tmp_path, monkeypatch):
     temporary = tmp_path / "temporary"

@@ -1,22 +1,20 @@
 """Explicit capture recovery has no dependency on unrelated Goal routing."""
-import contextlib
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
 import shlex
-import subprocess
-import sys
 
 import pytest
 
 from loopx import paths
-from loopx.cli import main as cli_main
 from loopx.cli_runtime import HOST_GLOBAL_REGISTRY_SELECTOR
 from loopx.control_plane.effect_runtime import restart_effect_runtime
-from loopx.entrypoint import main as entrypoint_main
 from test_codex_context_lifecycle import project, setup
+from tests.cli_subprocess_fixture import run_cli_subprocess
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_completed_process,
+)
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -50,34 +48,21 @@ def conflicting_defaults(tmp_path, monkeypatch):
 
 
 def run_cli(module, cwd, *args, via_subprocess: bool = False):
-    if via_subprocess:
-        return subprocess.run([sys.executable, "-m", module, "--format", "json", *args], cwd=cwd,
-            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2]), "LOOPX_USAGE_PING": "0"},
-            capture_output=True, text=True, encoding="utf-8", timeout=30)
-    entry = entrypoint_main if module == "loopx.entrypoint" else cli_main
     argv = ["--format", "json", *args]
-    out, err = io.StringIO(), io.StringIO()
-    prev_cwd = os.getcwd()
-    prev_ping = os.environ.get("LOOPX_USAGE_PING")
-    os.environ["LOOPX_USAGE_PING"] = "0"
-    try:
-        os.chdir(cwd)
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            try:
-                rc = entry(argv)
-            except SystemExit as exc:
-                rc = exc.code if isinstance(exc.code, int) else 1
-    finally:
-        os.chdir(prev_cwd)
-        if prev_ping is None:
-            os.environ.pop("LOOPX_USAGE_PING", None)
-        else:
-            os.environ["LOOPX_USAGE_PING"] = prev_ping
-    return subprocess.CompletedProcess(
-        args=[sys.executable, "-m", module, *argv],
-        returncode=rc,
-        stdout=out.getvalue(),
-        stderr=err.getvalue(),
+    if via_subprocess:
+        return run_cli_subprocess(
+            argv,
+            cwd=cwd,
+            module=module,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[2]), "LOOPX_USAGE_PING": "0"},
+            timeout=30,
+        )
+    target = "entrypoint" if module == "loopx.entrypoint" else "cli"
+    return invoke_loopx_entrypoint_completed_process(
+        argv,
+        cwd=cwd,
+        env_overrides={"LOOPX_USAGE_PING": "0"},
+        module=target,
     )
 
 

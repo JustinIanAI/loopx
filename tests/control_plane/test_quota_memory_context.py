@@ -1,16 +1,13 @@
 """The App guard must deliver enabled guidance, not only a recall receipt."""
 from __future__ import annotations
 
-from contextlib import redirect_stdout
 from copy import deepcopy
-from io import StringIO
 import json
 from pathlib import Path
 import shlex
 
 import pytest
 
-from loopx.cli import main
 from loopx.capabilities.agent_turn_recall.runtime import (
     run_configured_agent_turn_recall_fail_open,
 )
@@ -20,6 +17,9 @@ from loopx.control_plane.capability_hooks import (
     TurnContextHookRegistration, dispatch_turn_context_hooks, project_turn_context,
 )
 from tests.capabilities.test_agent_turn_recall import RecallProvider, active_record
+from tests.control_plane.canonical_authority_fixture import (
+    invoke_loopx_entrypoint_inprocess,
+)
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload
 from tests.control_plane.reward_memory_host_fixture import enable_live_memory
 from tests.control_plane.test_quota_settlement_cli import (
@@ -31,11 +31,9 @@ pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def run_cli(args: list[str]) -> dict:
-    output = StringIO()
-    with redirect_stdout(output):
-        code = main(args)
-    assert code == 0, output.getvalue()[:1200]
-    return read_cli_policy_payload(output.getvalue(), returncode=code)
+    code, stdout, _stderr = invoke_loopx_entrypoint_inprocess(args, module="cli")
+    assert code == 0, stdout[:1200]
+    return read_cli_policy_payload(stdout, returncode=code)
 
 
 def quota_fixture(

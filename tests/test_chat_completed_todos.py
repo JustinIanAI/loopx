@@ -17,14 +17,10 @@ from loopx.control_plane.todos.contract import encode_metadata_value
 from tests.control_plane.canonical_authority_fixture import (
     advance_canonical_fixture_authority,
     initialize_canonical_authority,
-    managed_module_sqlite_runtime,
 )
 
 
-@pytest.fixture(autouse=True, scope="module")
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, prefix="chat-completed-todos-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def test_history_uses_the_same_readback_owner_through_the_compatibility_facade():

@@ -14,11 +14,7 @@ import sys
 
 import pytest
 
-from canonical_authority_fixture import initialize_canonical_authority, isolate_sqlite_runtime
-from managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
+from canonical_authority_fixture import initialize_canonical_authority
 from loopx.control_plane.coordination.local_authority import read_canonical_todos_if_promoted
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.effect_runtime import effect_runtime_request_scope
@@ -42,19 +38,7 @@ TODO = "todo_execution_preparation"
 AGENT = "agent-a"
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    sqlite_runtime_tmp = tmp_path_factory.mktemp("exec-prep-sqlite-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(sqlite_runtime_tmp, mp)
-    mp.setenv("LOOPX_USAGE_PING", "0")
-    try:
-        yield sqlite_runtime_tmp
-    finally:
-        captured = capture_disposable_effect_runtimes(sqlite_runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(sqlite_runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]

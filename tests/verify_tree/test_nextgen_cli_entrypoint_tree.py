@@ -26,63 +26,28 @@ assertions so the exact suite can run unchanged against a next-gen rewrite
 """
 from __future__ import annotations
 
+from functools import partial
 import json
-import os
-import shlex
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
+from tests.cli_subprocess_fixture import (
+    isolated_cli_env,
+    run_verify_tree_cli,
+)
 
-def _cli_executable() -> list[str]:
-    override = os.environ.get("LOOPX_VERIFY_BIN", "").strip()
-    if override:
-        parts = shlex.split(override)
-        if parts:
-            return parts
-    return [sys.executable, "-m", "loopx.entrypoint"]
-
-
-def _isolated_env(
-    home_dir: Path,
-    *,
-    extra: dict[str, str] | None = None,
-) -> dict[str, str]:
-    env = dict(os.environ)
-    env["HOME"] = str(home_dir)
-    env["USERPROFILE"] = str(home_dir)
-    env["LOOPX_USAGE_PING"] = "0"
-    env.pop("LOOPX_REGISTRY", None)
-    env.pop("LOOPX_RUNTIME_ROOT", None)
-    env.pop("LOOPX_BYOC_ZERO_EGRESS", None)
-    env.pop("LOOPX_KUNLUNCODE_OUTER_CONTROLLER", None)
-    env.pop("LOOPX_KUNLUNCODE_OUTER_GOAL_ID", None)
-    env.pop("CODEX_THREAD_ID", None)
-    env.pop("TRAECLI_THREAD_ID", None)
-    for key in ("GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"):
-        env.pop(key, None)
-    if extra:
-        env.update(extra)
-    return env
-
-
-def _run_cli(
-    *args: str,
-    cwd: Path,
-    home_dir: Path,
-    extra_env: dict[str, str] | None = None,
-    timeout: int = 30,
-) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [*_cli_executable(), *args],
-        cwd=cwd,
-        env=_isolated_env(home_dir, extra=extra_env),
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=timeout,
-    )
+_UNSET_ENV = (
+    "LOOPX_BYOC_ZERO_EGRESS",
+    "LOOPX_KUNLUNCODE_OUTER_CONTROLLER",
+    "LOOPX_KUNLUNCODE_OUTER_GOAL_ID",
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+)
+_isolated_env = partial(isolated_cli_env, unset=_UNSET_ENV, clear_verify_tree_vars=True)
+_run_cli = partial(run_verify_tree_cli, unset=_UNSET_ENV, timeout=30)
 
 
 def _snapshot_tree(root: Path) -> dict[str, bytes]:

@@ -15,16 +15,13 @@ from loopx.capabilities.native_chat.steward_managed_mode import ManagedSessionTu
 from loopx.capabilities.native_chat.steward_monitor import StewardMonitor, pump_steward_monitors
 from loopx.chat.runtime import ChatRuntimeController
 from loopx.chat.store import ChatSessionStore
-from tests.control_plane.canonical_authority_fixture import continuation_inventory, managed_module_sqlite_runtime
+from tests.control_plane.canonical_authority_fixture import continuation_inventory
 from tests.test_native_steward_managed_mode import original, storage
 from tests.test_native_steward_private import steward, finish  # noqa: F401
 from tests.test_native_steward_turn_host import cli
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    with managed_module_sqlite_runtime(tmp_path_factory, "managed-reg-watch-rt-"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.mark.parametrize("provider", ["file", "sqlite"])

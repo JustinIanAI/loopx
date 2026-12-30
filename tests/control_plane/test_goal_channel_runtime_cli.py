@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
 from loopx.cli import build_parser
 from loopx.cli_commands import goal_channel, goal_channel_runtime
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 @pytest.fixture
@@ -134,11 +133,8 @@ def test_real_cli_missing_binding_preserves_unconfigured_state(
 
 
 def run_cli(registry_path, options):
-    return subprocess.run(
+    return run_cli_subprocess(
         [
-            sys.executable,
-            "-m",
-            "loopx.cli",
             "--registry",
             str(registry_path),
             "--runtime-root",
@@ -148,8 +144,6 @@ def run_cli(registry_path, options):
             *options,
         ],
         cwd=Path(__file__).parents[2],
-        capture_output=True,
-        text=True,
         timeout=30,
     )
 

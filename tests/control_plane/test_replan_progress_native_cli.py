@@ -13,13 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from canonical_authority_fixture import initialize_canonical_authority, isolate_sqlite_runtime
+from canonical_authority_fixture import initialize_canonical_authority
 from test_quota_settlement_cli import _run_generated_cli
 from tests.control_plane.codex_checkpoint_fixture import read_cli_policy_payload, selected_context_values
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 from loopx.control_plane.coordination.canonical_snapshot import read_canonical_snapshot
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.effect_runtime import effect_runtime_result, restart_effect_runtime
@@ -123,18 +119,7 @@ def make_progress_cli_fixture(root: Path, provider: str, scenario: str) -> dict:
             "index": index, "observation": observation, "refresh": refresh}
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    """Share one disposable SQLite/Effect runtime across this module and tear it down cleanly."""
-    runtime_tmp = tmp_path_factory.mktemp("replan-progress-native-cli-runtime")
-    mp = pytest.MonkeyPatch()
-    isolate_sqlite_runtime(runtime_tmp, mp)
-    try:
-        yield
-    finally:
-        captured = capture_disposable_effect_runtimes(runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli_argv(

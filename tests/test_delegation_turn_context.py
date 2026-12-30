@@ -26,7 +26,8 @@ from loopx.control_plane.collaboration.turn_context_observation import (
     read_delegation_turn_context,
 )
 from loopx.control_plane.effect_runtime import effect_runtime_result
-from tests.control_plane.test_quota_settlement_cli import _module_sqlite_runtime  # noqa: F401
+
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @pytest.fixture

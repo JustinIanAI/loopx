@@ -14,6 +14,7 @@ import random
 import subprocess
 import sys
 import traceback
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 
 ROLES = ("retained", "parameter", "structural")
@@ -90,9 +91,10 @@ def render(program):
 
 
 def cli(request, *arguments, expected=0):
-    result = subprocess.run([sys.executable, "-m", "loopx.cli", "--registry", request["registry"],
-        "--runtime-root", request["runtime"], "--format", "json", *arguments],
-        cwd=request["project"], capture_output=True, text=True, check=False)
+    result = run_cli_subprocess(
+        ["--registry", request["registry"], "--runtime-root", request["runtime"], "--format", "json", *arguments],
+        cwd=request["project"],
+    )
     assert result.returncode == expected, (arguments, result.stdout, result.stderr)
     return json.loads(result.stdout)
 

@@ -15,7 +15,6 @@ import pytest
 from test_lark_private_conversations import connect
 from loopx.control_plane.collaboration.action_store import ChatActionStore
 from loopx.chat.actions import ChatActionService, ProtectedActionGate
-from tests.control_plane.canonical_authority_fixture import managed_module_sqlite_runtime
 from loopx.chat.manager_context import collect_manager_turn_context, manager_turn_context
 from loopx.chat.runtime import ChatRuntimeController
 from loopx.chat.store import ChatSessionStore
@@ -23,11 +22,7 @@ from loopx.capabilities.native_chat.project_context import ChatProjectContexts
 from loopx.extensions.lark.conversation_identity import identity_ref
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    with managed_module_sqlite_runtime(tmp_path_factory, "native-steward-private-runtime"):
-        yield
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 @cache

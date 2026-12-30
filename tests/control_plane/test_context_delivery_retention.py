@@ -39,11 +39,6 @@ from loopx.cli_commands.quota_capture import (
 from loopx.cli_commands.quota_result_delivery import emit_quota_result
 from loopx.control_plane.effect_runtime import effect_runtime_request_scope
 from loopx.entrypoint import main as loopx_cli_main
-from tests.control_plane.canonical_authority_fixture import isolate_sqlite_runtime
-from tests.managed_effect_runtime_fixture import (
-    capture_disposable_effect_runtimes,
-    stop_disposable_effect_runtimes,
-)
 
 if TYPE_CHECKING:
     from loopx.cli_commands.quota_context import QuotaCommandContext
@@ -51,21 +46,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.fixture(scope="module", autouse=True)
-def _module_sqlite_runtime(tmp_path_factory: pytest.TempPathFactory):
-    """Share one disposable SQLite-enabled Effect runtime across this module."""
-    sqlite_runtime_tmp = tmp_path_factory.mktemp("context-delivery-retention-sqlite-runtime")
-    mp = pytest.MonkeyPatch()
-    cast("Callable[[Path, pytest.MonkeyPatch], None]", isolate_sqlite_runtime)(
-        sqlite_runtime_tmp, mp
-    )
-    mp.setenv("LOOPX_USAGE_PING", "0")
-    try:
-        yield sqlite_runtime_tmp
-    finally:
-        captured = capture_disposable_effect_runtimes(sqlite_runtime_tmp)
-        mp.undo()
-        stop_disposable_effect_runtimes(sqlite_runtime_tmp, captured)
+pytestmark = pytest.mark.usefixtures("shared_module_sqlite_runtime")
 
 
 def _run_cli_inprocess(

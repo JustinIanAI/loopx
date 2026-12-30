@@ -1,8 +1,6 @@
 """Real CLI admission with dependency links and independent Git checkouts."""
 from __future__ import annotations
 
-import contextlib
-import io
 import json
 import os
 import subprocess
@@ -10,11 +8,15 @@ import sys
 from pathlib import Path
 
 import pytest
-from canonical_authority_fixture import initialize_canonical_authority, isolate_sqlite_runtime
+from canonical_authority_fixture import (
+    initialize_canonical_authority,
+    invoke_loopx_entrypoint_completed_process,
+    isolate_sqlite_runtime,
+)
+from tests.cli_subprocess_fixture import run_cli_subprocess
 
 from loopx.control_plane.coordination.runtime_shadow import build_todo_runtime_shadow_projection
 from loopx.control_plane.effect_runtime import restart_effect_runtime
-from loopx.entrypoint import main
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -29,25 +31,11 @@ def _run_cli(
     via_subprocess: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     if via_subprocess:
-        return subprocess.run(
-            [sys.executable, "-m", "loopx.cli", *args],
-            cwd=cwd,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=check,
-        )
-    stdout, stderr = io.StringIO(), io.StringIO()
-    returncode = 0
-    try:
-        with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
-            returncode = int(main(list(args)))
-    except SystemExit as exc:
-        returncode = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
-    if check and returncode != 0:
-        raise subprocess.CalledProcessError(returncode, args, output=stdout.getvalue(), stderr=stderr.getvalue())
-    return subprocess.CompletedProcess(args=args, returncode=returncode, stdout=stdout.getvalue(), stderr=stderr.getvalue())
+        return run_cli_subprocess(args, cwd=cwd, env=env, timeout=timeout, check=check)
+    result = invoke_loopx_entrypoint_completed_process(args, cwd=cwd, env_overrides=env)
+    if check and result.returncode != 0:
+        raise subprocess.CalledProcessError(result.returncode, args, output=result.stdout, stderr=result.stderr)
+    return result
 
 
 @pytest.mark.skipif(sys.platform not in {"darwin", "linux"}, reason="worktree lease fixture requires symlinks; Windows needs Developer Mode")
