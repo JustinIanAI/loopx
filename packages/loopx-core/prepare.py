@@ -28,7 +28,7 @@ CLI_COMPAT_FILES = {
     Path("loopx/cli_commands/goal_channel.py"),
     Path("loopx/cli_commands/goal_channel_operation.py"),
 }
-CLI_COMPAT_TREES = (Path("loopx/canary"), Path("loopx/control_plane/testing"))
+CLI_COMPAT_TREES = (Path("loopx/canary"),)
 WORKSPACE_DISTRIBUTION = "loopx-workspace"
 # Read the installer's stdlib-only manifest without importing the checkout.
 WORKSPACE_NATIVE_CHAT_MODULES = run_path(
@@ -257,6 +257,7 @@ def prepare_core_source(output: Path, *, repository: Path = REPOSITORY) -> Path:
                )
                and path not in optional
                and not _cli_compat_source(path)
+               and not path.is_relative_to("loopx/control_plane/testing")
                and not _workspace_source(path)
                and not path.is_relative_to("loopx/web")]
     if not sources or not (repository / "loopx/entrypoint.py").is_file():

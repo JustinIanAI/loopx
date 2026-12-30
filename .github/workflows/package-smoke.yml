@@ -305,10 +305,11 @@ jobs:
               "loopx/cli_commands/canary_release_qualification.py",
               "loopx/cli_commands/goal_channel.py",
               "loopx/cli_commands/goal_channel_operation.py",
-              "loopx/control_plane/testing/cli_output_budget.py",
-              "loopx/control_plane/testing/release_commit_qualification.py",
+              "loopx/canary/release_commit_qualification.py",
           }
           assert compatibility_files <= compat_files and not (compatibility_files & core_files)
+          assert not any(path.startswith("loopx/control_plane/testing/") for path in core_files)
+          assert not any(path.startswith("loopx/control_plane/testing/") for path in compat_files)
           temp_dir = Path(receipt_path).parent
           qualification = subprocess.run(
               [Path(sys.executable).with_name("loopx"), "--format", "json", "canary", "release-qualification",

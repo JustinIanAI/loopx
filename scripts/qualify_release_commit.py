@@ -208,6 +208,12 @@ def select_preflight_tests(
             "scripts/qualify_release_commit.py",
             "scripts/ci/release_pytest.py",
             "scripts/qualify-doubao-model-behavior-live.py",
+            "loopx/canary/patch_reevaluation_policy.py",
+            "loopx/canary/release_commit_qualification.py",
+            "loopx/canary/release_evaluation_gate.py",
+            "loopx/canary/release_evaluation_guardrails.py",
+            "loopx/canary/release_metadata.py",
+            "loopx/canary/release_qualification_constants.py",
             "loopx/control_plane/testing/release_commit_qualification.py",
             "loopx/control_plane/testing/release_evaluation_gate.py",
         } or rel.startswith("docs/product/releases/evaluations/"):

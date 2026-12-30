@@ -35,10 +35,10 @@ def _create_fixture_repo(tmp_path: Path, *, core_version: str = "2.4.0", dsh_ver
         f'[project]\nname = "loopx"\nversion = "{core_version}"\n',
         encoding="utf-8",
     )
-    (repo / "loopx" / "control_plane" / "testing").mkdir(parents=True)
+    (repo / "loopx" / "canary").mkdir(parents=True)
     (repo / "loopx" / "__init__.py").write_text(f'__version__ = "{core_version}"\n', encoding="utf-8")
-    (repo / "loopx" / "control_plane" / "testing" / "release_metadata.py").write_text(
-        (REPO_ROOT / "loopx" / "control_plane" / "testing" / "release_metadata.py").read_text(encoding="utf-8"),
+    (repo / "loopx" / "canary" / "release_metadata.py").write_text(
+        (REPO_ROOT / "loopx" / "canary" / "release_metadata.py").read_text(encoding="utf-8"),
         encoding="utf-8",
     )
     (repo / "man").mkdir()

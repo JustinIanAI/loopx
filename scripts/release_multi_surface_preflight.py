@@ -169,7 +169,7 @@ def _unavailable(surface: str, source: str) -> dict[str, str]:
 
 
 def _load_core_metadata(repo_root: Path) -> dict[str, str]:
-    metadata_script = repo_root / "loopx" / "control_plane" / "testing" / "release_metadata.py"
+    metadata_script = repo_root / "loopx" / "canary" / "release_metadata.py"
     if not metadata_script.is_file():
         raise ValueError(f"missing static metadata reader: {metadata_script}")
     ns = runpy.run_path(str(metadata_script))

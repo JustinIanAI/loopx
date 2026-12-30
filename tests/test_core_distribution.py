@@ -87,8 +87,27 @@ def test_meta_staging_pins_the_split_release_without_runtime_files(tmp_path):
     assert json.loads((compat / command_order).read_bytes()) == list(commands.choices)
     staged_files = {path.relative_to(compat).as_posix() for path in (compat / "loopx").rglob("*") if path.is_file()}
     assert staged_files == {*CLI_COMPAT_RESOURCES, command_order}
+    assert not any(name.startswith("loopx/control_plane/testing/") for name in staged_files)
+    assert not any(name.startswith("loopx/control_plane/testing/") for name in CLI_COMPAT_RESOURCES)
     for name in CLI_COMPAT_RESOURCES:
         assert (compat / name).read_bytes() == (REPOSITORY / name).read_bytes()
+
+    compat_pyproject = tomllib.loads((REPOSITORY / "packages/loopx-cli-compat/pyproject.toml").read_text(encoding="utf-8"))
+    compat_includes = compat_pyproject["tool"]["setuptools"]["packages"]["find"]["include"]
+    assert not any(item.startswith("loopx.control_plane.testing") for item in compat_includes)
+
+    root_pyproject = tomllib.loads((REPOSITORY / "pyproject.toml").read_text(encoding="utf-8"))
+    root_find = root_pyproject["tool"]["setuptools"]["packages"]["find"]
+    assert "loopx.control_plane.testing*" in root_find["exclude"]
+    from fnmatch import fnmatchcase
+
+    testing_packages = [
+        ".".join(path.parent.relative_to(REPOSITORY).parts)
+        for path in (REPOSITORY / "loopx/control_plane/testing").rglob("__init__.py")
+    ]
+    assert testing_packages
+    for pkg in testing_packages:
+        assert any(fnmatchcase(pkg, pattern) for pattern in root_find["exclude"]), pkg
 
 
 def _assert_companion_ownership(tmp_path, core, distribution, modules, resources, retained):

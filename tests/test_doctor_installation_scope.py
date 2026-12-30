@@ -1230,7 +1230,7 @@ def test_split_cli_compatibility_requires_exact_release_metadata(
     elif assembly == "missing-catalog":
         compatibility_assets = tuple(asset for asset in compatibility_assets if asset != "loopx/canary/catalog_markdown.py")
     elif assembly == "missing-helper":
-        helper = "loopx/control_plane/testing/release_commit_qualification.py"
+        helper = "loopx/canary/release_commit_qualification.py"
         compatibility_assets = tuple(asset for asset in compatibility_assets if asset != helper)
     origins = {
         "loopx.cli": tmp_path / "loopx/cli.py",
@@ -1348,7 +1348,7 @@ def test_split_cli_compatibility_requires_exact_release_metadata(
     elif assembly == "missing-catalog":
         assert state["missing_resources"] == ["loopx/canary/catalog_markdown.py"]
     elif assembly == "missing-helper":
-        assert state["missing_resources"] == ["loopx/control_plane/testing/release_commit_qualification.py"]
+        assert state["missing_resources"] == ["loopx/canary/release_commit_qualification.py"]
     dependency = toolkit if assembly == "damaged-toolkit" else "loopx-workspace"
     assert state.get("unavailable_dependencies", []) == (
         [f"{dependency}=={version}"] if reason == "release_dependency_unavailable" else []

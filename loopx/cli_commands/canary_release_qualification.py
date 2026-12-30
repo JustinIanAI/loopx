@@ -69,12 +69,12 @@ def register_canary_release_qualification_command(
 
 
 def build_canary_release_qualification_payload(args: argparse.Namespace) -> dict[str, object]:
-    from ..control_plane.testing.release_commit_qualification import (
+    from ..canary.release_commit_qualification import (
         EXACT_RELEASE_COMMIT_RECEIPT_SCHEMA_VERSION,
         build_exact_release_commit_qualification,
         collect_release_source_identity,
     )
-    from ..control_plane.testing.release_metadata import read_release_json
+    from ..canary.release_metadata import read_release_json
 
     try:
         raw = read_release_json(args.manifest_json.expanduser())
