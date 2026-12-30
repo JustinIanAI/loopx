@@ -13,7 +13,8 @@ const SAMPLE_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 const args = process.argv.slice(2);
 const config = () => JSON.parse(readFileSync(process.env.FAKE_LARK_CONFIG, 'utf8'));
 // Creation names a new profile; selecting that profile before it exists would fail.
-const creating = args.join(' ') === 'config init --new --name loopx-workbench';
+const creating = args[0] === 'config' && args[1] === 'init' && args[2] === '--new' && args[3] === '--name' && args[4] === 'loopx-workbench'
+  && (args.length === 5 || (args.length === 7 && args[5] === '--brand' && (args[6] === 'feishu' || args[6] === 'lark')));
 const command = creating ? args : args.slice(2);
 const joined = command.join(' ');
 const loggingIn = joined === 'auth login --domain im';
@@ -83,7 +84,7 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
     });
   }
 } else if (loggingIn) {
-  process.stdout.write('Open https://example.invalid/authorize?fixture=login to confirm your identity.\n');
+  process.stdout.write(c.loginOutput ?? 'Open https://open.feishu.cn/page/cli?fixture=login to confirm your identity.\n');
   const finish = () => {
     const latest = config();
     if (latest.loginExit) { fail(); process.exitCode = latest.loginExit; return; }
@@ -94,17 +95,27 @@ if (!creating && (args[0] !== '--profile' || args[1] !== 'loopx-workbench')) {
   if (c.loginWait) {
     const timer = setInterval(() => { if (config().loginFinish) { clearInterval(timer); finish(); } }, 20);
   } else setTimeout(finish, c.loginDelayMs ?? 250);
-} else if (command.join(' ') === 'config init --new --name loopx-workbench') {
-  process.stdout.write('Open https://example.invalid/authorize?fixture=loopx-workbench to create the bot.\n');
+} else if (creating) {
+  const brand = flagValue('--brand') || 'feishu';
+  const defaultUrl = brand === 'lark'
+    ? 'https://open.larksuite.com/page/cli?fixture=loopx-workbench'
+    : 'https://open.feishu.cn/page/cli?fixture=loopx-workbench';
+  process.stdout.write(c.setupOutput ?? `Open ${defaultUrl} to create the bot.\n`);
   const finish = () => {
     const latest = config();
     if (latest.setupExit) { fail(); return; }
-    writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, configured: true }));
+    writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...latest, configured: true, ready: true }));
     output({ configured: true });
   };
   if (c.setupWait) {
     const timer = setInterval(() => { if (config().setupFinish) { clearInterval(timer); finish(); } }, 20);
   } else setTimeout(finish, c.setupDelayMs ?? 250);
+} else if (command[0] === 'config' && command[1] === 'reset') {
+  if (c.resetFail) fail('secret-token-must-not-leak');
+  else {
+    writeFileSync(process.env.FAKE_LARK_CONFIG, JSON.stringify({ ...c, configured: false, ready: false, userAvailable: false }));
+    output({ ok: true, reset: true });
+  }
 } else if (command[0] === 'event' && command[1] === 'schema') {
   // lark-cli 1.0.65 prints these properties and no more; 1.0.69 adds reply_to and root_id.
   if (command[2] !== 'im.message.receive_v1') validation(`unknown EventKey: ${command[2]} - run 'lark-cli event list' to see available keys`);

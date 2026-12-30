@@ -64,6 +64,7 @@ export interface FeishuSettings {
   /** Also send back turns that were started on the web, in threads that began in Feishu. */
   echoWeb: boolean;
 }
+export type FeishuBrand = 'feishu' | 'lark';
 export type FeishuRealtime = 'off' | 'connecting' | 'live' | 'console-off' | 'busy-elsewhere' | 'unavailable' | 'error';
 export interface FeishuRecord {
   key: string;
@@ -90,6 +91,27 @@ const RECENT_CLOSED_TTL_MS = 10 * 60_000;
 const MAX_BOUNDED_CACHE = 500;
 const MESSAGE_ID_RE = /^om_[\w-]+$/;
 const SAFE_RESOURCE_KEY_RE = /^[A-Za-z0-9_-]{2,128}$/;
+/** Allowlist of official Feishu and Lark CLI authorization URLs (mirrors loopx/extensions/lark/app_setup.py). */
+const OFFICIAL_SETUP_URL_RE = /https:\/\/(?:open\.feishu\.cn|open\.larksuite\.com|open\.larkoffice\.com)\/page\/(?:cli|launcher)\?[A-Za-z0-9._~:/?#[\]@!$&'()*+,;=%-]+/;
+
+export function extractOfficialFeishuSetupUrl(text: string): string | null {
+  return OFFICIAL_SETUP_URL_RE.exec(text)?.[0].replace(/[).,]+$/, '') ?? null;
+}
+
+function parseFeishuBrand(input?: unknown): FeishuBrand {
+  if (input === undefined) return 'feishu';
+  if (typeof input === 'string') {
+    if (input === 'feishu' || input === 'lark') return input;
+    throw new HttpError(400, 'brand must be feishu or lark');
+  }
+  if (typeof input !== 'object' || input === null || Array.isArray(input)) {
+    throw new HttpError(400, 'invalid setup payload');
+  }
+  const raw = (input as Record<string, unknown>).brand;
+  if (raw === undefined) return 'feishu';
+  if (raw === 'feishu' || raw === 'lark') return raw;
+  throw new HttpError(400, 'brand must be feishu or lark');
+}
 /** How long one message waits for the message it quotes before it goes on without that. */
 const DEFAULT_LOOKUP_TIMEOUT_MS = 5_000;
 const object = (v: unknown): Record<string, any> => v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, any> : {};
@@ -729,14 +751,14 @@ export class FeishuChat {
 
   // --- creating the bot ---
 
-  /** `lark-cli config init --new` blocks until someone approves it in Feishu; its first URL is the way in. */
-  startSetup() { return this.beginSetup('create'); }
-  startLogin() { return this.beginSetup('login'); }
+  /** `lark-cli config init --new` blocks until someone approves it in Feishu; its first official URL is the way in. */
+  startSetup(input?: { brand?: unknown } | FeishuBrand) { return this.beginSetup('create', parseFeishuBrand(input)); }
+  startLogin() { return this.beginSetup('login', 'feishu'); }
 
-  private async beginSetup(kind: 'create' | 'login') {
+  private async beginSetup(kind: 'create' | 'login', brand: FeishuBrand) {
     // Reserve the attempt before probing. Repeated clicks share the link and
     // the preflight identity, never another login child or another CLI probe.
-    const flight: NonNullable<FeishuChat['setupFlight']> = this.setupFlight ??= Promise.resolve().then(() => this.runSetup(kind, flight));
+    const flight: NonNullable<FeishuChat['setupFlight']> = this.setupFlight ??= Promise.resolve().then(() => this.runSetup(kind, flight, brand));
     try {
       const id = await flight;
       return this.setupFlight === flight ? this.describe(id) : this.status();
@@ -745,7 +767,7 @@ export class FeishuChat {
     }
   }
 
-  private async runSetup(kind: 'create' | 'login', attempt: NonNullable<FeishuChat['setupFlight']>) {
+  private async runSetup(kind: 'create' | 'login', attempt: NonNullable<FeishuChat['setupFlight']>, brand: FeishuBrand) {
     const id = await this.identity();
     if (this.stopped || this.setupFlight !== attempt) return id;
     if (!id.cli) throw new HttpError(409, 'lark-cli is not installed');
@@ -753,7 +775,9 @@ export class FeishuChat {
     if (kind === 'login' && !id.configured) throw new HttpError(409, 'create the bot first');
     const { executable, env } = this.process();
     this.setup = { state: 'waiting', url: null, reason: null, kind };
-    const args = kind === 'create' ? ['config', 'init', '--new', '--name', FEISHU_PROFILE] : ['--profile', FEISHU_PROFILE, 'auth', 'login', '--domain', 'im'];
+    const args = kind === 'create'
+      ? ['config', 'init', '--new', '--name', FEISHU_PROFILE, '--brand', brand]
+      : ['--profile', FEISHU_PROFILE, 'auth', 'login', '--domain', 'im'];
     const child = spawn(executable, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
     this.setupChild = child;
     let notify!: () => void;
@@ -763,7 +787,7 @@ export class FeishuChat {
       if (this.setupChild !== child) return;
       text = (text + String(chunk)).slice(-16_000);
       if (!this.setup.url) {
-        const url = /https:\/\/[^\s"'<>　]+/.exec(text)?.[0].replace(/[).,，。]+$/, '');
+        const url = extractOfficialFeishuSetupUrl(text);
         if (url) { this.setup = { ...this.setup, url }; notify(); }
       }
     };
@@ -817,6 +841,45 @@ export class FeishuChat {
     return this.status();
   }
 
+  /** Stops active consumers, cancels any in-flight setup, resets the dedicated profile, and clears cached owner state. */
+  async resetProfile() {
+    if (this.stopped) return this.status();
+    this.setupFlight = undefined;
+    const child = this.setupChild;
+    this.setupChild = null;
+    child?.kill('SIGTERM');
+    this.setup = { state: 'idle', url: null, reason: null, kind: null };
+    await this.stopConsumer();
+    this.pendingOwner = null;
+    this.botConflict = null;
+    this.realtime = 'off';
+    this.quoteProbe = null;
+    this.setActiveThreadId(null);
+    const settings = this.getSettings();
+    this.store.saveHubSetting('feishu', { ...settings, enabled: false, owner: '' });
+    try {
+      await this.run(['config', 'reset']);
+    } catch (e) {
+      if (e instanceof LarkCliRunError && e.kind === 'cli_missing') {
+        throw new HttpError(409, 'lark-cli is not installed');
+      }
+      const after = await this.identity();
+      if (after.configured) throw new HttpError(502, 'failed to reset Feishu profile');
+      return this.describe(after);
+    }
+    return this.describe(await this.identity());
+  }
+
+  /** Interrupts any pending backoff timer and starts a fresh realtime connection attempt immediately. */
+  async reconnect() {
+    if (this.stopped || !this.getSettings().enabled) return this.status();
+    this.botConflict = null;
+    void this.cardSupervisor.stop('off');
+    this.cardSupervisor.resetDisabled();
+    this.messageSupervisor.reconnect();
+    return this.status();
+  }
+
   // --- receiving ---
 
   /** Start or stop the connection to match the settings; safe to call after any change. */
@@ -824,7 +887,7 @@ export class FeishuChat {
     if (this.stopped) return;
     const settings = this.getSettings();
     if (!settings.enabled) {
-      this.stopConsumer();
+      void this.stopConsumer();
       this.botConflict = null;
       this.realtime = 'off';
       return;
@@ -841,9 +904,11 @@ export class FeishuChat {
     this.cardSupervisor.start();
   }
 
-  private stopConsumer(): void {
-    void this.cardSupervisor.stop('off');
-    void this.messageSupervisor.stop('off');
+  private stopConsumer(): Promise<void> {
+    return Promise.all([
+      this.cardSupervisor.stop('off'),
+      this.messageSupervisor.stop('off'),
+    ]).then(() => undefined);
   }
 
   private handleEventLine(value: unknown): void {

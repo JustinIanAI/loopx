@@ -61,11 +61,16 @@ export function feishuResult(result: 'received' | 'sent' | 'failed' | 'dropped')
 
 export type FeishuSetupKind = 'create' | 'login';
 
+/** Whether the realtime connection is in a warning backoff state that benefits from an immediate manual reconnect. */
+export function feishuCanReconnect(status: FeishuStatus | null, enabled: boolean): boolean {
+  return Boolean(enabled && status && status.cli && status.botReady && WARN_REALTIME.includes(status.realtime));
+}
+
 /** The words a pairing panel uses, by what it is pairing: a new bot, or the owner's identity. */
-export function feishuSetupCopy(kind: FeishuSetupKind | null | undefined): { hint: string; waiting: string; failed: string } {
+export function feishuSetupCopy(kind: FeishuSetupKind | null | undefined): { hint: string; waiting: string; waitingForLink: string; failed: string } {
   return kind === 'login'
-    ? { hint: t('feishu.loginHint'), waiting: t('feishu.loginWaitingHint'), failed: t('feishu.loginFailed') }
-    : { hint: t('feishu.setupHint'), waiting: t('feishu.waitingHint'), failed: t('feishu.setupFailed') };
+    ? { hint: t('feishu.loginHint'), waiting: t('feishu.loginWaitingHint'), waitingForLink: t('feishu.loginWaitingForLink'), failed: t('feishu.loginFailed') }
+    : { hint: t('feishu.setupHint'), waiting: t('feishu.waitingHint'), waitingForLink: t('feishu.waitingForLink'), failed: t('feishu.setupFailed') };
 }
 
 /** Whether a sign-in panel belongs on the configured page: only while the login is out or failed. */

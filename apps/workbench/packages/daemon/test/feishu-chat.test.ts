@@ -14,6 +14,7 @@ import {
   cardActionOf,
   eventSchemaNamesQuote,
   extractImageKey,
+  extractOfficialFeishuSetupUrl,
   extractPostContent,
   inboundOf,
   parseSlashCommand,
@@ -88,8 +89,9 @@ const cardAction = (
   ...extra,
 });
 const idleSetup = { state: 'idle', url: null, reason: null, kind: null };
-const createUrl = 'https://example.invalid/authorize?fixture=loopx-workbench';
-const loginUrl = 'https://example.invalid/authorize?fixture=login';
+const createUrl = 'https://open.feishu.cn/page/cli?fixture=loopx-workbench';
+const larkCreateUrl = 'https://open.larksuite.com/page/cli?fixture=loopx-workbench';
+const loginUrl = 'https://open.feishu.cn/page/cli?fixture=login';
 
 function parseCard(call: Call): FeishuCardPayload {
   return JSON.parse(sentOf(call)!.content) as FeishuCardPayload;
@@ -1868,7 +1870,7 @@ test('QR setup returns a URL, adopts the authorized user and refuses replacing a
     assert.equal((await h.chat.status()).configured, true);
     assert.deepEqual((await h.chat.status()).setup, { state: 'done', url: null, reason: null, kind: 'create' });
     await assert.rejects(h.chat.startSetup(), (error: any) => error.status === 409);
-    assert.ok(h.calls().every(call => call.credentials.length === 0 && (call.args.join(' ') === 'config init --new --name loopx-workbench' || call.args[0] === '--profile' && call.args[1] === 'loopx-workbench')));
+    assert.ok(h.calls().every(call => call.credentials.length === 0 && (call.args.join(' ') === 'config init --new --name loopx-workbench --brand feishu' || call.args[0] === '--profile' && call.args[1] === 'loopx-workbench')));
   } finally {
     await h.close();
   }
@@ -2386,6 +2388,105 @@ test('a queued approval rechecks the current owner and enabled state before writ
     assert.equal(h.manager.listPendingApprovals().length, 0);
     assert.deepEqual(h.cardVersions(messageId).map(tagOf), ['已批准']);
   } finally {
+    await h.close();
+  }
+});
+
+test('extractOfficialFeishuSetupUrl allowlists only official Feishu/Lark /page/cli and /page/launcher URLs', async () => {
+  assert.equal(extractOfficialFeishuSetupUrl('See https://example.invalid/page/cli?token=1'), null);
+  assert.equal(extractOfficialFeishuSetupUrl('See https://open.feishu.cn/docs/cli?token=1'), null);
+  assert.equal(extractOfficialFeishuSetupUrl('See https://evil.open.feishu.cn/page/cli?token=1'), null);
+  assert.equal(
+    extractOfficialFeishuSetupUrl('Docs https://example.invalid/help then https://open.feishu.cn/page/cli?code=abc.'),
+    'https://open.feishu.cn/page/cli?code=abc',
+  );
+  assert.equal(
+    extractOfficialFeishuSetupUrl('Open https://open.larksuite.com/page/launcher?ticket=xyz).'),
+    'https://open.larksuite.com/page/launcher?ticket=xyz',
+  );
+  assert.equal(
+    extractOfficialFeishuSetupUrl('Open https://open.larkoffice.com/page/cli?ticket=123，完成'),
+    'https://open.larkoffice.com/page/cli?ticket=123',
+  );
+
+  // End-to-end: non-official URL printed first is ignored until official URL or timeout.
+  const h = await setup({
+    configured: false,
+    setupWait: true,
+    setupOutput: 'Update at https://example.invalid/release\nOpen https://open.larksuite.com/page/launcher?fixture=ok\n',
+  });
+  try {
+    const waiting = await h.chat.startSetup({ brand: 'lark' });
+    assert.equal(waiting.setup.state, 'waiting');
+    assert.equal(waiting.setup.url, 'https://open.larksuite.com/page/launcher?fixture=ok');
+  } finally {
+    await h.close();
+  }
+});
+
+test('setup brand validation, profile reset, and immediate reconnect work over HTTP', async () => {
+  const h = await setup({ configured: false, setupWait: true, mode: 'console-off' }, { retryMs: 300_000 });
+  const server = createHttpServer({ manager: h.manager, feishu: h.chat, token: 'feishu-hardening', version: 'test', webDir: null });
+  await new Promise<void>(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/feishu/`;
+  const api = (path: string, method = 'GET', body?: unknown) => fetch(base + path, {
+    method,
+    headers: { Authorization: 'Bearer feishu-hardening', 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  try {
+    // Invalid brand rejected with HTTP 400.
+    for (const invalid of [{ brand: 'slack' }, { brand: '' }, { brand: 123 }]) {
+      const bad = await api('setup', 'POST', invalid);
+      assert.equal(bad.status, 400);
+    }
+
+    // International Lark brand passes --brand lark and receives official Lark URL.
+    const larkStart = await api('setup', 'POST', { brand: 'lark' });
+    assert.equal(larkStart.status, 200);
+    assert.deepEqual((await larkStart.json()).setup, { state: 'waiting', url: larkCreateUrl, reason: null, kind: 'create' });
+    const initCall = h.calls().find(call => call.args[0] === 'config' && call.args[1] === 'init');
+    assert.deepEqual(initCall?.args, ['config', 'init', '--new', '--name', 'loopx-workbench', '--brand', 'lark']);
+
+    // Finish pairing and enable the bot while console-off triggers 300s backoff.
+    h.changeConfig({ setupFinish: true });
+    await wait(async () => (await h.chat.status()).setup.state === 'done', 'lark setup done');
+    const saved = await api('settings', 'PUT', { enabled: true, agent: 'claude', cwd: h.dir, owner: 'ou_owner' });
+    assert.equal(saved.status, 200);
+    await wait(async () => (await h.chat.status()).realtime === 'console-off', 'console-off backoff');
+
+    // Fix console subscription and trigger manual reconnect: interrupts 300s backoff immediately.
+    h.changeConfig({ mode: 'live' });
+    const reconnected = await api('reconnect', 'POST');
+    assert.equal(reconnected.status, 200);
+    await wait(async () => (await h.chat.status()).realtime === 'live', 'immediate reconnect to live');
+
+    // Reset profile stops supervisors, clears owner/enabled, and allows fresh POST /api/feishu/setup without 409.
+    const resetRes = await api('reset', 'POST');
+    assert.equal(resetRes.status, 200);
+    const afterReset = await resetRes.json();
+    assert.equal(afterReset.configured, false);
+    assert.equal(afterReset.realtime, 'off');
+    assert.equal((await (await api('settings')).json()).enabled, false);
+    assert.equal((await (await api('settings')).json()).owner, '');
+    assert.equal(h.chat['messageSupervisor'].isRunning(), false);
+    assert.equal(h.chat['cardSupervisor'].isRunning(), false);
+
+    // Subsequent setup succeeds (200) instead of HTTP 409.
+    h.changeConfig({ setupFinish: false });
+    const freshSetup = await api('setup', 'POST', { brand: 'feishu' });
+    assert.equal(freshSetup.status, 200);
+    assert.deepEqual((await freshSetup.json()).setup, { state: 'waiting', url: createUrl, reason: null, kind: 'create' });
+    await api('setup', 'DELETE');
+
+    // Reset failure never leaks raw CLI stderr.
+    h.changeConfig({ configured: true, resetFail: true });
+    const failedReset = await api('reset', 'POST');
+    assert.equal(failedReset.status, 502);
+    const errText = await failedReset.text();
+    assert.ok(!errText.includes('secret-token-must-not-leak'));
+  } finally {
+    await new Promise<void>(resolveClose => server.close(() => resolveClose()));
     await h.close();
   }
 });
