@@ -28,7 +28,7 @@
  *
  * Scopes
  * ------
- *   --scope dashboard   apps/presentation/dashboard/src   (default)
+ *   --scope dashboard   deprecated/dashboard/src   (default)
  *
  * Adding a new scope means adding a real surface, not a directory that happens
  * to contain CSS. A scope that over-reports gets muted, which is worse than
@@ -43,9 +43,7 @@ import { createRequire } from "node:module";
 import ts from "typescript";
 
 const REPO_ROOT = resolve(import.meta.dirname, "..");
-const DASHBOARD_REL = existsSync(join(REPO_ROOT, "deprecated/dashboard/package.json"))
-  ? "deprecated/dashboard"
-  : "apps/presentation/dashboard";
+const DASHBOARD_REL = "deprecated/dashboard";
 const requireDashboard = createRequire(join(REPO_ROOT, DASHBOARD_REL, "package.json"));
 const postcss = requireDashboard("postcss");
 const parseValue = requireDashboard("postcss-value-parser");

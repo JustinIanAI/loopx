@@ -1,15 +1,12 @@
 #!/usr/bin/env node
 /**
- * Compile and measure legacy Dashboard unit coverage across both original
- * (`apps/presentation/dashboard`) and relocated (`deprecated/dashboard`) layouts.
+ * Compile and measure legacy Dashboard unit coverage under `deprecated/dashboard`.
  */
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-
-import { legacyDashboardRelpath } from "../../examples/legacy-dashboard-paths.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(HERE, "../..");
@@ -40,7 +37,7 @@ export function resolveDashboardCoverageDir(
     }
     return { absDir, relDir };
   }
-  const relDir = legacyDashboardRelpath(resolvedRoot);
+  const relDir = "deprecated/dashboard";
   const absDir = resolve(resolvedRoot, relDir);
   if (!existsSync(resolve(absDir, "package.json"))) {
     throw new Error(
