@@ -81,6 +81,7 @@ export interface FeishuSetup { state: 'idle' | 'waiting' | 'done' | 'failed'; ur
 export const FEISHU_PROFILE = 'loopx-workbench';
 const ACTIVE_THREAD_SETTING_KEY = 'feishu.activeThread';
 const HANDLED_CARD_ACTIONS_SETTING_KEY = 'feishu.handledCardActions';
+const PAIRING_STATE_SETTING_KEY = 'feishu.pairingState';
 const defaults: FeishuSettings = { enabled: false, agent: '', cwd: '', owner: '', echoWeb: false };
 const MAX_INBOUND = 8_000;
 const SETUP_TIMEOUT_MS = 10 * 60_000;
@@ -575,7 +576,44 @@ export class FeishuChat {
         this.handleEventLine(value);
       },
     });
+    this.hydratePairingState();
     this.off = manager.subscribe(e => this.onEvent(e));
+  }
+
+  private hydratePairingState(): void {
+    const saved = this.store.hubSetting<{ pendingOwner?: unknown; hinted?: unknown }>(PAIRING_STATE_SETTING_KEY, {});
+    if (this.getSettings().owner) {
+      if (saved.pendingOwner || (Array.isArray(saved.hinted) && saved.hinted.length > 0)) {
+        this.clearPairingState();
+      }
+      return;
+    }
+    if (typeof saved.pendingOwner === 'string' && saved.pendingOwner) {
+      this.pendingOwner = saved.pendingOwner;
+    }
+    if (Array.isArray(saved.hinted)) {
+      for (const sender of saved.hinted) {
+        if (typeof sender === 'string' && sender) this.hinted.add(sender);
+      }
+    }
+  }
+
+  private savePairingState(): void {
+    try {
+      const hinted = [...this.hinted].slice(-MAX_BOUNDED_CACHE);
+      this.store.saveHubSetting(PAIRING_STATE_SETTING_KEY, {
+        pendingOwner: this.pendingOwner,
+        hinted,
+      });
+    } catch {
+      // Store may already be closed during teardown.
+    }
+  }
+
+  private clearPairingState(): void {
+    this.pendingOwner = null;
+    this.hinted.clear();
+    this.savePairingState();
   }
 
   private now(): number { return this.options.now?.() ?? Date.now(); }
@@ -603,7 +641,7 @@ export class FeishuChat {
     if (next.agent && !this.manager.hasAgent(next.agent)) throw new HttpError(400, `unknown agent: ${next.agent}`);
     if (next.cwd && !isAbsolute(next.cwd)) throw new HttpError(400, 'cwd must be an absolute path');
     if (next.enabled && (!next.agent || !next.cwd)) throw new HttpError(400, 'choose an agent and a directory first');
-    if (next.owner && next.owner === this.pendingOwner) this.pendingOwner = null;
+    if (next.owner) this.clearPairingState();
     this.store.saveHubSetting('feishu', next);
     void this.configure();
     return next;
@@ -795,7 +833,10 @@ export class FeishuChat {
         if (!after.configured || kind === 'login' && !after.user) { this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind }; return; }
         // The person who approved is the one the bot should listen to; signing in again is a deliberate change of owner.
         const settings = this.getSettings();
-        if (after.user && (!settings.owner || kind === 'login')) this.store.saveHubSetting('feishu', { ...settings, owner: after.user });
+        if (after.user && (!settings.owner || kind === 'login')) {
+          this.store.saveHubSetting('feishu', { ...settings, owner: after.user });
+          this.clearPairingState();
+        }
         this.setup = { state: 'done', url: null, reason: null, kind };
         // The newly created profile supersedes any in-flight probe or retry for the missing App.
         if (kind === 'create') this.stopConsumer();
@@ -1502,11 +1543,17 @@ export class FeishuChat {
     const settings = this.getSettings();
     if (!this.store.feishuSeen(inbound.messageId)) return;
     if (!settings.owner) {
+      const ownerChanged = this.pendingOwner !== inbound.sender;
       this.pendingOwner = inbound.sender;
       this.record(inbound.messageId, 'in', null, '', 'dropped', 'owner_missing');
       // Say once why nothing happened, so the person knows where to go next.
-      if (!this.hinted.has(inbound.sender)) {
+      const shouldHint = !this.hinted.has(inbound.sender);
+      if (shouldHint) {
         this.hinted.add(inbound.sender);
+        trimBoundedSet(this.hinted);
+      }
+      if (ownerChanged || shouldHint) this.savePairingState();
+      if (shouldHint) {
         await this.replyMarkdown(
           inbound.messageId,
           '[LoopX] 还没有绑定主人。请回到 LoopX 的「飞书」设置页，点「绑定这个账号」，再发一次。',
@@ -1625,7 +1672,7 @@ export class FeishuChat {
 
       const started = await this.manager.startTurn(
         threadId,
-        { text, ...(images.length ? { images } : {}), queue: true },
+        { text, ...(images.length ? { images } : {}), queue: true, fromUser: true, feishuMessageId: message.messageId },
         undefined,
         false,
         undefined,
@@ -1789,6 +1836,10 @@ export class FeishuChat {
 
     if (ev.type === 'turn.started' && ev.turnId) {
       let target = this.bound.get(ev.turnId);
+      if (!target && typeof ev.data.feishuMessageId === 'string' && ev.data.feishuMessageId) {
+        this.bindTurn(ev.turnId, ev.data.feishuMessageId, threadId);
+        target = ev.data.feishuMessageId;
+      }
       if (!target) {
         // Fallback match for turns started without beforeStart (such as tests or recovery hooks). A message
         // still queued in the manager binds when its own turn starts, so the same words are not taken from it.

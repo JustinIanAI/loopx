@@ -504,34 +504,49 @@ export class StewardReplyRecoveryService {
     this.deps.store.db
       .prepare(
         `UPDATE steward_reply_recoveries
-         SET strategy = ?, status = 'dispatched', attempt_count = ?, updated_at = ?
+         SET strategy = ?, status = 'dispatched', attempt_count = ?, recovery_turn_id = NULL, updated_at = ?
          WHERE origin_turn_id = ?`,
       )
       .run(strategy, nextAttempt, now, record.originTurnId);
 
     try {
-      const started = await this.deps.manager.startTurn(record.threadId, {
-        text: prompt.text,
-        displayText: prompt.displayText,
-        queue: true,
-      });
-      const recoveryTurnId = 'turnId' in started ? started.turnId : started.id;
-      this.deps.store.db
-        .prepare(
-          `UPDATE steward_reply_recoveries
-           SET recovery_turn_id = ?, last_error = NULL, updated_at = ?
-           WHERE origin_turn_id = ?`,
-        )
-        .run(recoveryTurnId, this.now(), record.originTurnId);
-      if (record.feishuTargetMessageId && this.deps.feishuBridge) {
-        this.deps.feishuBridge.bindRecoveredTurn(recoveryTurnId, record.feishuTargetMessageId);
+      let boundTurnId: string | null = null;
+      const bindRecoveryTurn = (turnId: string): void => {
+        boundTurnId = turnId;
+        this.deps.store.db
+          .prepare(
+            `UPDATE steward_reply_recoveries
+             SET recovery_turn_id = ?, last_error = NULL, updated_at = ?
+             WHERE origin_turn_id = ?`,
+          )
+          .run(turnId, this.now(), record.originTurnId);
+        if (record.feishuTargetMessageId && this.deps.feishuBridge) {
+          this.deps.feishuBridge.bindRecoveredTurn(turnId, record.feishuTargetMessageId);
+        }
+      };
+
+      const started = await this.deps.manager.startTurn(
+        record.threadId,
+        {
+          text: prompt.text,
+          displayText: prompt.displayText,
+          queue: true,
+        },
+        undefined,
+        false,
+        undefined,
+        bindRecoveryTurn,
+      );
+      if ('turnId' in started && boundTurnId !== started.turnId) {
+        bindRecoveryTurn(started.turnId);
       }
+      const current = this.get(record.originTurnId);
       return {
         originTurnId: record.originTurnId,
         threadId: record.threadId,
-        strategy,
-        status: 'dispatched',
-        recoveryTurnId,
+        strategy: current?.strategy ?? strategy,
+        status: current?.status ?? 'dispatched',
+        recoveryTurnId: boundTurnId,
       };
     } catch (err) {
       const errMsg = err instanceof Error ? err.message : String(err);

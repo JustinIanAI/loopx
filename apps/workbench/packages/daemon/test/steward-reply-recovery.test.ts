@@ -27,6 +27,7 @@ function createFakeManager(opts: {
   startTurnHandler?: (
     threadId: string,
     input: { text: string; displayText?: string; queue?: boolean },
+    beforeStart?: (turnId: string) => void,
   ) => Promise<{ turnId: string } | { queued: true; id: string }>;
 } = {}) {
   const listeners = new Set<(ev: StoredEvent) => void>();
@@ -40,13 +41,23 @@ function createFakeManager(opts: {
       if (opts.syncHandler) return opts.syncHandler(threadId);
       return { added: 0, terminalActivity: false };
     },
-    async startTurn(threadId: string, input: { text?: string; displayText?: string; queue?: boolean }) {
+    async startTurn(
+      threadId: string,
+      input: { text?: string; displayText?: string; queue?: boolean },
+      _delivery?: unknown,
+      _fromQueue?: boolean,
+      _reservedTurnId?: string,
+      admission?: unknown,
+    ) {
       const text = input.text ?? '';
+      const beforeStart = typeof admission === 'function' ? (admission as (turnId: string) => void) : undefined;
       startedTurns.push({ threadId, text, displayText: input.displayText, queue: input.queue });
       if (opts.startTurnHandler) {
-        return opts.startTurnHandler(threadId, { text, displayText: input.displayText, queue: input.queue });
+        return opts.startTurnHandler(threadId, { text, displayText: input.displayText, queue: input.queue }, beforeStart);
       }
-      return { turnId: `rec-turn-${seq++}` };
+      const turnId = `rec-turn-${seq++}`;
+      beforeStart?.(turnId);
+      return { turnId };
     },
     subscribe(listener: (ev: StoredEvent) => void) {
       listeners.add(listener);
@@ -337,6 +348,142 @@ test('Suppresses recovery when human already sent a follow-up and bounds chained
     assert.equal(svc.get('turn-orig-5')?.status, 'exhausted');
     assert.equal(svc.get('turn-orig-5')?.strategy, 'exhausted');
     assert.equal((await svc.reconcilePending()).length, 0);
+    svc.dispose();
+  } finally {
+    cleanup();
+  }
+});
+
+test('Fast-completing recovery turn binds recovery_turn_id and Feishu reply in beforeStart before turn.started/turn.done', async () => {
+  const { store, cleanup } = createTempStore();
+  try {
+    seedInterruptedHumanThread(store, {
+      threadId: 'th-fast',
+      turnId: 'turn-orig-fast',
+      userText: 'Quick status check',
+      withToolCall: false,
+      feishuMessageId: 'om_feishu_fast',
+    });
+
+    const timeline: string[] = [];
+    const feishuBound: Array<{ turnId: string; messageId: string }> = [];
+    let emitRef!: (ev: StoredEvent) => void;
+    const { manager, emit } = createFakeManager({
+      async startTurnHandler(threadId, input, beforeStart) {
+        const turnId = 'rec-turn-fast-1';
+        assert.ok(beforeStart, 'reconcileOne must pass beforeStart callback to startTurn');
+        beforeStart(turnId);
+        timeline.push('turn.started');
+        emitRef({
+          seq: 10,
+          threadId,
+          turnId,
+          type: 'turn.started',
+          data: { text: input.text, displayText: input.displayText },
+          ts: new Date().toISOString(),
+        });
+        timeline.push('turn.done');
+        emitRef({
+          seq: 11,
+          threadId,
+          turnId,
+          type: 'turn.done',
+          data: { stopReason: 'end_turn' },
+          ts: new Date().toISOString(),
+        });
+        return { turnId };
+      },
+    });
+    emitRef = emit;
+
+    const svc = new StewardReplyRecoveryService({
+      store,
+      manager,
+      feishuBridge: {
+        bindRecoveredTurn(turnId, messageId) {
+          timeline.push(`bind:${turnId}`);
+          feishuBound.push({ turnId, messageId });
+        },
+        async deliverRecoveredAnswer() {},
+      },
+    });
+
+    svc.enqueueInterrupted([{ threadId: 'th-fast', turnId: 'turn-orig-fast' }]);
+    const summaries = await svc.reconcilePending();
+    assert.equal(summaries.length, 1);
+    assert.equal(summaries[0]!.recoveryTurnId, 'rec-turn-fast-1');
+    assert.equal(summaries[0]!.status, 'recovered');
+    assert.deepEqual(feishuBound, [{ turnId: 'rec-turn-fast-1', messageId: 'om_feishu_fast' }]);
+    assert.deepEqual(timeline, ['bind:rec-turn-fast-1', 'turn.started', 'turn.done']);
+
+    const saved = svc.get('turn-orig-fast');
+    assert.equal(saved?.recoveryTurnId, 'rec-turn-fast-1');
+    assert.equal(saved?.status, 'recovered');
+    assert.ok(saved?.resolvedAt);
+    svc.dispose();
+  } finally {
+    cleanup();
+  }
+});
+
+test('Queued recovery turn does not bind stale queued.id and binds real dequeued turnId via beforeStart', async () => {
+  const { store, cleanup } = createTempStore();
+  try {
+    seedInterruptedHumanThread(store, {
+      threadId: 'th-queued',
+      turnId: 'turn-orig-queued',
+      userText: 'Explain queue handoff',
+      withToolCall: false,
+      feishuMessageId: 'om_feishu_queued',
+    });
+
+    const feishuBound: Array<{ turnId: string; messageId: string }> = [];
+    let deferredBeforeStart: ((turnId: string) => void) | undefined;
+    const { manager, emit } = createFakeManager({
+      async startTurnHandler(_threadId, _input, beforeStart) {
+        deferredBeforeStart = beforeStart;
+        return { queued: true, id: 'queued-slot-stale-id' };
+      },
+    });
+
+    const svc = new StewardReplyRecoveryService({
+      store,
+      manager,
+      feishuBridge: {
+        bindRecoveredTurn(turnId, messageId) {
+          feishuBound.push({ turnId, messageId });
+        },
+        async deliverRecoveredAnswer() {},
+      },
+    });
+
+    svc.enqueueInterrupted([{ threadId: 'th-queued', turnId: 'turn-orig-queued' }]);
+    const summaries = await svc.reconcilePending();
+    assert.equal(summaries.length, 1);
+    assert.equal(summaries[0]!.status, 'dispatched');
+    assert.equal(summaries[0]!.recoveryTurnId, null);
+    assert.equal(svc.get('turn-orig-queued')?.recoveryTurnId, null, 'Must NOT persist stale queued.id');
+    assert.deepEqual(feishuBound, [], 'Must NOT bind Feishu to stale queued.id');
+    assert.ok(deferredBeforeStart, 'Queued recovery turn must capture beforeStart for dequeue');
+
+    // Simulate startNextQueued minting a fresh turnId distinct from queued.id.
+    const realTurnId = 'dequeued-real-turn-42';
+    deferredBeforeStart(realTurnId);
+    assert.equal(svc.get('turn-orig-queued')?.recoveryTurnId, realTurnId);
+    assert.deepEqual(feishuBound, [{ turnId: realTurnId, messageId: 'om_feishu_queued' }]);
+
+    emit({
+      seq: 20,
+      threadId: 'th-queued',
+      turnId: realTurnId,
+      type: 'turn.done',
+      data: { stopReason: 'end_turn' },
+      ts: new Date().toISOString(),
+    });
+    const saved = svc.get('turn-orig-queued');
+    assert.equal(saved?.status, 'recovered');
+    assert.equal(saved?.recoveryTurnId, realTurnId);
+    assert.ok(saved?.resolvedAt);
     svc.dispose();
   } finally {
     cleanup();

@@ -244,6 +244,8 @@ interface QueuedTurn {
   references?: string[];
   /** Typed by the person into this thread, rather than sent in by the hub. */
   fromUser?: boolean;
+  /** Inbound Feishu message id to re-bind replies when a durable queued DM is retried after restart. */
+  feishuMessageId?: string;
   /** Optimistic concurrency fence: preserved verbatim (omitted vs explicit null) until dequeue. */
   expectedLastTurnId?: string | null;
   id: string;
@@ -252,10 +254,11 @@ interface QueuedTurn {
   videos: string[];
 }
 
-function isDirectGuidance(q: QueuedTurn): boolean {
+function isDirectGuidance(q: QueuedTurn, opts: { allowFeishuBeforeStart?: boolean } = {}): boolean {
+  const allowBeforeStart = Boolean(opts.allowFeishuBeforeStart && q.feishuMessageId);
   return (!!q.text.trim() || q.images.length > 0) && !q.text.trimStart().startsWith('/') && q.text === q.displayText
     && !q.videos.length && !q.references?.length && !q.mentions?.length && !q.collaboration
-    && !q.handoff && !q.beforeStart && q.expectedLastTurnId === undefined && !q.assistantSay && !q.voiceSummary && !q.channel
+    && !q.handoff && (!q.beforeStart || allowBeforeStart) && (allowBeforeStart || !q.feishuMessageId) && q.expectedLastTurnId === undefined && !q.assistantSay && !q.voiceSummary && !q.channel
     && !q.childTaskReport && !q.coalesce && !q[subscribedSignal] && !q.routerSignalKeys?.length;
 }
 
@@ -3280,6 +3283,7 @@ export class ThreadManager {
         const queued: QueuedTurn = {
           id: row.id, text: row.text, displayText: row.text, images: [], videos: [],
           workMode: row.workMode, fromUser: true, durable: true, recovery: 'pending',
+          ...(row.feishuMessageId ? { feishuMessageId: row.feishuMessageId } : {}),
           error: 'The hub restarted before delivery was confirmed. Review before retrying.',
         };
         // Startup precedes subscribers. Avoid appending a thread.updated event on every boot.
@@ -3777,7 +3781,7 @@ export class ThreadManager {
 
   private async startTurnReady(
     threadId: string,
-    input: { [routerSignalKeys]?: string[]; [subscribedSignal]?: SubscribedWorkerInput; voiceSummary?: string; workMode?: unknown; text?: unknown; displayText?: string; channel?: TurnChannel; childTaskReport?: ChildTaskReport; coalesce?: TurnBatch; images?: unknown; videos?: unknown; queue?: unknown; mentions?: unknown; references?: unknown; collaboration?: CoordinationSetup; handoverFrom?: string; handoverReferences?: string[]; autoContinuation?: boolean; handover?: unknown; scheduled?: unknown; review?: boolean; proactive?: unknown; fromUser?: boolean; expectedLastTurnId?: string | null },
+    input: { [routerSignalKeys]?: string[]; [subscribedSignal]?: SubscribedWorkerInput; voiceSummary?: string; workMode?: unknown; text?: unknown; displayText?: string; channel?: TurnChannel; childTaskReport?: ChildTaskReport; coalesce?: TurnBatch; images?: unknown; videos?: unknown; queue?: unknown; mentions?: unknown; references?: unknown; collaboration?: CoordinationSetup; handoverFrom?: string; handoverReferences?: string[]; autoContinuation?: boolean; handover?: unknown; scheduled?: unknown; review?: boolean; proactive?: unknown; fromUser?: boolean; feishuMessageId?: string; expectedLastTurnId?: string | null },
     delivery?: { turnId: string; source: Record<string, unknown>; displayText: string; claim: () => void;
       onCommit?: { events: StoredEvent[]; notify: () => void } },
     fromQueue = false,
@@ -3875,14 +3879,14 @@ export class ThreadManager {
       const queued: QueuedTurn = {
         ...(handoff ? { handoff } : {}),
         ...(beforeStart ? { beforeStart } : {}),
-        ...(signal ? { [subscribedSignal]: signal } : {}), ...(personalControl ? { assistantSay: personalControl.assistantSay } : {}), voiceSummary: input.voiceSummary, workMode: thread.workMode ?? 'execute', id: signal?.turnId ?? randomUUID(), text: reference.displayText, displayText: referenceDisplay(input.displayText ?? reference.displayText, reference.references), channel: input.channel, ...(input.childTaskReport ? { childTaskReport: input.childTaskReport } : {}), ...(batch ? { coalesce: batch } : {}), images: rawImages, videos: videoIds, ...(mentions ? { mentions } : {}), references: reference.references.map(value => value.id), ...(input.collaboration ? { collaboration: input.collaboration } : {}), ...(input.fromUser ? { fromUser: true } : {}), ...(input.expectedLastTurnId !== undefined ? { expectedLastTurnId: input.expectedLastTurnId } : {}) };
+        ...(signal ? { [subscribedSignal]: signal } : {}), ...(personalControl ? { assistantSay: personalControl.assistantSay } : {}), voiceSummary: input.voiceSummary, workMode: thread.workMode ?? 'execute', id: signal?.turnId ?? randomUUID(), text: reference.displayText, displayText: referenceDisplay(input.displayText ?? reference.displayText, reference.references), channel: input.channel, ...(input.childTaskReport ? { childTaskReport: input.childTaskReport } : {}), ...(batch ? { coalesce: batch } : {}), images: rawImages, videos: videoIds, ...(mentions ? { mentions } : {}), references: reference.references.map(value => value.id), ...(input.collaboration ? { collaboration: input.collaboration } : {}), ...(input.fromUser ? { fromUser: true } : {}), ...(input.feishuMessageId ? { feishuMessageId: input.feishuMessageId } : {}), ...(input.expectedLastTurnId !== undefined ? { expectedLastTurnId: input.expectedLastTurnId } : {}) };
       acceptSignal('queued');
       if (signalKeys?.length) {
         this.store.transaction(() => this.store.routerSignals.record(signalKeys, threadId, queued.id, 'queued', thread.cwd));
         queued.routerSignalKeys = signalKeys;
       }
       claimHandoff();
-      if (humanAttachments && queued.fromUser && !queued.images.length && isDirectGuidance(queued) && this.ordinaryQueueTarget(thread)) {
+      if (humanAttachments && queued.fromUser && !queued.images.length && isDirectGuidance(queued, { allowFeishuBeforeStart: true }) && this.ordinaryQueueTarget(thread)) {
         this.persistQueuedText(threadId, queued);
         queued.durable = true;
       }
@@ -4028,6 +4032,7 @@ export class ThreadManager {
           workMode: thread.workMode ?? 'execute',
           ...(delivery ? { coordination: delivery.source } : {}),
           ...(fromUser ? { fromUser: true } : {}),
+          ...(input.feishuMessageId ? { feishuMessageId: input.feishuMessageId } : {}),
           userOrigin: input.fromUser === true && !delivery && !input.scheduled && !input.review && !input.proactive && !input.autoContinuation && !input.handoverFrom && !input.handover && !input.childTaskReport ? 'person' : 'hub',
           ...(personalHuman ? { personalOrigin: 'person' } : {}),
           ...(personalControl ? { assistantSay: personalControl.assistantSay } : {}),
@@ -4452,7 +4457,7 @@ export class ThreadManager {
   }
 
   private persistQueuedText(threadId: string, q: QueuedTurn): void {
-    this.store.saveQueuedUserText(threadId, q.id, q.text, q.workMode ?? 'execute');
+    this.store.saveQueuedUserText(threadId, q.id, q.text, q.workMode ?? 'execute', q.feishuMessageId ?? null);
   }
 
   private syncQueuedInput(threadId: string): void {
@@ -4479,17 +4484,18 @@ export class ThreadManager {
     this.dispatchingQueues.add(threadId);
     if (rest.length) this.queues.set(threadId, rest);
     else this.queues.delete(threadId);
-    const input = { [subscribedSignal]: next[subscribedSignal], [routerSignalKeys]: next.routerSignalKeys, workMode: next.workMode, text: next.text, displayText: next.displayText, channel: next.channel, ...(next.childTaskReport ? { childTaskReport: next.childTaskReport } : {}), voiceSummary: next.voiceSummary, images: next.images, videos: next.videos, mentions: next.mentions, collaboration: next.collaboration, fromUser: next.fromUser, ...(next.expectedLastTurnId !== undefined ? { expectedLastTurnId: next.expectedLastTurnId } : {}) };
+    const input = { [subscribedSignal]: next[subscribedSignal], [routerSignalKeys]: next.routerSignalKeys, workMode: next.workMode, text: next.text, displayText: next.displayText, channel: next.channel, ...(next.childTaskReport ? { childTaskReport: next.childTaskReport } : {}), voiceSummary: next.voiceSummary, images: next.images, videos: next.videos, mentions: next.mentions, collaboration: next.collaboration, fromUser: next.fromUser, ...(next.feishuMessageId ? { feishuMessageId: next.feishuMessageId } : {}), ...(next.expectedLastTurnId !== undefined ? { expectedLastTurnId: next.expectedLastTurnId } : {}) };
     if (next.references !== undefined) this.queuedReferenceInputs.set(input, next.references);
     // Dequeue can await discovery and coordination. Stop still owns the draft
     // until this hook runs inside the transaction that records turn.started.
     const admission = next.durable ? { item: next, withdrawn: false } : undefined;
     if (admission) this.admittingUserText.set(threadId, admission);
-    const beforeStart = admission ? () => {
+    const beforeStart = admission ? (turnId: string) => {
       if (admission.withdrawn) throw new HttpError(409, 'queued message withdrawn');
       if (next.recovery) this.assertRecoveryTarget(this.getThread(threadId));
       this.admittingUserText.delete(threadId);
       this.store.removeQueuedUserText(threadId, next.id);
+      next.beforeStart?.(turnId);
     } : next.handoff ?? next.beforeStart;
     this.startTurn(threadId, input, undefined, true, undefined, beforeStart, next.assistantSay ? { assistantSay: next.assistantSay } : undefined).catch((err) => {
       if (next.handoff?.withdrawn || admission?.withdrawn) return;

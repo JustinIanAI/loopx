@@ -597,6 +597,7 @@ export class Store {
         id TEXT NOT NULL,
         text TEXT NOT NULL,
         work_mode TEXT NOT NULL CHECK (work_mode IN ('execute', 'plan')),
+        feishu_message_id TEXT,
         PRIMARY KEY (thread_id, id)
       );
       CREATE TABLE IF NOT EXISTS events (
@@ -723,6 +724,10 @@ export class Store {
       CREATE INDEX IF NOT EXISTS idx_schedules_runs ON schedule_runs(schedule_id, started_at DESC);
     `);
     const runColumns = this.db.prepare('PRAGMA table_info(schedule_runs)').all() as Array<{ name: string }>;
+    const queuedColumns = this.db.prepare('PRAGMA table_info(queued_user_text)').all() as Array<{ name: string }>;
+    if (!queuedColumns.some(c => c.name === 'feishu_message_id')) {
+      this.db.exec('ALTER TABLE queued_user_text ADD COLUMN feishu_message_id TEXT');
+    }
     if (!runColumns.some(c => c.name === 'todo_id')) this.transaction(() => this.db.exec(`
       ALTER TABLE schedule_runs RENAME TO old_schedule_runs;
       CREATE TABLE schedule_runs (
@@ -1289,16 +1294,25 @@ export class Store {
     this.reviewThreadCache.delete(id);
   }
 
-  saveQueuedUserText(threadId: string, id: string, text: string, workMode: 'execute' | 'plan'): void {
-    this.db.prepare('INSERT INTO queued_user_text (thread_id, id, text, work_mode) VALUES (?, ?, ?, ?)')
-      .run(threadId, id, text, workMode);
+  saveQueuedUserText(
+    threadId: string,
+    id: string,
+    text: string,
+    workMode: 'execute' | 'plan',
+    feishuMessageId: string | null = null,
+  ): void {
+    this.db.prepare('INSERT INTO queued_user_text (thread_id, id, text, work_mode, feishu_message_id) VALUES (?, ?, ?, ?, ?)')
+      .run(threadId, id, text, workMode, feishuMessageId);
   }
 
-  listQueuedUserText() {
-    return this.db.prepare(`SELECT thread_id AS threadId, id, text, work_mode AS workMode
+  listQueuedUserText(): Array<{
+    threadId: string; id: string; text: string; workMode: 'execute' | 'plan'; feishuMessageId?: string;
+  }> {
+    const rows = this.db.prepare(`SELECT thread_id AS threadId, id, text, work_mode AS workMode, feishu_message_id AS feishuMessageId
       FROM queued_user_text ORDER BY rowid`).all() as Array<{
-        threadId: string; id: string; text: string; workMode: 'execute' | 'plan';
+        threadId: string; id: string; text: string; workMode: 'execute' | 'plan'; feishuMessageId: string | null;
       }>;
+    return rows.map(({ feishuMessageId, ...rest }) => (feishuMessageId ? { ...rest, feishuMessageId } : rest));
   }
 
   removeQueuedUserText(threadId: string, id: string): void {
@@ -1320,8 +1334,8 @@ export class Store {
     if (!orderedIds.length) return;
     this.transaction(() => {
       const rows = this.db.prepare(
-        'SELECT id, text, work_mode AS workMode FROM queued_user_text WHERE thread_id = ? ORDER BY rowid',
-      ).all(threadId) as Array<{ id: string; text: string; workMode: 'execute' | 'plan' }>;
+        'SELECT id, text, work_mode AS workMode, feishu_message_id AS feishuMessageId FROM queued_user_text WHERE thread_id = ? ORDER BY rowid',
+      ).all(threadId) as Array<{ id: string; text: string; workMode: 'execute' | 'plan'; feishuMessageId: string | null }>;
       if (rows.length < 2) return;
       const byId = new Map(rows.map((row) => [row.id, row]));
       const seen = new Set<string>();
@@ -1337,8 +1351,8 @@ export class Store {
         if (!seen.has(row.id)) next.push(row);
       }
       this.db.prepare('DELETE FROM queued_user_text WHERE thread_id = ?').run(threadId);
-      const insert = this.db.prepare('INSERT INTO queued_user_text (thread_id, id, text, work_mode) VALUES (?, ?, ?, ?)');
-      for (const row of next) insert.run(threadId, row.id, row.text, row.workMode);
+      const insert = this.db.prepare('INSERT INTO queued_user_text (thread_id, id, text, work_mode, feishu_message_id) VALUES (?, ?, ?, ?, ?)');
+      for (const row of next) insert.run(threadId, row.id, row.text, row.workMode, row.feishuMessageId);
     });
   }
 
