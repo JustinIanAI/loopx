@@ -1303,6 +1303,12 @@ export const ja: Messages = {
   'onboard.connectN': (n: number) => `${n}件を接続`,
   'onboard.connecting': '接続中…',
   'onboard.scanning': 'このホストの Coding Agent をスキャン中…',
+  'onboard.rescan': '再スキャン',
+  'onboard.ready': '準備完了',
+  'onboard.signInRequired': 'ログインが必要',
+  'onboard.signIn': 'ログイン',
+  'onboard.continue': '続行',
+  'onboard.terminalLoginHint': 'ターミナルでログインを完了してから「再スキャン」をクリックしてください。',
 
   // Videos in the conversation
   'video.cannotPlay': 'ブラウザはこのエンコードを再生できません。元の動画をダウンロードしてください',

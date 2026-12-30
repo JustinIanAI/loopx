@@ -47,6 +47,7 @@ def register_workbench_command(subparsers, add_format) -> None:
             child.add_argument("--port", type=int, help="HTTP port on first start (default: WORKBENCH_PORT or 8796).")
             child.add_argument("--with-core", action="store_true", help="Ensure a loopback LoopX Core is running (managed under this state dir if started here).")
             child.add_argument("--core-port", type=int, help="LoopX Core HTTP port when --with-core is used (default: 8767).")
+            child.add_argument("--preserve-shell-auth", action="store_true", help="Import ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN, and ANTHROPIC_BASE_URL from the current shell into STATE/.env (0600) and pass them to the launched daemon.")
         if action == "stop":
             child.add_argument("--disable-autostart", action="store_true", help="Stop and remove this instance's login-start registration; keep its data.")
             child.add_argument("--force", action="store_true", help="Also interrupt running agent turns.")
@@ -114,6 +115,7 @@ def handle_workbench_command(args, *, print_payload, output_format, explicit_reg
             "force": getattr(args, "force", False),
             "autostart": getattr(args, "autostart", False),
             "disableAutostart": getattr(args, "disable_autostart", False),
+            "preserveShellAuth": getattr(args, "preserve_shell_auth", False),
             "sourceRoot": str(root),
         }
         entry = root / "loopx/control_plane/runtime/workbench.ts"

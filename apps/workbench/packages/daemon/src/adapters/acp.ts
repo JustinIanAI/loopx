@@ -1112,6 +1112,11 @@ export abstract class AcpAdapter implements AgentAdapter {
     return commandExists(this.command[0]);
   }
 
+  /** Lightweight local auth-readiness check; subclasses override with provider-specific local checks. */
+  authState(): import('./types.js').AgentAuthState {
+    return 'unknown';
+  }
+
   /**
    * The model list comes from the agent itself, so it tracks whatever is installed. One
    * short-lived session is opened, no prompt is sent; subclasses may probe the models further.

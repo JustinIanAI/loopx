@@ -15,6 +15,7 @@ import { spawn } from 'node:child_process';
 import { CodexMemoryReader } from './codex-memory.js';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import type { EmittedEvent } from '../events.js';
 import { commandExists } from '../util.js';
@@ -37,6 +38,7 @@ import {
 } from './codex-subagents.js';
 import type {
   AgentAdapter,
+  AgentAuthState,
   AgentSession,
   AgentSessionSummary,
   ApprovalDecision,
@@ -1208,6 +1210,41 @@ export class CodexAppServerAdapter implements AgentAdapter {
 
   async available(): Promise<boolean> {
     return commandExists(this.command[0]);
+  }
+
+  /** Lightweight local auth check (API key env vars, auth.json, and config.toml); never spawns RPC probes. */
+  authState(): AgentAuthState {
+    const env: Record<string, string | undefined> = { ...process.env, ...this.env };
+    const nonEmpty = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
+    if (nonEmpty(env.OPENAI_API_KEY) || nonEmpty(env.CODEX_API_KEY)) {
+      return 'ready';
+    }
+    const configDir = configDirectory(this.env, 'CODEX_HOME', ['.codex'], process.cwd());
+    try {
+      const auth = JSON.parse(readFileSync(join(configDir, 'auth.json'), 'utf8')) as {
+        OPENAI_API_KEY?: unknown;
+        tokens?: { access_token?: unknown; refresh_token?: unknown; id_token?: unknown };
+      };
+      if (
+        nonEmpty(auth?.OPENAI_API_KEY) ||
+        nonEmpty(auth?.tokens?.access_token) ||
+        nonEmpty(auth?.tokens?.refresh_token) ||
+        nonEmpty(auth?.tokens?.id_token)
+      ) {
+        return 'ready';
+      }
+    } catch {
+      // Missing or unreadable auth.json.
+    }
+    try {
+      const configToml = readFileSync(join(configDir, 'config.toml'), 'utf8');
+      if (/^\s*requires_openai_auth\s*=\s*false\b/m.test(configToml)) {
+        return 'ready';
+      }
+    } catch {
+      // Missing or unreadable config.toml.
+    }
+    return 'login_required';
   }
 
   /** The models this account offers, from one short-lived server that opens no thread. */

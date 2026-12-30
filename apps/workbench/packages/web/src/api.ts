@@ -1556,6 +1556,8 @@ export interface StreamBridgeCapability {
   temporaryMegabytes: number;
 }
 
+export type AgentAuthState = 'ready' | 'login_required' | 'unknown';
+
 export interface AgentInfo {
   id: string;
   label: string;
@@ -1567,6 +1569,10 @@ export interface AgentInfo {
   /** The login this instance runs as, when it is a linked account (an email). */
   account?: string | null;
   available: boolean;
+  /** Lightweight local auth readiness without live RPC probes. */
+  authState?: AgentAuthState;
+  /** True when the CLI is available and not known to require login. */
+  ready?: boolean;
   /** True when a companion desktop app is installed on this host even though the CLI binary is absent. */
   externalApp?: boolean;
   unavailableReason?: string;

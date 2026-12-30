@@ -104,7 +104,7 @@ import { PictureDock } from './components/PictureDock';
 import { makeImageNote, quotedImageNumbersOf } from './components/NoteImageThumb';
 import { fileRef } from './files';
 import { AddAgentDialog } from './components/AddAgentDialog';
-import { OnboardingDialog } from './components/OnboardingDialog';
+import { needsAgentOnboarding, OnboardingDialog } from './components/OnboardingDialog';
 import { ObservabilityPage } from './components/ObservabilityPage';
 import { MachineUsagePage } from './components/MachineUsagePage';
 import { QuotaBoard } from './components/QuotaBoard';
@@ -1811,7 +1811,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
         selectDraftAgent(offeredAgent(a, draftAgent, draftMain ? loopAgentCapable : undefined), a);
         if (!demo) {
           const dismissed = localStorage.getItem('calli_onboard_dismissed') === '1';
-          const needsOnboard = a.length === 0 || a.filter((x) => x.available).length === 0;
+          const needsOnboard = needsAgentOnboarding(a);
           if (!dismissed && needsOnboard) {
             setOnboardStep('ask');
             setOnboardOpen(true);
@@ -6334,6 +6334,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
           onConnected={handleOnboardConnected}
           onClose={() => setOnboardOpen(false)}
           onLater={handleOnboardLater}
+          onTerminalLogin={(agent) => openAgentLogin(agent)}
         />
       )}
       {addAgentOpen && (
@@ -6341,6 +6342,7 @@ function Hub({ token, onToken, connect, hostId = null, onHost, start, update, sh
           api={api}
           agents={agents}
           onConnected={handleOnboardConnected}
+          onTerminalLogin={(agent) => openAgentLogin(agent)}
           found={discovered}
           onAdd={addDiscoveredAgent}
           onClose={() => {
