@@ -47,7 +47,8 @@ def test_goal_acceptance_modules_meet_ceiling_zero_any_and_pin_invariants() -> N
     pins = json.loads(
         (REPO_ROOT / "tests/architecture/package_kernel_import_pins.json").read_text(encoding="utf-8")
     )
-    assert "loopx.control_plane.goals.acceptance" in pins["imports"]["loopx-jev"]
+    assert "loopx.control_plane.goals.acceptance" not in pins["imports"]["loopx-jev"]
+    assert "loopx.extensions.progress_review" in pins["imports"]["loopx-jev"]
 
     expected_exports = (
         "GoalAcceptanceRejected",
