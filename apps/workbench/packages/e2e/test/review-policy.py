@@ -13,7 +13,7 @@ from loopx.agent_registry import load_goal_from_registry
 from loopx.configure_goal import configure_goal
 from loopx.capabilities.periodic_report.goal_configuration import configuration_summary
 from loopx.capabilities.pr_review_queue.goal_configuration import configuration_summary as review_summary
-from loopx.chat_server import ChatHTTPServer, ChatRequestHandler
+from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
 
 ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT / "tests"))

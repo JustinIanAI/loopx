@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
+import warnings
 
 from .control_plane.work_items.recommendation_source_io import RecommendationHistory as _RecommendationHistory
 from .control_plane.work_items.replan_history_codec import (
@@ -20,14 +21,6 @@ from .control_plane.runtime.promotion_readiness import (
     add_promotion_readiness_freshness,
     latest_promotion_readiness_event,
 )
-from .control_plane.status.adapter_status_vocabulary import (
-    CONNECTED_ADAPTER_STATUSES as CONNECTED_ADAPTER_STATUSES,
-    CONNECTED_DELIVERY_ADAPTER_STATUSES as CONNECTED_DELIVERY_ADAPTER_STATUSES,
-)
-from .control_plane.status.autonomous_replan_projection import (
-    AUTONOMOUS_REPLAN_PERIODIC_RUN_THRESHOLD as AUTONOMOUS_REPLAN_PERIODIC_RUN_THRESHOLD,
-    DEAD_MONITOR_REPEAT_THRESHOLD as DEAD_MONITOR_REPEAT_THRESHOLD,
-)
 from .control_plane.status.collection import (
     StatusCollectionContext,
     collect_status as _collect_status_read_model,
@@ -36,8 +29,6 @@ from .control_plane.status.goal_attention_projection import (
     # Read, not only re-exported, by this facade, so this stays a plain import and
     # the name is absent from the identity-alias allowlist below.
     LEGACY_EXTERNAL_EVIDENCE_CLASSIFICATION_PREFIXES,
-    PLANNED_CONTROLLER_OPT_IN_RECOMMENDED_ACTION as PLANNED_CONTROLLER_OPT_IN_RECOMMENDED_ACTION,
-    REGISTRY_WAITING_ON_OVERRIDES as REGISTRY_WAITING_ON_OVERRIDES,
 )
 from .control_plane.status.monitor_display_projection import (
     MONITOR_SIGNAL_WAITING_ON,
@@ -74,15 +65,12 @@ from .control_plane.work_items.task_graph import (
     build_task_graph_projection as _build_task_graph_projection_read_model,
 )
 from .control_plane.work_items.project_asset import (
-    TODO_PROJECTION_DETAIL_POINTER_SCHEMA_VERSION as TODO_PROJECTION_DETAIL_POINTER_SCHEMA_VERSION,
-    TODO_PROJECTION_VIEW_SCHEMA_VERSION as TODO_PROJECTION_VIEW_SCHEMA_VERSION,
     attach_active_state_project_asset_fields as _attach_active_state_project_asset_fields,
     enrich_project_asset as _enrich_project_asset_read_model,
     project_asset_handoff_check_projection,
     project_asset_latest_validation,
     project_asset_quota_state,
     project_asset_quota_summary,
-    project_asset_summary_is_public_safe as project_asset_summary_is_public_safe,
     project_asset_todo_projection_gap,
     project_asset_user_todo_open_count,
 )
@@ -96,11 +84,6 @@ from .control_plane.work_items.autonomous_candidates import (
 )
 from .control_plane.goals.active_state_metadata import (
     parse_state_frontmatter,
-)
-# Existing source/fixture callers retain the parser; ordinary status obtains
-# Task authority through the canonical read model.
-from .control_plane.todos.active_state_todo_parser import (
-    parse_active_state_todos as parse_active_state_todos,
 )
 from .control_plane.todos.active_state_todos import (
     active_state_todo_fields as _active_state_todo_fields_read_model,
@@ -127,17 +110,13 @@ from .control_plane.work_items.delivery_history import compact_delivery_binding,
 from .control_plane.runtime.run_compaction import (
     RUN_BASE_COMPACT_FIELDS,
     attach_run_summary_projections as _attach_run_summary_projections_read_model,
-    compact_controller_readiness as compact_controller_readiness,
-    compact_human_reward as compact_human_reward,
     compact_operator_gate,
-    compact_operator_gate_resume_contract as compact_operator_gate_resume_contract,
     compact_run_base as _compact_run_base_read_model,
     project_run_fields as _project_run_fields,
 )
 from .control_plane.runtime.status_classifications import (
     BLOCKING_CLASSIFICATIONS,
     CODEX_READY_CLASSIFICATIONS,
-    DREAMING_ADVISORY_CLASSIFICATIONS,  # noqa: F401
     HANDOFF_READY_CLASSIFICATIONS,
     USER_OR_CONTROLLER_CLASSIFICATIONS,
 )
@@ -191,16 +170,9 @@ from .control_plane.todos.todo_summary import (
     MAX_TODO_VISIBILITY_LANE_ITEMS as _TODO_SUMMARY_MAX_TODO_VISIBILITY_LANE_ITEMS,
     active_state_todo_attention_item as _active_state_todo_attention_item_read_model,
     attach_dependency_blockers,
-    compact_todo_group as compact_todo_group,
-    compact_todo_item as compact_todo_item,
     first_open_todo_text,
-    open_todo_items as open_todo_items,
     project_asset_todo_summary,
     sync_connected_attention_action_from_todos as _sync_connected_attention_action_from_todos_read_model,
-    todo_lane_items as todo_lane_items,
-    todo_item_is_deferred as todo_item_is_deferred,
-    todo_item_task_class as todo_item_task_class,
-    todo_projection_sort_key as todo_projection_sort_key,
 )
 from .control_plane.todos.todo_index import (
     EventsForGoal,
@@ -214,12 +186,6 @@ from .state_projection import (
     active_state_next_action_entries,
     next_action_projection_warning,
     state_projection_gap_warning,
-)
-from .control_plane.todos.contract import (
-    normalize_todo_task_class as normalize_todo_task_class,
-)
-from .control_plane.todos.todo_semantics import (
-    todo_item_is_expired_monitor as todo_item_is_expired_monitor,
 )
 
 
@@ -258,6 +224,27 @@ _PUBLIC_COMPAT_REEXPORTS = {
     "CONNECTED_ADAPTER_STATUSES": "loopx.control_plane.status.adapter_status_vocabulary",
     "CONNECTED_DELIVERY_ADAPTER_STATUSES": "loopx.control_plane.status.adapter_status_vocabulary",
 }
+_LAZY_PUBLIC_COMPAT_REEXPORTS = frozenset(_PUBLIC_COMPAT_REEXPORTS)
+
+
+def __getattr__(name: str) -> object:
+    # Legacy compatibility re-exports resolve lazily and warn callers toward the
+    # canonical owner without duplicating implementations.
+    if name not in _LAZY_PUBLIC_COMPAT_REEXPORTS:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    from importlib import import_module
+
+    canonical_module = _PUBLIC_COMPAT_REEXPORTS[name]
+    warnings.warn(
+        f"{__name__}.{name} is deprecated; import {name} from {canonical_module} instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return getattr(import_module(canonical_module), name)
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(_PUBLIC_COMPAT_REEXPORTS))
 
 
 STATUS_NEUTRAL_CLASSIFICATIONS = HISTORY_STATUS_NEUTRAL_CLASSIFICATIONS

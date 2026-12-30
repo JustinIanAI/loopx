@@ -38,6 +38,29 @@ PUBLIC_COMPAT_FACADES = {
     "loopx.status": STATUS_MODULE,
     "loopx.quota": QUOTA_MODULE,
 }
+_FROZEN_PUBLIC_COMPAT_REEXPORT_CEILINGS = {
+    "loopx.quota": 9,
+    "loopx.status": 23,
+}
+_DEPRECATED_PUBLIC_SHIM_ALLOWED_IMPORTERS = {
+    "loopx.chat_server": frozenset(),
+    "loopx.lexical_retrieval": frozenset({"tests/test_lexical_retrieval.py"}),
+}
+_DEPRECATED_SHIM_SCAN_ROOTS = (
+    PACKAGE_ROOT,
+    SCRIPTS_ROOT,
+    REPOSITORY_ROOT / "tests",
+    REPOSITORY_ROOT / "examples",
+    REPOSITORY_ROOT / "regression",
+    REPOSITORY_ROOT / "apps",
+)
+_DEPRECATED_SHIM_EXCLUDE_PARTS = (
+    "__pycache__",
+    "node_modules",
+    ".venv",
+    "dist",
+    "build",
+)
 GOAL_BOUNDARY_MODULE = CONTROL_PLANE_ROOT / "quota" / "goal_boundary.py"
 OPERATOR_INBOX_MODULE = CONTROL_PLANE_ROOT / "work_items" / "operator_inbox.py"
 QUOTA_CLI_MODULE = PACKAGE_ROOT / "cli_commands" / "quota.py"
@@ -624,6 +647,11 @@ def test_core_does_not_import_experiments() -> None:
 def test_quota_markdown_is_owned_by_the_presentation_layer() -> None:
     legacy_renderer = CONTROL_PLANE_ROOT / "quota" / "markdown.py"
     imports = _resolved_imports(QUOTA_MODULE)
+    quota_facade = importlib.import_module("loopx.quota")
+    lazy_compat_modules = {
+        quota_facade._PUBLIC_COMPAT_REEXPORTS[name]
+        for name in quota_facade._LAZY_PUBLIC_COMPAT_REEXPORTS
+    }
     cli_imports = _resolved_from_imports(QUOTA_CLI_MODULE.with_name("quota_presentation.py"))
     presentation_renderers = cli_imports.get(
         "loopx.presentation.renderers.quota_event_markdown", set()
@@ -633,12 +661,14 @@ def test_quota_markdown_is_owned_by_the_presentation_layer() -> None:
     assert {"_quota_renderer", "_project_quota_cli_payload"} <= _resolved_from_imports(
         QUOTA_CLI_MODULE
     ).get("loopx.cli_commands.quota_presentation", set())
-    assert "loopx.presentation.renderers.quota_markdown" in imports
+    assert "loopx.presentation.renderers.quota_markdown" not in imports
+    assert "loopx.presentation.renderers.quota_markdown" in lazy_compat_modules
     assert {
         "render_quota_monitor_poll_markdown",
         "render_quota_slot_preview_markdown",
     } <= presentation_renderers
-    assert "loopx.presentation.renderers.quota_event_markdown" in imports
+    assert "loopx.presentation.renderers.quota_event_markdown" not in imports
+    assert "loopx.presentation.renderers.quota_event_markdown" in lazy_compat_modules
     assert "render_quota_monitor_poll_markdown" not in _top_level_function_names(
         CONTROL_PLANE_ROOT / "quota" / "monitor_poll.py"
     )
@@ -649,8 +679,10 @@ def test_quota_markdown_is_owned_by_the_presentation_layer() -> None:
 
 def test_internal_consumers_bypass_status_and_quota_reexport_routes() -> None:
     facade_reexports = {
-        "loopx.status": _top_level_imported_names(STATUS_MODULE),
-        "loopx.quota": _top_level_imported_names(QUOTA_MODULE),
+        "loopx.status": _top_level_imported_names(STATUS_MODULE)
+        | set(importlib.import_module("loopx.status")._PUBLIC_COMPAT_REEXPORTS),
+        "loopx.quota": _top_level_imported_names(QUOTA_MODULE)
+        | set(importlib.import_module("loopx.quota")._PUBLIC_COMPAT_REEXPORTS),
     }
     internal_paths = (
         path
@@ -688,13 +720,20 @@ def test_internal_consumers_bypass_status_and_quota_reexport_routes() -> None:
 
 
 def test_public_facade_import_only_reexports_match_the_audited_allowlist() -> None:
+    assert not hasattr(importlib.import_module("loopx.quota"), "quota_slot_contribution")
     for facade_name, source_path in PUBLIC_COMPAT_FACADES.items():
         facade = importlib.import_module(facade_name)
         allowlist = getattr(facade, "_PUBLIC_COMPAT_REEXPORTS")
         import_only_bindings = _public_import_only_bindings(source_path)
         lazy_exports = getattr(facade, "_LAZY_PUBLIC_COMPAT_REEXPORTS", frozenset())
-        assert lazy_exports <= allowlist.keys()
+        ceiling = _FROZEN_PUBLIC_COMPAT_REEXPORT_CEILINGS[facade_name]
+        assert len(allowlist) <= ceiling, (
+            f"{facade_name}._PUBLIC_COMPAT_REEXPORTS is frozen at <= {ceiling} entries "
+            f"(found {len(allowlist)}); do not add new facade compatibility re-exports"
+        )
+        assert lazy_exports == allowlist.keys()
         assert not lazy_exports & import_only_bindings.keys()
+        assert set(allowlist) <= set(dir(facade))
 
         assert import_only_bindings == {
             export_name: f"{canonical_module}.{export_name}"
@@ -703,9 +742,63 @@ def test_public_facade_import_only_reexports_match_the_audited_allowlist() -> No
         }
         for export_name, canonical_module_name in allowlist.items():
             canonical_module = importlib.import_module(canonical_module_name)
-            assert getattr(facade, export_name) is getattr(
-                canonical_module, export_name
-            )
+            with pytest.warns(DeprecationWarning, match=re.escape(canonical_module_name)):
+                resolved = getattr(facade, export_name)
+            assert resolved is getattr(canonical_module, export_name)
+
+
+def _imported_module_targets(path: Path) -> set[str]:
+    package_name = ""
+    if path.is_relative_to(PACKAGE_ROOT):
+        module_name = _module_name(path)
+        package_name = (
+            module_name if path.name == "__init__.py" else module_name.rpartition(".")[0]
+        )
+    tree = parse_python_cached(path)
+    targets: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            targets.update(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            if node.level:
+                if not package_name:
+                    continue
+                module = resolve_name("." * node.level + module, package_name)
+            if module:
+                targets.add(module)
+                for alias in node.names:
+                    targets.add(f"{module}.{alias.name}")
+    return targets
+
+
+def test_deprecated_public_shims_have_no_unauthorized_repository_imports() -> None:
+    unauthorized: set[tuple[str, str]] = set()
+    for root in _DEPRECATED_SHIM_SCAN_ROOTS:
+        for path in iter_python_sources(
+            root, exclude_parts=_DEPRECATED_SHIM_EXCLUDE_PARTS
+        ):
+            try:
+                source = read_text_cached(path)
+            except UnicodeDecodeError:
+                continue
+            if "chat_server" not in source and "lexical_retrieval" not in source:
+                continue
+            relative = path.relative_to(REPOSITORY_ROOT).as_posix()
+            targets = _imported_module_targets(path)
+            for shim, allowed_importers in _DEPRECATED_PUBLIC_SHIM_ALLOWED_IMPORTERS.items():
+                if relative in allowed_importers:
+                    continue
+                if any(
+                    target == shim or target.startswith(f"{shim}.")
+                    for target in targets
+                ):
+                    unauthorized.add((relative, shim))
+
+    assert not unauthorized, (
+        "repository code and tests must import canonical owners instead of deprecated "
+        f"public compatibility shims: {sorted(unauthorized)}"
+    )
 
 
 def test_public_facade_compatibility_entries_have_contract_evidence() -> None:

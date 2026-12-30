@@ -86,7 +86,7 @@ def test_status_singleflight_coalesces_concurrent_and_refreshes_sequential() -> 
 
 @pytest.fixture
 def status_server(tmp_path: Path):
-    from loopx.chat_server import ChatHTTPServer, ChatRequestHandler
+    from loopx.chat.server import ChatHTTPServer, ChatRequestHandler
 
     runtime = tmp_path / "runtime"
     repo = tmp_path / "repo"
