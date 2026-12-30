@@ -688,7 +688,7 @@ def handle_canary_command(
         )
         renderer = render_smoke_fleet_health_markdown
     elif args.canary_command == "release-qualification":
-        from ..control_plane.testing.release_commit_qualification import (
+        from ..canary.release_commit_qualification import (
             render_exact_release_commit_qualification_markdown,
         )
 

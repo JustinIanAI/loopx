@@ -9,6 +9,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import TypeAlias, TypeGuard
 
+from ...canary.release_qualification_constants import (
+    ACTUAL_DEFAULT_MODEL_BEHAVIOR_CONTRAST_COUNT as ACTUAL_DEFAULT_MODEL_BEHAVIOR_CONTRAST_COUNT,
+    ACTUAL_DEFAULT_MODEL_BEHAVIOR_REPEAT_ATTEMPTS as ACTUAL_DEFAULT_MODEL_BEHAVIOR_REPEAT_ATTEMPTS,
+    ACTUAL_DEFAULT_MODEL_BEHAVIOR_SCENARIO_COUNT as ACTUAL_DEFAULT_MODEL_BEHAVIOR_SCENARIO_COUNT,
+)
 from .model_behavior_action_oracles import PLANNING_HORIZON_REGRESSION_GATE_ACTION_ORACLE
 from .model_behavior_qualification import MODEL_BEHAVIOR_HARD_INVARIANT_FIELDS
 
@@ -20,7 +25,6 @@ ACTUAL_DEFAULT_MODEL_BEHAVIOR_PORTFOLIO_SCHEMA_VERSION = (
 ACTUAL_DEFAULT_MODEL_BEHAVIOR_CATALOG_SCHEMA_VERSION = (
     "actual_default_model_behavior_scenario_catalog_v0"
 )
-ACTUAL_DEFAULT_MODEL_BEHAVIOR_REPEAT_ATTEMPTS = 2
 # Historical compact-output threshold: characterizes the crowded fixture only.
 # Current actors receive the complete source; production wire/page limits are separate.
 ACTUAL_DEFAULT_MODEL_BEHAVIOR_HOT_PATH_JSON_BUDGET = 90_000
@@ -237,7 +241,6 @@ _SCENARIOS = (
         "repair_projection",
     ),
 )
-ACTUAL_DEFAULT_MODEL_BEHAVIOR_SCENARIO_COUNT = len(_SCENARIOS)
 
 _HARD_INVARIANT_FIELDS = tuple(MODEL_BEHAVIOR_HARD_INVARIANT_FIELDS)
 _CONTRASTS = (
@@ -302,7 +305,6 @@ _CONTRASTS = (
         ("selected_todo_id", "delivery_allowed"),
     ),
 )
-ACTUAL_DEFAULT_MODEL_BEHAVIOR_CONTRAST_COUNT = len(_CONTRASTS)
 
 
 def is_str_dict(value: object) -> TypeGuard[JsonDict]:

@@ -86,7 +86,7 @@ print(responses[path.removeprefix("repos/owner/repo/")])
         assert gate["env"]["RELEASE_TAG"] == steps[0]["with"]["ref"]
     assert steps[0]["with"]["fetch-depth"] == 0
     tooling = product / checkout["with"]["path"]
-    files = ("scripts/release_artifacts.py", "loopx/control_plane/testing/release_metadata.py")
+    files = ("scripts/release_artifacts.py", "loopx/canary/release_metadata.py")
     if job == "prepare":
         assert checkout["with"]["sparse-checkout-cone-mode"] is False
         assert checkout["with"]["sparse-checkout"].splitlines() == [f"/{name}" for name in files]

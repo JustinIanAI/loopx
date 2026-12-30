@@ -102,7 +102,7 @@ jobs:
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /scripts/release_artifacts.py
-            /loopx/control_plane/testing/release_metadata.py
+            /loopx/canary/release_metadata.py
 
       - name: Check frozen release branch and main synchronization
         if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'

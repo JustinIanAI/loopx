@@ -275,7 +275,7 @@ QUALITY_SURFACE_CATALOG: tuple[dict[str, Any], ...] = (
         "canary_profile_id": "release-promotion",
         "owner_paths": [
             "loopx/control_plane/runtime/promotion_readiness.py",
-            "loopx/control_plane/testing/release_commit_qualification.py",
+            "loopx/canary/release_commit_qualification.py",
             "loopx/promotion_gate.py",
             "loopx/release_manifest.py",
         ],
