@@ -44,9 +44,12 @@ TS terminal owner 统一决定准入、来源新鲜度、验证计划、租约�
 
 ## 协议与迁移边界
 
-随包发布的 Python adapter 和 TypeScript runtime 统一使用
-`loopx_local_coordination_todo_terminal_lifecycle_request_v3`，完成和 supersede
-都通过 `operation_identity` 明确表达操作意图：
+随包发布的 Python adapter 和 TypeScript runtime 使用
+`loopx_local_coordination_todo_terminal_lifecycle_request_v3` 与
+`loopx_local_coordination_todo_terminal_lifecycle_request_v4`（当存在
+`claim_operation_id` 时，`loopx/control_plane/todos/provider_terminal_lifecycle.py`
+发送 `v4`，其余情况发送 `v3`），完成和 supersede 都通过 `operation_identity`
+明确表达操作意图：
 
 - `{kind: "explicit", operation_id: "..."}`：执行或恢复指定操作，包括旧 runtime
   已写入的历史回执。

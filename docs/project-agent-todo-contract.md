@@ -1432,18 +1432,20 @@ and returning a successful preview or committing. Completion reuses the original
 witness after external validation: a successful validator does not authorize a
 commit under registration that changed while it ran.
 
-| Local request | Witnessed wire | Retained legacy wires |
-| --- | --- | --- |
-| `loopx_local_coordination_todo_create_request` | v1 | v0 |
-| `loopx_local_coordination_todo_claim_request` | v1 | v0 |
-| `loopx_local_coordination_todo_update_request` | v2 | v0, v1 |
-| `loopx_coordination_monitor_poll_request` | v2 | v0, v1 |
-| `loopx_local_coordination_todo_terminal_lifecycle_request` | v1 | v0 |
+| Local request | Active witnessed wires | Witness introduced | Retained legacy wires |
+| --- | --- | --- | --- |
+| `loopx_local_coordination_todo_create_request` | v1, v2, v3 | v1 | v0 |
+| `loopx_local_coordination_todo_claim_request` | v1, v2, v3 | v1 | v0 |
+| `loopx_local_coordination_todo_update_request` | v2, v3, v4, v5, v6 | v2 | v0, v1 |
+| `loopx_coordination_monitor_poll_request` | v2, v3, v4 | v2 | v0, v1 |
+| `loopx_local_coordination_todo_terminal_lifecycle_request` | v3, v4 | v1 | none (v0, v1, v2 retired) |
 
 Witnessed requests require `registry_source` with an absolute `path` and a
-lowercase SHA-256 `sha256`. Legacy versions retain their existing fact contract
-and reject this field; Monitor v1 still requires its execution proof, while v2
-supports the existing leased and unleased paths. The witness does not enter
+lowercase SHA-256 `sha256`. Retained legacy versions retain their existing fact
+contract and reject this field (terminal lifecycle `v0`, `v1`, and `v2` decoders
+are retired; live terminal requests use witnessed `v3` or `v4`); Monitor v1
+still requires its execution proof, while v2 through v4 support the existing
+leased and unleased paths. The witness does not enter
 immutable operation identity or public receipts. A matching historical
 create/update/poll/terminal receipt is recovered before checking current source
 contents. Claim replay retains its current acceptance check and rejects a stale
