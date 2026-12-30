@@ -222,7 +222,11 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
     url: URL,
     method: string,
     parsed: GoalPath,
+    isOwner: boolean,
   ): Promise<void> {
+    if (method !== 'GET' && method !== 'HEAD' && !isOwner) {
+      throw new HttpError(403, 'Owner access required');
+    }
     const loops = requireLoopService(deps.loops);
     const { goalId } = parsed;
 
@@ -367,7 +371,11 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
     url: URL,
     method: string,
     parsed: LoopPath,
+    isOwner: boolean,
   ): Promise<void> {
+    if (method !== 'GET' && method !== 'HEAD' && !isOwner) {
+      throw new HttpError(403, 'Owner access required');
+    }
     const loops = requireLoopService(deps.loops);
     if (!parsed.loopId) {
       if (method === 'GET') {
@@ -456,7 +464,9 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
     res: ServerResponse,
     url: URL,
     method: string,
+    isOwner: boolean,
   ): Promise<void> {
+    if (!isOwner) throw new HttpError(403, 'Owner access required');
     const loops = requireLoopService(deps.loops);
     if (method !== 'POST') throw new HttpError(405, 'MCP endpoint accepts POST JSON-RPC messages');
     const rawGoalId = url.searchParams.get('goalId') ?? url.searchParams.get('goal_id');
@@ -502,6 +512,7 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
     res: ServerResponse,
     url: URL,
     method: string,
+    isOwner = false,
   ): Promise<boolean> {
     const path = url.pathname;
     const scoped = /^\/api\/loopx\/goals\/([^/]+)\/surface\/(generate|events)$/.exec(path);
@@ -517,10 +528,10 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
           requireLoopService(deps.loops);
           deps.surfaceEvents(req, res, goalId);
         } else {
-          await handleGoal(req, res, url, method, { goalId, action: 'generate' });
+          await handleGoal(req, res, url, method, { goalId, action: 'generate' }, isOwner);
         }
       } else if (isMcp) {
-        await handleMcp(req, res, url, method);
+        await handleMcp(req, res, url, method, isOwner);
       } else if (path === GOAL_PREFIX && method === 'GET' && url.searchParams.has('goal_id')) {
         const ids = [...new Set(url.searchParams.getAll('goal_id'))];
         if (ids.length > 40) throw new HttpError(400, 'Too many Goal IDs');
@@ -529,10 +540,10 @@ export function createStitchLoopRouter(deps: StitchLoopRouterDeps) {
         deps.sendJson(res, 200, { goals });
       } else if (isGoal) {
         const parsed = parseGoalPath(path)!;
-        await handleGoal(req, res, url, method, parsed);
+        await handleGoal(req, res, url, method, parsed, isOwner);
       } else {
         const parsed = parseStitchLoopPath(path)!;
-        await handleLoops(req, res, url, method, parsed);
+        await handleLoops(req, res, url, method, parsed, isOwner);
       }
       return true;
     } catch (error) {

@@ -75,17 +75,31 @@ function isGoalResults(path: string | null): boolean {
   return path !== null && /^\/api\/chat\/goal-results(?:[;/]|$)/.test(path);
 }
 
+function isSshSource(path: string | null): boolean {
+  if (path === null) return false;
+  const normalized = path
+    .split('/')
+    .map((segment) => segment.replace(/;.*$/, ''))
+    .join('/')
+    .replace(/\/+$/, '');
+  return normalized === '/api/ssh-source' || normalized.startsWith('/api/ssh-source/');
+}
+
 function isGoalTodoSupervise(path: string | null): boolean {
   return path !== null && /^\/api\/chat\/goals\/[^/]+\/todo-supervise\/*(?:;[^/]*)?$/.test(path);
 }
 
 /** Core strips trailing slashes and final path parameters when dispatching session actions. */
 export function ownerSessionRestriction(path: string | null) {
-  if (isGoalResults(path)) return 'owner_required';
+  if (isGoalResults(path) || isSshSource(path)) return 'owner_required';
   if (!path) return null;
   if (/^\/api\/chat\/sessions\/[^/]+\/loopx\/*(?:;[^/]*)?$/.test(path)) return 'loopx_owner';
   if (/^\/api\/chat\/(?:sessions\/[^/]+\/managed-handoff|todo\/(?:handoff|returns))\/*(?:;[^/]*)?$/.test(path)) return 'handoff_owner';
   return null;
+}
+
+export function requiresLocalOwner(path: string | null): boolean {
+  return ownerSessionRestriction(path) !== null;
 }
 
 /** Match the same session upload routes and final parameters as Core. */

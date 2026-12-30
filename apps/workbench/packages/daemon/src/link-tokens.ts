@@ -10,15 +10,64 @@ export function isLinkTokenScope(value: unknown): value is LinkTokenScope {
   return value === 'read' || value === 'operator';
 }
 
+function normalizePathForPrefix(path: string): string {
+  return path
+    .split('/')
+    .map((segment) => segment.replace(/;.*$/, ''))
+    .join('/')
+    .replace(/\/+$/, '');
+}
+
+/**
+ * Explicit allowlist of non-administrative write routes permitted for `operator` link tokens.
+ * All other write routes fail closed with HTTP 403.
+ */
+function isOperatorAllowedWrite(method: string, path: string): boolean {
+  if (method === 'POST' && path === '/api/threads') return true;
+  if ((method === 'PATCH' || method === 'DELETE') && /^\/api\/threads\/[^/]+$/.test(path)) return true;
+  if (
+    method === 'POST'
+    && /^\/api\/threads\/[^/]+\/(?:turns(?:\/[^/]+\/edit)?|cancel|retry|sync|fork|autotitle|paths|files|videos|coordination|queue\/[^/]+\/now|preview-notes(?:\/send)?)$/.test(path)
+  ) {
+    return true;
+  }
+  if (method === 'PUT' && /^\/api\/threads\/[^/]+\/writing(?:\/text)?$/.test(path)) return true;
+  if (method === 'PATCH' && /^\/api\/threads\/[^/]+\/(?:auto-handover|collaboration-handover)$/.test(path)) return true;
+  if (
+    method === 'DELETE'
+    && /^\/api\/threads\/[^/]+\/(?:queue\/[^/]+|writing|auto-handover|preview-notes\/[^/]+)$/.test(path)
+  ) {
+    return true;
+  }
+  if (method === 'POST' && /^\/api\/(?:inputs|approvals)\/[^/]+$/.test(path)) return true;
+  if (method === 'POST' && path === '/api/sections') return true;
+  if ((method === 'PATCH' || method === 'DELETE') && /^\/api\/sections\/[^/]+$/.test(path)) return true;
+
+  const strippedTrailing = path.replace(/\/+$/, '');
+  if (
+    (method === 'POST' || method === 'DELETE')
+    && /^\/api\/loopx\/api\/chat\/sessions\/[^/]+\/uploads(?:\/[^/]*)?(?:;[^/]*)?$/.test(strippedTrailing)
+  ) {
+    return true;
+  }
+  if (method === 'POST' && /^\/api\/loopx\/api\/chat\/sessions\/[^/]+\/turns(?:;[^/]*)?$/.test(strippedTrailing)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Authorization boundary for temporary link tokens (`wl_…`).
  *
  * All link tokens — regardless of scope — are barred from link management, host administration and
- * remote execution/proxying, interactive terminals, and desktop VNC control. Default `read` link
- * tokens are additionally restricted to safe read-only routes (GET/HEAD plus the read-only batch
- * path-presence query used to render thread links).
+ * remote execution/proxying, interactive terminals, desktop VNC control, and Core SSH source
+ * management. Default `read` link tokens are restricted to safe read-only routes (GET/HEAD plus
+ * the read-only batch path-presence query used to render thread links). `operator` link tokens
+ * additionally permit an explicit allowlist of non-administrative collaboration routes (thread
+ * messaging/uploads, sections, and Steward uploads/turns) and fail closed for all other writes.
  */
 export function linkTokenDenial(scope: LinkTokenScope, method: string, path: string): string | null {
+  const upperMethod = method.toUpperCase();
   if (path === '/api/auth/link-tokens' || path.startsWith('/api/auth/link-tokens/')) {
     return 'link tokens cannot manage links';
   }
@@ -28,7 +77,7 @@ export function linkTokenDenial(scope: LinkTokenScope, method: string, path: str
   if (/^\/api\/hosts\/[^/]+\/proxy(?:\/|$)/.test(path)) {
     return 'link tokens cannot proxy to other hosts';
   }
-  if ((path === '/api/hosts' || path.startsWith('/api/hosts/')) && method !== 'GET' && method !== 'HEAD') {
+  if ((path === '/api/hosts' || path.startsWith('/api/hosts/')) && upperMethod !== 'GET' && upperMethod !== 'HEAD') {
     return 'link tokens cannot administer hosts';
   }
   if (
@@ -41,13 +90,27 @@ export function linkTokenDenial(scope: LinkTokenScope, method: string, path: str
   if (path === '/api/desktop' || path.startsWith('/api/desktop/')) {
     return 'link tokens cannot access desktop control';
   }
+  const normalizedPrefix = normalizePathForPrefix(path);
+  if (normalizedPrefix === '/api/loopx/api/ssh-source' || normalizedPrefix.startsWith('/api/loopx/api/ssh-source/')) {
+    return 'link tokens cannot manage SSH sources';
+  }
+  if (upperMethod === 'GET' || upperMethod === 'HEAD') {
+    return null;
+  }
   if (scope === 'read') {
-    const isReadOnlyPost = method === 'POST' && /^\/api\/threads\/[^/]+\/paths$/.test(path);
-    if (method !== 'GET' && method !== 'HEAD' && !isReadOnlyPost) {
+    const isReadOnlyPost = upperMethod === 'POST' && /^\/api\/threads\/[^/]+\/paths$/.test(path);
+    if (!isReadOnlyPost) {
       return 'read-only link token cannot perform write actions';
     }
+    return null;
   }
-  return null;
+  if (scope === 'operator') {
+    if (!isOperatorAllowedWrite(upperMethod, path)) {
+      return 'operator link token cannot perform administrative write actions';
+    }
+    return null;
+  }
+  return 'link token scope does not permit this action';
 }
 
 /** One issued link token, as the settings page lists it. The token itself is kept only at issue

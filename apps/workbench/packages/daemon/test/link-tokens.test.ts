@@ -157,3 +157,73 @@ test('linkTokenDenial hard-blocks privileged routes for all scopes and writes fo
   assert.ok(linkTokenDenial('read', 'PUT', '/api/general-settings'));
   assert.equal(linkTokenDenial('operator', 'POST', '/api/threads'), null);
 });
+
+test('linkTokenDenial enforces a fail-closed allowlist for operator scope', () => {
+  // Administrative and privileged write routes are denied by default for operator link tokens.
+  const deniedOperatorRoutes: Array<[string, string]> = [
+    ['POST', '/api/loopx/stitch-loops'],
+    ['PATCH', '/api/loopx/stitch-loops/loop-1'],
+    ['POST', '/api/loopx/stitch-loops/loop-1/probe'],
+    ['POST', '/api/loopx/goal-surfaces/demo/actions'],
+    ['POST', '/api/loopx/stitch-mcp'],
+    ['POST', '/api/workdirs'],
+    ['DELETE', '/api/workdirs'],
+    ['POST', '/api/projects'],
+    ['POST', '/api/mcp/install'],
+    ['DELETE', '/api/mcp'],
+    ['PUT', '/api/mcp/entries'],
+    ['DELETE', '/api/mcp/entries/demo'],
+    ['POST', '/api/skills/install'],
+    ['DELETE', '/api/skills'],
+    ['POST', '/api/extensions/commit'],
+    ['POST', '/api/extensions/prepare'],
+    ['POST', '/api/extensions/demo/install'],
+    ['PATCH', '/api/extensions/demo'],
+    ['DELETE', '/api/extensions/demo'],
+    ['POST', '/api/loopx/api/ssh-source/ensure'],
+    ['POST', '/api/loopx/api/ssh-source/ensure/'],
+    ['POST', '/api/loopx/api/ssh-source/ensure;v=1'],
+    ['GET', '/api/loopx/api/ssh-source/ensure'],
+    ['POST', '/api/loopx/api/ssh-source/goal-lifecycle'],
+    ['POST', '/api/loopx/api/ssh-source/goal-lifecycle/'],
+    ['POST', '/api/loopx/api/ssh-source;p/goal-lifecycle'],
+    ['POST', '/api/threads/import'],
+    ['PUT', '/api/general-settings'],
+    ['POST', '/api/agents'],
+    ['POST', '/api/schedules'],
+    ['POST', '/api/loopx/launch/activate/t1'],
+    ['POST', '/api/loopx/api/chat/sessions/s1/managed-handoff'],
+  ];
+  for (const [method, path] of deniedOperatorRoutes) {
+    assert.ok(linkTokenDenial('operator', method, path), `expected operator denial for ${method} ${path}`);
+  }
+
+  // Non-administrative collaboration workflows remain allowed for operator link tokens.
+  const allowedOperatorRoutes: Array<[string, string]> = [
+    ['GET', '/api/threads'],
+    ['HEAD', '/api/threads'],
+    ['GET', '/api/loopx/status.json'],
+    ['POST', '/api/threads'],
+    ['PATCH', '/api/threads/t1'],
+    ['DELETE', '/api/threads/t1'],
+    ['POST', '/api/threads/t1/turns'],
+    ['POST', '/api/threads/t1/turns/turn-1/edit'],
+    ['POST', '/api/threads/t1/cancel'],
+    ['POST', '/api/threads/t1/paths'],
+    ['POST', '/api/threads/t1/files'],
+    ['POST', '/api/threads/t1/videos'],
+    ['POST', '/api/inputs/in-1'],
+    ['POST', '/api/approvals/ap-1'],
+    ['POST', '/api/sections'],
+    ['PATCH', '/api/sections/s1'],
+    ['DELETE', '/api/sections/s1'],
+    ['POST', '/api/loopx/api/chat/sessions/s1/uploads'],
+    ['POST', '/api/loopx/api/chat/sessions/s1/uploads/'],
+    ['DELETE', '/api/loopx/api/chat/sessions/s1/uploads/u1'],
+    ['POST', '/api/loopx/api/chat/sessions/s1/turns'],
+    ['POST', '/api/loopx/api/chat/sessions/s1/turns/'],
+  ];
+  for (const [method, path] of allowedOperatorRoutes) {
+    assert.equal(linkTokenDenial('operator', method, path), null, `expected operator allow for ${method} ${path}`);
+  }
+});
