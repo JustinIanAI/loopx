@@ -7,8 +7,8 @@ import { useStoredFlag } from '../hooks';
 import { QUICK_SWITCH_HIDDEN_KEY } from '../quick-switch';
 import { SettingsSection, usePageDraft } from './PageNavigation';
 
-export function GeneralSettingsDialog({ api, onSave, onClose }: {
-  api: Api; onSave: (value: GeneralSettings) => void; onClose: () => void;
+export function GeneralSettingsDialog({ api, onSave, onClose, onOpenOnboarding }: {
+  api: Api; onSave: (value: GeneralSettings) => void; onClose: () => void; onOpenOnboarding?: () => void;
 }) {
   const [value, setValue] = useState<GeneralSettings | null>(null);
   const [error, setError] = useState('');
@@ -127,6 +127,17 @@ export function GeneralSettingsDialog({ api, onSave, onClose }: {
             </Popover>
           </div>
           <p className="panel-hint general-hint">{t('quickSwitch.handleHint')}</p>
+          {onOpenOnboarding && (
+            <>
+              <div className="personal-setting-line general-setting-line" data-setting="onboarding-wizard">
+                <span>{t('onboard.settings.label')}</span>
+                <button type="button" className="ghost" onClick={onOpenOnboarding}>
+                  {t('onboard.settings.open')}
+                </button>
+              </div>
+              <p className="panel-hint general-hint">{t('onboard.settings.hint')}</p>
+            </>
+          )}
           {saving && <p className="sr-only" role="status">{t('general.saving')}</p>}
         </>}
         {error && <p className="panel-error" role="alert">{error} {!value && <button className="ghost" onClick={() => setRetry(n => n + 1)}>{t('common.retry')}</button>}</p>}

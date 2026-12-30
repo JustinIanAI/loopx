@@ -37,7 +37,8 @@ export function AddAgentDialog({ found = [], onAdd, onClose, api, agents, onConn
       <OnboardingDialog
         api={api}
         agents={agents}
-        initialStep="results"
+        initialStage="agents"
+        singleStep
         onConnected={onConnected}
         onClose={onClose}
         onLater={onClose}
