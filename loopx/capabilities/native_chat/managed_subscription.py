@@ -9,9 +9,10 @@ from typing import TYPE_CHECKING, Any, Protocol
 from collections.abc import Mapping
 
 from ...control_plane.content_digest import BARE_SHA256_PATTERN
+from ...hosts.errors import CodexChatAgentError
 
 if TYPE_CHECKING:
-    from ...chat.agent import CodexChatAgentError, CodexChatAgentSession
+    from ...chat.agent import CodexChatAgentSession
 
 
 class ModelSubscription(Protocol):
@@ -52,8 +53,6 @@ def available_slots(controller: Any) -> list[str]:
 
 
 def resolve(runtime: Path, home: Path, slot: object, *, expected: str | None = None) -> ModelSubscription:
-    from ...hosts.errors import CodexChatAgentError
-
     if not valid_slot(slot):
         raise ValueError("Select an approved native subscription.")
     try:
@@ -77,8 +76,6 @@ def resolve_saved(runtime: Path, home: Path, session: Mapping[str, Any]) -> Mode
 
 
 def prepare(environment: dict[str, str], config: dict[str, Any], *, eligible: bool) -> dict[str, Any]:
-    from ...hosts.errors import CodexChatAgentError
-
     if not eligible or config.get("model_provider") or config.get("model_providers") or config.get("openai_base_url"):
         raise CodexChatAgentError("A selected subscription requires the native Codex transport.",
                                   error_code="model_auth_unavailable", gate=None)
@@ -124,7 +121,14 @@ def authenticate(session: CodexChatAgentSession, broker: ModelSubscription,
             raise ValueError()
         session._host_model_auth = broker
         stage = "account_confirmation"
-        observed = session._request("account/read", {"refreshToken": False}, request_id=42)
+        try:
+            observed = session._request("account/read", {"refreshToken": False}, request_id=42)
+        except CodexChatAgentError as exc:
+            if not exc.native_routing_timeout:
+                raise
+            # Recheck only the route in this pinned process, before any thread or Turn.
+            stage = "account_route_recheck"
+            observed = session._request("account/read", {"refreshToken": False}, request_id=44)
         if (observed.get("account") or {}).get("type") != "chatgpt":
             raise ValueError()
         stage = "model_list"
@@ -154,7 +158,6 @@ def require_available(catalog: Mapping[str, Any], model: str | None, effort: str
 
 
 def _unavailable() -> CodexChatAgentError:
-    from ...hosts.errors import CodexChatAgentError
     return CodexChatAgentError(
         "The selected subscription or model is unavailable. Check the original subscription and model.",
         error_code="model_auth_unavailable", gate=None)
