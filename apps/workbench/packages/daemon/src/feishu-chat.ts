@@ -40,6 +40,7 @@ import {
   type LarkBotEventPeer,
   type TrackedApprovalCard,
   type TrackedInputCard,
+  buildLarkBotAppLink,
   cardActionOf,
   detectBotEventBusConflict,
   workbenchBotConsumer,
@@ -63,6 +64,10 @@ export interface FeishuSettings {
   owner: string;
   /** Also send back turns that were started on the web, in threads that began in Feishu. */
   echoWeb: boolean;
+  /** App ID for which the post-pairing welcome DM has already been delivered. */
+  welcomeSentForAppId?: string | null;
+  /** ISO timestamp when the post-pairing welcome DM was delivered. */
+  welcomeSentAt?: string | null;
 }
 export type FeishuRealtime = 'off' | 'connecting' | 'live' | 'console-off' | 'busy-elsewhere' | 'unavailable' | 'error';
 export interface FeishuRecord {
@@ -586,7 +591,8 @@ export class FeishuChat {
 
   getSettings(): FeishuSettings { return { ...defaults, ...this.store.hubSetting<Partial<FeishuSettings>>('feishu', {}) }; }
   putSettings(input: Record<string, unknown>): FeishuSettings {
-    const next = this.getSettings();
+    const prev = this.getSettings();
+    const next: FeishuSettings = { ...prev };
     for (const key of ['enabled', 'echoWeb'] as const) {
       if (input[key] !== undefined) {
         if (typeof input[key] !== 'boolean') throw new HttpError(400, `${key} must be a boolean`);
@@ -606,6 +612,9 @@ export class FeishuChat {
     if (next.owner && next.owner === this.pendingOwner) this.pendingOwner = null;
     this.store.saveHubSetting('feishu', next);
     void this.configure();
+    if (next.owner && next.owner !== prev.owner) {
+      void this.sendWelcomeIfNeeded();
+    }
     return next;
   }
 
@@ -673,19 +682,32 @@ export class FeishuChat {
     return this.api('POST', `/open-apis/im/v1/messages/${to}/reply`, { msg_type: msgType, content, uuid });
   }
 
-  private async identity(): Promise<{ cli: boolean; configured: boolean; appId: string | null; botReady: boolean; user: string; reason: string | null }> {
+  private welcomeInFlight = new Set<string>();
+
+  private async identity(): Promise<{
+    cli: boolean;
+    configured: boolean;
+    appId: string | null;
+    brand: string | null;
+    botName: string | null;
+    botReady: boolean;
+    user: string;
+    reason: string | null;
+  }> {
     try {
       const auth = readLarkAuthStatus(JSON.parse(await this.run(['auth', 'status'])));
       if (auth.reason === 'cli_failed') throw new Error('cli_failed');
       const { appId, userOpenId: user } = auth;
+      const brand = auth.brand ?? null;
+      const botName = auth.botName ?? null;
       // This dedicated bot needs its own App, even when a user login exists.
       const configured = appId !== null;
       const botReady = configured && auth.botReady;
-      return { cli: true, configured, appId, botReady, user, reason: !configured || botReady ? null : 'bot_not_ready' };
+      return { cli: true, configured, appId, brand, botName, botReady, user, reason: !configured || botReady ? null : 'bot_not_ready' };
     } catch (e) {
       const reason = e instanceof SyntaxError ? 'invalid_status' : (e as Error).message;
       // A profile that does not exist yet answers with an error: the CLI is there, the bot is not.
-      return { cli: reason !== 'cli_missing', configured: false, appId: null, botReady: false, user: '', reason: reason === 'cli_failed' ? null : reason };
+      return { cli: reason !== 'cli_missing', configured: false, appId: null, brand: null, botName: null, botReady: false, user: '', reason: reason === 'cli_failed' ? null : reason };
     }
   }
 
@@ -720,11 +742,55 @@ export class FeishuChat {
     }
     return {
       cli: id.cli, configured: id.configured, profile: FEISHU_PROFILE,
+      appId: id.appId, botName: id.botName, botUrl: id.configured ? buildLarkBotAppLink(id.appId, id.brand) : null,
       botReady: id.botReady, reason: id.reason,
       realtime: this.realtime, botConflict,
       setup: { ...this.setup }, pendingOwner: this.pendingOwner,
       records: (summary ? this.records.slice(0, 1) : this.records).map(r => ({ ...r })), dropped: this.dropped,
     };
+  }
+
+  private buildWelcomeText(botName: string | null): string {
+    const name = botName ? `「${botName}」` : 'LoopX';
+    return [
+      `[LoopX] ${name} 已连接，你可以直接在这里发消息开始对话。`,
+      '试试这样开始：',
+      '1. 帮我总结当前项目最近的变更和待办',
+      '2. 检查当前仓库的测试状态并定位失败原因',
+      '3. /help 查看可用命令',
+    ].join('\n');
+  }
+
+  private async sendWelcomeIfNeeded(known?: Awaited<ReturnType<FeishuChat['identity']>>): Promise<void> {
+    if (this.stopped) return;
+    const id = known ?? await this.identity();
+    if (this.stopped || !id.configured || !id.botReady || !id.appId) return;
+    const settings = this.getSettings();
+    const owner = settings.owner;
+    if (!owner || settings.welcomeSentForAppId === id.appId || this.welcomeInFlight.has(id.appId)) return;
+    this.welcomeInFlight.add(id.appId);
+    const record = this.record(randomUUID(), 'out', null, 'LoopX', 'failed', null);
+    try {
+      await this.api('POST', '/open-apis/im/v1/messages', {
+        receive_id: owner,
+        msg_type: 'text',
+        content: JSON.stringify({ text: this.buildWelcomeText(id.botName) }),
+        uuid: record.key.slice(0, 50),
+      }, { receive_id_type: 'open_id' });
+      record.result = 'sent';
+      if (!this.stopped) {
+        const latest = this.getSettings();
+        this.store.saveHubSetting('feishu', {
+          ...latest,
+          welcomeSentForAppId: id.appId,
+          welcomeSentAt: new Date(this.now()).toISOString(),
+        });
+      }
+    } catch (e) {
+      record.reason = (e as Error).message;
+    } finally {
+      this.welcomeInFlight.delete(id.appId);
+    }
   }
 
   // --- creating the bot ---
@@ -795,11 +861,15 @@ export class FeishuChat {
         if (!after.configured || kind === 'login' && !after.user) { this.setup = { state: 'failed', url: null, reason: 'cli_failed', kind }; return; }
         // The person who approved is the one the bot should listen to; signing in again is a deliberate change of owner.
         const settings = this.getSettings();
+        const nextOwner = after.user && (!settings.owner || kind === 'login') ? after.user : settings.owner;
         if (after.user && (!settings.owner || kind === 'login')) this.store.saveHubSetting('feishu', { ...settings, owner: after.user });
         this.setup = { state: 'done', url: null, reason: null, kind };
         // The newly created profile supersedes any in-flight probe or retry for the missing App.
         if (kind === 'create') this.stopConsumer();
         void this.configure();
+        if (after.configured && after.botReady && after.appId && nextOwner) {
+          void this.sendWelcomeIfNeeded(after);
+        }
       });
     });
     // A CLI can wait for approval without printing a link. Preserve the

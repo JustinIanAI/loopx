@@ -192,7 +192,13 @@ async function setup(config: Record<string, unknown> = {}, options: FeishuChatOp
     if (call.args[3] === 'POST' && call.args[4] === '/open-apis/interactive/v1/card/update') return [parseUpdateCard(call)];
     return [];
   });
-  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  const settings = (extra: Record<string, unknown> = {}) => {
+    if (extra.owner === undefined && !store.hubSetting<Record<string, unknown>>('feishu', {}).welcomeSentForAppId) {
+      const current = store.hubSetting<Record<string, unknown>>('feishu', {});
+      store.saveHubSetting('feishu', { ...current, welcomeSentForAppId: String(config.appId ?? 'cli_fixture_app') });
+    }
+    return chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  };
   const deliver = (...events: unknown[]) => appendFileSync(script, events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n') + '\n');
   const changeConfig = (extra: Record<string, unknown>) => writeFileSync(configFile, JSON.stringify({ ...JSON.parse(readFileSync(configFile, 'utf8')), ...extra }));
   const emitted = (threadId: string, type: EventType, data: Record<string, unknown> = {}, turnId = 'fixture-turn') => (manager as any).emitThreadEvent(threadId, turnId, type, data);
@@ -1592,10 +1598,12 @@ test('first contact without an owner only proposes pendingOwner; explicit bindin
 
     h.chat.putSettings({ owner: 'ou_owner' });
     assert.equal((await h.chat.status()).pendingOwner, null);
+    await wait(() => h.chat.getSettings().welcomeSentForAppId === 'cli_fixture_app', 'welcome DM after owner binding');
     h.deliver(event('om_unbound'), event('om_bound'));
-    await h.sent(2);
+    await wait(() => h.replies().some(call => to(call) === 'om_bound'), 'reply to om_bound');
     assert.equal(h.store.listThreads().length, 1);
-    assert.equal(to(h.replies()[1]), 'om_bound');
+    assert.ok(h.replies().some(call => to(call) === 'ou_owner' && /试试这样开始/.test(replyText(call))));
+    assert.ok(h.replies().some(call => to(call) === 'om_bound'));
   } finally {
     await h.close();
   }
@@ -1918,8 +1926,12 @@ for (const owner of ['', 'ou_previous']) {
       assert.ok(alive(logins[0].pid));
       h.changeConfig({ loginFinish: true });
       await wait(async () => (await h.chat.status()).setup.state === 'done', 'login completion');
+      await wait(() => h.chat.getSettings().welcomeSentForAppId === 'cli_fixture_app', 'welcome DM persisted');
       assert.deepEqual((await h.chat.status()).setup, { state: 'done', url: null, reason: null, kind: 'login' });
-      assert.deepEqual(h.chat.getSettings(), { ...before, owner: 'ou_logged_in' });
+      const afterSettings = h.chat.getSettings();
+      assert.equal(afterSettings.welcomeSentForAppId, 'cli_fixture_app');
+      assert.ok(typeof afterSettings.welcomeSentAt === 'string' && afterSettings.welcomeSentAt.length > 0);
+      assert.deepEqual(afterSettings, { ...before, owner: 'ou_logged_in', welcomeSentForAppId: 'cli_fixture_app', welcomeSentAt: afterSettings.welcomeSentAt });
       assert.equal(h.store.hubSetting<any>('feishu', {}).owner, 'ou_logged_in');
       assert.ok(h.calls().every(call => call.credentials.length === 0 && call.args[0] === '--profile' && call.args[1] === 'loopx-workbench'));
       await wait(() => !alive(logins[0].pid), 'login child to exit');
@@ -2058,6 +2070,7 @@ test('HTTP settings/status/setup/login/test routes enforce authentication, valid
     await api('login', 'POST');
     h.changeConfig({ loginFinish: true });
     await wait(async () => (await (await api('status')).json()).setup.state === 'done', 'HTTP login completion');
+    await wait(async () => (await (await api('settings')).json()).welcomeSentForAppId === 'cli_fixture_app', 'HTTP login welcome DM');
     assert.deepEqual((await (await api('status')).json()).setup, { state: 'done', url: null, reason: null, kind: 'login' });
     assert.equal((await (await api('settings')).json()).owner, 'ou_http_login');
 
@@ -2067,24 +2080,29 @@ test('HTTP settings/status/setup/login/test routes enforce authentication, valid
     assert.equal((await api('test', 'POST')).status, 202);
 
     const status = await (await api('status')).json();
-    for (const key of ['cli', 'configured', 'botReady', 'reason', 'realtime', 'setup', 'pendingOwner', 'records', 'dropped']) {
+    for (const key of ['cli', 'configured', 'appId', 'botName', 'botUrl', 'botReady', 'reason', 'realtime', 'setup', 'pendingOwner', 'records', 'dropped']) {
       assert.ok(key in status, key);
     }
-    assert.equal(status.records.length, 2);
+    assert.equal(status.appId, 'cli_fixture_app');
+    assert.equal(status.botUrl, 'https://applink.feishu.cn/client/bot/open?appId=cli_fixture_app');
+    assert.equal(status.records.length, 3);
     assert.equal((await (await api('status?summary=true')).json()).records.length, 1);
     // A direct message is the raw API too: the receiver type is a query parameter, the body names the owner.
     const sends = h.calls().filter(call => call.args[2] === 'api' && call.args[3] === 'POST' && call.args[4] === '/open-apis/im/v1/messages');
-    assert.equal(sends.length, 2);
+    assert.equal(sends.length, 3);
+    const welcomeSends = sends.filter(send => /试试这样开始/.test((JSON.parse(send.input) as { content: string }).content));
+    const testSends = sends.filter(send => /飞书对话已连通/.test((JSON.parse(send.input) as { content: string }).content));
+    assert.equal(welcomeSends.length, 1);
+    assert.equal(testSends.length, 2);
     for (const send of sends) {
       assert.deepEqual(JSON.parse(flag(send, '--params')!), { receive_id_type: 'open_id' });
       assert.equal(flag(send, '--data'), '-');
       const body = JSON.parse(send.input) as { receive_id: string; msg_type: string; content: string; uuid: string };
       assert.equal(body.receive_id, 'ou_http_login');
       assert.equal(body.msg_type, 'text');
-      assert.match(body.content, /飞书对话已连通/);
       assert.ok(body.uuid.length > 0);
     }
-    assert.equal(new Set(sends.map(send => (JSON.parse(send.input) as { uuid: string }).uuid)).size, 2);
+    assert.equal(new Set(sends.map(send => (JSON.parse(send.input) as { uuid: string }).uuid)).size, 3);
   } finally {
     await new Promise<void>(resolveClose => server.close(() => resolveClose()));
     await h.close();
@@ -2190,7 +2208,13 @@ async function pair(config: Record<string, unknown> = {}, pushOpenId = 'ou_owner
   const chatCalls = (): Call[] => readFileSync(chatLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line));
   const replies = () => chatCalls().filter(call => sentOf(call) !== null);
   const pushes = () => readFileSync(pushLog, 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)).filter((call: Call) => call.args[0] === 'im');
-  const settings = (extra: Record<string, unknown> = {}) => chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  const settings = (extra: Record<string, unknown> = {}) => {
+    if (extra.owner === undefined && !store.hubSetting<Record<string, unknown>>('feishu', {}).welcomeSentForAppId) {
+      const current = store.hubSetting<Record<string, unknown>>('feishu', {});
+      store.saveHubSetting('feishu', { ...current, welcomeSentForAppId: 'cli_fixture_app' });
+    }
+    return chat.putSettings({ enabled: true, agent: 'claude', cwd: dir, owner: 'ou_owner', ...extra });
+  };
   const deliver = (...events: unknown[]) => appendFileSync(script, events.map(row => typeof row === 'string' ? row : JSON.stringify(row)).join('\n') + '\n');
   const live = () => wait(async () => (await chat.status()).realtime === 'live', 'the chat to go live');
   return { dir, store, manager, push, chat, replies, pushes, settings, deliver, live,
@@ -2385,6 +2409,108 @@ test('a queued approval rechecks the current owner and enabled state before writ
     await h.sent(2);
     assert.equal(h.manager.listPendingApprovals().length, 0);
     assert.deepEqual(h.cardVersions(messageId).map(tagOf), ['已批准']);
+  } finally {
+    await h.close();
+  }
+});
+
+test('status exposes appId, botName, and brand-matched AppLink URL (or null for invalid appId)', async () => {
+  const h = await setup({ appId: 'cli_feishu_bot_1', botName: 'LoopX 助手' });
+  try {
+    let status = await h.chat.status();
+    assert.equal(status.appId, 'cli_feishu_bot_1');
+    assert.equal(status.botName, 'LoopX 助手');
+    assert.equal(status.botUrl, 'https://applink.feishu.cn/client/bot/open?appId=cli_feishu_bot_1');
+
+    h.changeConfig({ brand: 'lark', appId: 'cli_lark_bot_2', botName: 'LoopX Lark Bot' });
+    status = await h.chat.status();
+    assert.equal(status.appId, 'cli_lark_bot_2');
+    assert.equal(status.botName, 'LoopX Lark Bot');
+    assert.equal(status.botUrl, 'https://applink.larksuite.com/client/bot/open?appId=cli_lark_bot_2');
+
+    h.changeConfig({ appId: 'not_a_cli_id', botName: '' });
+    status = await h.chat.status();
+    assert.equal(status.appId, 'not_a_cli_id');
+    assert.equal(status.botName, null);
+    assert.equal(status.botUrl, null);
+  } finally {
+    await h.close();
+  }
+});
+
+test('post-pairing welcome DM is sent once with starter prompts and persists across settings updates and restarts', async () => {
+  const h = await setup({ configured: false, setupWait: true, openId: 'ou_welcome_user', botName: 'LoopX Bot' }, { retryMs: 60_000 });
+  const dmCalls = () => h.calls().filter(call => call.args[2] === 'api' && call.args[3] === 'POST' && call.args[4] === '/open-apis/im/v1/messages');
+  try {
+    await h.chat.startSetup();
+    h.changeConfig({ setupFinish: true });
+    await wait(async () => (await h.chat.status()).setup.state === 'done', 'setup completion');
+    await wait(() => h.chat.getSettings().welcomeSentForAppId === 'cli_fixture_app', 'welcome DM persisted');
+
+    const sent = dmCalls();
+    assert.equal(sent.length, 1);
+    assert.deepEqual(JSON.parse(flag(sent[0], '--params')!), { receive_id_type: 'open_id' });
+    const body = JSON.parse(sent[0].input) as { receive_id: string; msg_type: string; content: string };
+    assert.equal(body.receive_id, 'ou_welcome_user');
+    assert.equal(body.msg_type, 'text');
+    const text = (JSON.parse(body.content) as { text: string }).text;
+    assert.match(text, /LoopX Bot/);
+    assert.match(text, /1\./);
+    assert.match(text, /2\./);
+    assert.match(text, /3\./);
+
+    const firstSentAt = h.chat.getSettings().welcomeSentAt;
+    assert.ok(firstSentAt);
+
+    // Updating settings (including rebinding owner for the same appId) preserves welcome tracking and never resends.
+    h.chat.putSettings({ echoWeb: true, owner: 'ou_other_owner' });
+    await pause(150);
+    assert.equal(dmCalls().length, 1);
+    assert.equal(h.chat.getSettings().welcomeSentForAppId, 'cli_fixture_app');
+    assert.equal(h.chat.getSettings().welcomeSentAt, firstSentAt);
+
+    // Restarting FeishuChat over the same store does not resend the welcome DM.
+    h.chat.dispose();
+    const restarted = new FeishuChat(h.store, h.manager, {
+      executable: resolve('test/fixtures/fake-lark-feishu.mjs'),
+      env: { ...process.env, FAKE_LARK_CONFIG: join(h.dir, 'config.json'), FAKE_LARK_LOG: join(h.dir, 'calls.ndjson'), FAKE_LARK_EVENTS: join(h.dir, 'events.ndjson') },
+    });
+    try {
+      restarted.putSettings({ owner: 'ou_welcome_user' });
+      await pause(150);
+      assert.equal(dmCalls().length, 1);
+      assert.equal(restarted.getSettings().welcomeSentForAppId, 'cli_fixture_app');
+      assert.equal(restarted.getSettings().welcomeSentAt, firstSentAt);
+    } finally {
+      restarted.dispose();
+    }
+  } finally {
+    await h.close();
+  }
+});
+
+test('welcome DM failure is non-blocking, records failure without rolling back setup, and retries on next owner bind', async () => {
+  const h = await setup({ configured: false, setupWait: true, openId: 'ou_retry_user', sendFail: true }, { retryMs: 60_000 });
+  const dmCalls = () => h.calls().filter(call => call.args[2] === 'api' && call.args[3] === 'POST' && call.args[4] === '/open-apis/im/v1/messages');
+  try {
+    await h.chat.startSetup();
+    h.changeConfig({ setupFinish: true });
+    await wait(async () => (await h.chat.status()).setup.state === 'done', 'setup completion');
+    await wait(async () => (await h.chat.status()).records.some(r => r.direction === 'out' && r.result === 'failed'), 'welcome failure recorded');
+
+    const status = await h.chat.status();
+    assert.equal(status.setup.state, 'done');
+    assert.equal(h.chat.getSettings().owner, 'ou_retry_user');
+    assert.equal(h.chat.getSettings().welcomeSentForAppId, undefined);
+    assert.equal(h.chat.getSettings().welcomeSentAt, undefined);
+    assert.equal(dmCalls().length, 1);
+
+    // Once the transient failure clears, binding a new owner succeeds and records welcomeSentForAppId.
+    h.changeConfig({ sendFail: false });
+    h.chat.putSettings({ owner: 'ou_retry_user_2' });
+    await wait(() => h.chat.getSettings().welcomeSentForAppId === 'cli_fixture_app', 'welcome retry persisted');
+    assert.equal(dmCalls().length, 2);
+    assert.ok(h.chat.getSettings().welcomeSentAt);
   } finally {
     await h.close();
   }

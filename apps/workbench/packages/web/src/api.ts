@@ -1346,6 +1346,12 @@ export interface FeishuStatus {
   /** Whether the dedicated bot (profile) exists; until then the page only offers to create it. */
   configured: boolean;
   botReady: boolean;
+  /** The Feishu/Lark application ID (`cli_*`) of the paired bot, when available. */
+  appId?: string | null;
+  /** Display name of the paired bot, when reported by lark-cli. */
+  botName?: string | null;
+  /** Brand-matched Feishu/Lark AppLink URL to open the bot chat directly. */
+  botUrl?: string | null;
   realtime: FeishuRealtime;
   profile?: string | null;
   botConflict?: LarkBotEventConflict | null;

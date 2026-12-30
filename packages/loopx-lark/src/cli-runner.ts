@@ -2,6 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import { accessSync, constants as fsConstants, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
+import { isValidLarkAppId } from "./identities.ts";
 import { normalizeLarkProfile } from "./profile.ts";
 
 export * from "./profile.ts";
@@ -465,6 +466,8 @@ export interface LarkAuthStatusProbe {
   cli: boolean;
   configured: boolean;
   appId: string | null;
+  brand?: string | null;
+  botName?: string | null;
   botReady: boolean;
   userReady: boolean;
   userOpenId: string;
@@ -472,18 +475,56 @@ export interface LarkAuthStatusProbe {
   reason: string | null;
 }
 
+function normalizeLarkBrand(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (trimmed === "larksuite") return "lark";
+  return trimmed;
+}
+
+function firstNonEmptyString(...values: unknown[]): string | null {
+  for (const value of values) {
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  return null;
+}
+
+/** Build a brand-matched Feishu or Lark bot AppLink deep link for a valid `cli_*` appId. */
+export function buildLarkBotAppLink(
+  appId: string | null | undefined,
+  brand?: string | null,
+): string | null {
+  if (!isValidLarkAppId(appId)) return null;
+  const normalizedBrand = normalizeLarkBrand(brand);
+  const host = normalizedBrand === "lark" ? "applink.larksuite.com" : "applink.feishu.cn";
+  return `https://${host}/client/bot/open?appId=${appId.trim()}`;
+}
+
 /** Decode the same CLI payload regardless of the caller's transport and timeout. */
 export function readLarkAuthStatus(value: unknown, profile?: string): LarkAuthStatusProbe {
   const root = asRecord(value);
   if (root.ok === false) {
-    return { cli: true, configured: false, appId: null, botReady: false, userReady: false, userOpenId: "", profile, reason: "cli_failed" };
+    return { cli: true, configured: false, appId: null, brand: null, botName: null, botReady: false, userReady: false, userOpenId: "", profile, reason: "cli_failed" };
   }
   const payload = asRecord(root.data ?? root);
   const rawApp = payload.appId ?? payload.app_id;
   const appId = typeof rawApp === "string" && rawApp.trim() ? rawApp.trim() : null;
+  const brand = normalizeLarkBrand(payload.brand ?? root.brand);
   const identities = asRecord(payload.identities);
   const bot = asRecord(identities.bot);
   const user = asRecord(identities.user);
+  const botName = firstNonEmptyString(
+    bot.appName,
+    bot.app_name,
+    bot.name,
+    bot.botName,
+    bot.bot_name,
+    payload.appName,
+    payload.app_name,
+    payload.botName,
+    payload.bot_name,
+  );
   const botReady = bot.available === true && bot.verified !== false;
   const userOpenId = user.available === true && typeof user.openId === "string" ? user.openId : "";
   const userReady = Boolean(userOpenId) && user.verified !== false;
@@ -492,6 +533,8 @@ export function readLarkAuthStatus(value: unknown, profile?: string): LarkAuthSt
     cli: true,
     configured,
     appId,
+    brand,
+    botName,
     botReady,
     userReady,
     userOpenId,
@@ -510,7 +553,7 @@ export async function probeLarkAuthStatus(
   } catch (err) {
     if (options.signal?.aborted) throw err;
     const reason = err instanceof SyntaxError ? "invalid_status" : (err as Error).message;
-    return { cli: reason !== "cli_missing", configured: false, appId: null, botReady: false, userReady: false, userOpenId: "", profile, reason };
+    return { cli: reason !== "cli_missing", configured: false, appId: null, brand: null, botName: null, botReady: false, userReady: false, userOpenId: "", profile, reason };
   }
 }
 
