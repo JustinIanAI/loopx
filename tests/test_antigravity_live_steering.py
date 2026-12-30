@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 import threading
-from typing import Any, Callable, cast
+from typing import Any, cast
 
 import pytest
 from test_antigravity_steward_adapter import language_server  # noqa: F401

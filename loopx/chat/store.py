@@ -1,13 +1,13 @@
 """Thin Python facade over the TypeScript owner-local Chat session store."""
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 import os
 from pathlib import Path
 import threading
-from typing import Any, Callable
+from typing import Any
 from weakref import WeakValueDictionary
 
 from ..capabilities.native_chat.model_settings import (
